@@ -1,0 +1,216 @@
+export type UserRole = "client" | "team";
+
+export type ProjectStatus = "draft" | "needs_clarification" | "in_review" | "scoped";
+
+export type RequirementCategory =
+  | "functional"
+  | "non_functional"
+  | "security_compliance"
+  | "integration"
+  | "constraint"
+  | "user_role";
+
+export type RequirementPriority = "critical" | "high" | "medium" | "low";
+
+export type RequirementStatus =
+  | "confirmed"
+  | "client_selected"
+  | "missing"
+  | "ambiguous"
+  | "conflicting"
+  | "unresolved"
+  | "suggested";
+
+export type RequirementSource =
+  | "client_explicit"
+  | "client_clarification"
+  | "system_suggested"
+  | "team_refined";
+
+export type QuestionStatus = "pending" | "answered" | "dismissed";
+
+export interface User {
+  id: string;
+  email: string;
+  full_name: string;
+  role: UserRole;
+  organization: string;
+  job_title: string;
+  is_active: boolean;
+  notification_preferences: Record<string, boolean>;
+  created_at: string;
+}
+
+export interface AuthTokenResponse {
+  access_token: string;
+  token_type: string;
+  expires_at: string;
+  user: User;
+}
+
+export interface ForgotPasswordResponse {
+  message: string;
+  dev_reset_token?: string | null;
+  reset_url?: string | null;
+}
+
+export interface ProjectSummary {
+  id: string;
+  title: string;
+  client_name: string;
+  domain: string;
+  summary: string;
+  status: ProjectStatus;
+  certainty_score: number;
+  detected_context: Record<string, unknown>;
+  owner_id: string;
+  assigned_team_id: string | null;
+  created_at: string;
+  updated_at: string;
+  confirmed_count: number;
+  pending_questions_count: number;
+  open_issues_count: number;
+  deliverables_completed: number;
+  deliverables_total: number;
+}
+
+export interface ProjectRequestDoc {
+  id: string;
+  project_id: string;
+  submitted_by_id: string;
+  raw_text: string;
+  stakeholder_notes: string;
+  target_timeline: string;
+  budget_range: string;
+  analysis_metadata: Record<string, unknown>;
+  version: number;
+  created_at: string;
+}
+
+export interface Requirement {
+  id: string;
+  project_id: string;
+  request_id: string | null;
+  code: string;
+  title: string;
+  description: string;
+  category: RequirementCategory;
+  priority: RequirementPriority;
+  status: RequirementStatus;
+  source: RequirementSource;
+  rationale: string;
+  conflict_with_id: string | null;
+  confidence: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ClarificationQuestion {
+  id: string;
+  project_id: string;
+  requirement_id: string | null;
+  question_text: string;
+  category: string;
+  priority: RequirementPriority;
+  reason: string;
+  options: string[];
+  status: QuestionStatus;
+  answer_text: string | null;
+  selected_option: string | null;
+  answered_by_id: string | null;
+  answered_at: string | null;
+  created_at: string;
+}
+
+export interface Deliverable {
+  id: string;
+  project_id: string;
+  requirement_id: string | null;
+  title: string;
+  description: string;
+  phase: string;
+  priority: RequirementPriority;
+  acceptance_criteria: string;
+  is_completed: boolean;
+  source: string;
+  due_label: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProjectBrief {
+  id: string;
+  project_id: string;
+  executive_summary: string;
+  project_context: string;
+  confirmed_scope: string;
+  open_questions_summary: string;
+  risks_and_conflicts: string;
+  deliverables_summary: string;
+  timeline_and_budget: string;
+  next_steps: string;
+  version: number;
+  last_edited_by_id: string | null;
+  updated_at: string;
+}
+
+export interface ActivityLog {
+  id: string;
+  project_id: string;
+  actor_id: string | null;
+  actor_name: string;
+  action_type: string;
+  summary: string;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  user_id: string;
+  project_id: string | null;
+  title: string;
+  message: string;
+  level: "info" | "warning" | "success" | "action_required";
+  link_path: string;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface ProjectDetail extends ProjectSummary {
+  requests: ProjectRequestDoc[];
+  requirements: Requirement[];
+  clarifications: ClarificationQuestion[];
+  deliverables: Deliverable[];
+  brief: ProjectBrief | null;
+  activities: ActivityLog[];
+}
+
+export interface AnalysisRunResponse {
+  project: ProjectSummary;
+  request: ProjectRequestDoc;
+  extracted_count: number;
+  confirmed_count: number;
+  suggested_count: number;
+  missing_count: number;
+  ambiguous_count: number;
+  conflicting_count: number;
+  questions_generated: number;
+  deliverables_generated: number;
+  certainty_score: number;
+  nlp_pipeline_mode: string;
+}
+
+export interface DashboardData {
+  role: string;
+  total_projects: number;
+  projects_requiring_clarification: number;
+  confirmed_requirements: number;
+  pending_questions: number;
+  average_certainty_score: number;
+  status_breakdown: Record<RequirementStatus, number>;
+  projects: ProjectSummary[];
+  recent_activity: ActivityLog[];
+  notifications: NotificationItem[];
+  unread_notifications: number;
+}

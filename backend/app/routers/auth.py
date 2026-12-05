@@ -1,0 +1,56 @@
+from fastapi import APIRouter, Depends, status
+from sqlalchemy.orm import Session
+
+from app.core.security import get_current_user, get_current_user_and_jti
+from app.database import get_db
+from app.models.user import User
+from app.schemas.auth import (
+    AuthTokenResponse,
+    ForgotPasswordRequest,
+    ForgotPasswordResponse,
+    LoginRequest,
+    RegisterRequest,
+    ResetPasswordRequest,
+    UserResponse,
+)
+from app.services.auth_service import AuthService
+
+router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+@router.post("/register", response_model=AuthTokenResponse, status_code=status.HTTP_201_CREATED)
+def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> AuthTokenResponse:
+    return AuthService.register(db, payload)
+
+
+@router.post("/login", response_model=AuthTokenResponse)
+def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthTokenResponse:
+    return AuthService.login(db, payload)
+
+
+@router.post("/logout")
+def logout(
+    user_and_jti: tuple[User, str] = Depends(get_current_user_and_jti),
+    db: Session = Depends(get_db),
+) -> dict:
+    _, jti = user_and_jti
+    AuthService.logout(db, jti)
+    return {"message": "Logged out successfully."}
+
+
+@router.get("/me", response_model=UserResponse)
+def get_me(current_user: User = Depends(get_current_user)) -> UserResponse:
+    return UserResponse.model_validate(current_user)
+
+
+@router.post("/forgot-password", response_model=ForgotPasswordResponse)
+def forgot_password(
+    payload: ForgotPasswordRequest, db: Session = Depends(get_db)
+) -> ForgotPasswordResponse:
+    return AuthService.forgot_password(db, payload.email)
+
+
+@router.post("/reset-password")
+def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)) -> dict:
+    AuthService.reset_password(db, payload)
+    return {"message": "Password reset successfully. You may now log in with your new password."}

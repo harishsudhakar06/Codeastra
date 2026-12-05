@@ -1,0 +1,56 @@
+from fastapi import APIRouter, Depends, status
+from sqlalchemy.orm import Session
+
+from app.core.security import get_current_user
+from app.database import get_db
+from app.models.user import User
+from app.schemas.project import DeliverableCreate, DeliverableResponse, DeliverableUpdate
+from app.services.project_service import ProjectService
+
+router = APIRouter(prefix="/projects/{project_id}/deliverables", tags=["Deliverables"])
+
+
+@router.get("", response_model=list[DeliverableResponse])
+def list_deliverables(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[DeliverableResponse]:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    return [DeliverableResponse.model_validate(d) for d in project.deliverables]
+
+
+@router.post("", response_model=DeliverableResponse, status_code=status.HTTP_201_CREATED)
+def create_deliverable(
+    project_id: str,
+    payload: DeliverableCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DeliverableResponse:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    deliv = ProjectService.add_deliverable(db, project, current_user, payload)
+    return DeliverableResponse.model_validate(deliv)
+
+
+@router.patch("/{deliverable_id}", response_model=DeliverableResponse)
+def update_deliverable(
+    project_id: str,
+    deliverable_id: str,
+    payload: DeliverableUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DeliverableResponse:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    deliv = ProjectService.update_deliverable(db, project, deliverable_id, current_user, payload)
+    return DeliverableResponse.model_validate(deliv)
+
+
+@router.delete("/{deliverable_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_deliverable(
+    project_id: str,
+    deliverable_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    ProjectService.delete_deliverable(db, project, deliverable_id, current_user)
