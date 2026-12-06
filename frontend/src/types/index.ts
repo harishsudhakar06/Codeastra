@@ -27,7 +27,27 @@ export type RequirementSource =
   | "system_suggested"
   | "team_refined";
 
-export type QuestionStatus = "pending" | "answered" | "dismissed";
+export type QuestionStatus =
+  | "pending"
+  | "answered"
+  | "approved"
+  | "rejected"
+  | "deferred"
+  | "unresolved"
+  | "not_applicable"
+  | "dismissed";
+
+export type ApprovalState =
+  | "client_stated"
+  | "extracted"
+  | "suggested"
+  | "proposed"
+  | "client_selected"
+  | "approved"
+  | "rejected"
+  | "deferred"
+  | "implemented"
+  | "verified";
 
 export interface User {
   id: string;
@@ -54,6 +74,25 @@ export interface ForgotPasswordResponse {
   reset_url?: string | null;
 }
 
+export interface RequirementRelationship {
+  relationship_type:
+    | "direct_contradiction"
+    | "operational_conflict"
+    | "conditional_conflict"
+    | "feasibility_concern"
+    | "dependency"
+    | "duplicate"
+    | "missing_prerequisite";
+  severity: string;
+  source_id: string | null;
+  source_code: string | null;
+  source_title: string | null;
+  target_id: string | null;
+  target_code: string | null;
+  target_title: string | null;
+  explanation: string;
+}
+
 export interface ProjectSummary {
   id: string;
   title: string;
@@ -62,6 +101,22 @@ export interface ProjectSummary {
   summary: string;
   status: ProjectStatus;
   certainty_score: number;
+  extraction_confidence: number;
+  requirement_completeness: number;
+  conflict_count?: number;
+  conflict_severity: number;
+  risk_count?: number;
+  risk_severity?: string;
+  clarification_progress: number;
+  deliverable_approval_progress?: number;
+  certainty_explanation: string;
+  metrics_breakdown?: Record<string, { value?: number | null; display?: string; formula?: string; severity?: string; count?: number; score?: number; components?: Record<string, unknown> }>;
+  workflow_stage: number;
+  completed_stages: number[];
+  max_unlocked_stage: number;
+  deliverables_confirmed: boolean;
+  brief_reviewed: boolean;
+  last_brief_saved_at: string | null;
   detected_context: Record<string, unknown>;
   owner_id: string;
   assigned_team_id: string | null;
@@ -69,8 +124,11 @@ export interface ProjectSummary {
   updated_at: string;
   confirmed_count: number;
   pending_questions_count: number;
+  deferred_questions_count: number;
   open_issues_count: number;
+  unapproved_suggestions_count: number;
   deliverables_completed: number;
+  deliverables_confirmed_count: number;
   deliverables_total: number;
 }
 
@@ -99,6 +157,14 @@ export interface Requirement {
   status: RequirementStatus;
   source: RequirementSource;
   rationale: string;
+  source_statement?: string;
+  source_location?: string;
+  stakeholder_role?: string;
+  requirement_type?: string;
+  provenance?: string;
+  approval_status?: ApprovalState | string;
+  priority_rationale?: string;
+  dependencies?: string[];
   conflict_with_id: string | null;
   confidence: number;
   created_at: string;
@@ -122,20 +188,52 @@ export interface ClarificationQuestion {
   created_at: string;
 }
 
+export interface DeliverableApprovalEvent {
+  action: string;
+  actor: string;
+  actor_id?: string;
+  timestamp: string;
+  previous_status: string;
+  new_status: string;
+  version?: number;
+  notes?: string;
+}
+
 export interface Deliverable {
   id: string;
   project_id: string;
   requirement_id: string | null;
+  code?: string;
   title: string;
   description: string;
   phase: string;
   priority: RequirementPriority;
+  priority_rationale?: string;
   acceptance_criteria: string;
+  dependencies: string;
+  related_requirement_codes?: string[];
   is_completed: boolean;
+  is_confirmed: boolean;
+  approval_status?: ApprovalState | string;
+  approval_history?: DeliverableApprovalEvent[];
+  estimated_effort?: string;
   source: string;
   due_label: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface ProjectBriefRevision {
+  id: string;
+  brief_id: string;
+  project_id: string;
+  version: number;
+  change_type: string;
+  change_summary: string;
+  changed_by_id: string | null;
+  changed_by_name: string;
+  sections_snapshot: Record<string, string>;
+  created_at: string;
 }
 
 export interface ProjectBrief {
@@ -149,9 +247,14 @@ export interface ProjectBrief {
   deliverables_summary: string;
   timeline_and_budget: string;
   next_steps: string;
+  reviewed_sections: string[];
+  manual_edited_sections?: string[];
+  pending_sync_updates?: Record<string, string>;
+  autosaved_at?: string | null;
   version: number;
   last_edited_by_id: string | null;
   updated_at: string;
+  revisions?: ProjectBriefRevision[];
 }
 
 export interface ActivityLog {

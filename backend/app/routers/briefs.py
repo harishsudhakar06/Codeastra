@@ -8,7 +8,12 @@ from app.core.exceptions import NotFoundError
 from app.core.security import get_current_user
 from app.database import get_db
 from app.models.user import User
-from app.schemas.project import ProjectBriefResponse, ProjectBriefUpdate
+from app.schemas.project import (
+    BriefSyncResolveRequest,
+    ProjectBriefResponse,
+    ProjectBriefRevisionResponse,
+    ProjectBriefUpdate,
+)
 from app.services.pdf_service import generate_project_brief_pdf
 from app.services.project_service import ProjectService
 
@@ -48,6 +53,29 @@ def sync_brief(
     project = ProjectService.get_project_with_access(db, project_id, current_user)
     brief = ProjectService.regenerate_brief(db, project, current_user)
     return ProjectBriefResponse.model_validate(brief)
+
+
+@router.post("/resolve-sync", response_model=ProjectBriefResponse)
+def resolve_brief_sync(
+    project_id: str,
+    payload: BriefSyncResolveRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectBriefResponse:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    brief = ProjectService.resolve_brief_sync(db, project, current_user, payload)
+    return ProjectBriefResponse.model_validate(brief)
+
+
+@router.get("/revisions", response_model=list[ProjectBriefRevisionResponse])
+def list_brief_revisions(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ProjectBriefRevisionResponse]:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    revs = ProjectService.list_brief_revisions(db, project)
+    return [ProjectBriefRevisionResponse.model_validate(r) for r in revs]
 
 
 @router.get("/pdf")

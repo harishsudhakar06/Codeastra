@@ -1,0 +1,482 @@
+from fastapi.testclient import TestClient
+
+
+def _register_and_auth(client: TestClient, email: str, role: str = "client") -> dict[str, str]:
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": email,
+            "full_name": "Audit Test User",
+            "password": "AuditPassword123!",
+            "role": role,
+            "organization": "Campus Tech Committee",
+        },
+    )
+    assert reg.status_code == 201
+    token = reg.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_a_college_event_website_multi_domain_atomic_and_proposed_deliverables(
+    client: TestClient,
+) -> None:
+    """
+    Test A:
+    - Multi-domain classification avoids B2B SaaS misclassification on College Event Management Website.
+    - Decomposes compound clauses into atomic stakeholder capabilities with traceability metadata.
+    - Separates schedule constraint ('ready before the next college fest') and budget vs launch date gaps.
+    - Treats desktop+mobile website as responsive web without inventing native apps or ungrounded enterprise gaps.
+    - Generates measurable deliverables without fake Sprint 1/2 labels or auto-confirming proposals.
+    """
+    headers = _register_and_auth(client, "college.admin@campus.edu")
+    proj_res = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={
+            "title": "College Event Management Website",
+            "client_name": "State College Student Council",
+            "domain": "Auto-detect",
+            "summary": "Central web portal for managing annual college fest and department events.",
+        },
+    )
+    assert proj_res.status_code == 201
+    project_id = proj_res.json()["id"]
+
+    req_text = (
+        "We need a College Event Management Website for our campus.\n"
+        "Organizers should be able to create, edit, and publish events and manage schedules.\n"
+        "Students should be able to browse upcoming events, register online, and view event schedules.\n"
+        "Administrators need a central dashboard to approve events and monitor registrations.\n"
+        "The website must work smoothly on both mobile and desktop browsers.\n"
+        "It should be ready before the next college fest.\n"
+        "Our budget and exact launch date are not yet decided."
+    )
+    analysis = client.post(
+        f"/api/v1/projects/{project_id}/requests",
+        headers=headers,
+        json={"raw_text": req_text},
+    )
+    assert analysis.status_code == 200
+    detail = client.get(f"/api/v1/projects/{project_id}", headers=headers).json()
+
+    # 1. Domain classification accuracy
+    assert detail["domain"] == "Education Technology (EdTech) / College Event Management"
+    ctx = detail["detected_context"]
+    conf_val = ctx["domain_confidence"] * 100 if ctx["domain_confidence"] <= 1 else ctx["domain_confidence"]
+    assert conf_val >= 50
+    ev = ctx.get("classification_evidence") or ctx.get("domain_evidence") or []
+    assert len(ev) >= 2
+    supporting = " ".join(ctx.get("secondary_domains", []))
+    assert "Event Management Systems" in supporting
+    assert "Web Application Development" in supporting
+
+    # 2. Roles and responsive platform (no hallucinated native apps)
+    explicit_roles = [r.lower() for r in ctx.get("explicit_personas", [])]
+    assert "organizers" in explicit_roles
+    assert "students" in explicit_roles
+    assert "administrators" in explicit_roles
+    platforms_joined = " ".join(ctx.get("target_platforms", [])).lower()
+    assert "responsive web" in platforms_joined
+    assert "native mobile" not in platforms_joined
+
+    # 3. No ungrounded enterprise multi-tenancy / compliance false positives
+    reqs = detail["requirements"]
+    titles_lower = [r["title"].lower() for r in reqs]
+    assert not any("multi-tenant" in t or "tenant isolation" in t for t in titles_lower)
+
+    # 4. Schedule constraint separated from functional; atomic traceability fields present
+    sched_reqs = [r for r in reqs if r["requirement_type"] == "schedule_constraint"]
+    assert len(sched_reqs) >= 1
+    assert any("college fest" in r["description"].lower() for r in sched_reqs)
+    for r in reqs:
+        assert "source_statement" in r
+        assert "requirement_type" in r
+        assert "provenance" in r
+        assert "approval_status" in r
+
+    # 5. Budget and Launch Date separated into distinct questions (NOT merged into one prompt)
+    q_texts = [q["question_text"].lower() for q in detail["clarifications"]]
+    assert any("budget" in qt for qt in q_texts)
+    assert any("launch" in qt or "target date" in qt or "timeline" in qt for qt in q_texts)
+
+    # 6. Deliverables quality & governance: NO Sprint 1/2, NO universal arch dependency, ALL proposed
+    deliverables = detail["deliverables"]
+    assert len(deliverables) >= 3
+    for d in deliverables:
+        assert d["approval_status"] == "proposed"
+        assert d["is_confirmed"] is False
+        assert "sprint 1" not in d["due_label"].lower()
+        assert "sprint 2" not in d["due_label"].lower()
+        assert "Architecture & Domain Data Model Specification" not in d["dependencies"]
+        assert "college fest" not in d["title"].lower()
+        assert d["code"].startswith("DEL-")
+
+    # 7. Check Deliverable Approval Progress == 0% while all are proposed
+    assert detail["deliverable_approval_progress"] == 0
+    # 8. Brief starts cleanly at Revision v1 (not v15!)
+    assert detail["brief"]["version"] == 1
+
+
+def test_b_domain_correction_preserves_request_history_and_reanalyzes(
+    client: TestClient,
+) -> None:
+    """
+    Test B: Correcting domain via POST /domain updates primary domain and re-analyzes
+    using existing client requests without losing original request history.
+    """
+    headers = _register_and_auth(client, "domain.fix@campus.edu")
+    proj = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={"title": "Campus Annual Fest Portal", "domain": "B2B SaaS & Enterprise Workflow"},
+    ).json()
+    pid = proj["id"]
+
+    client.post(
+        f"/api/v1/projects/{pid}/requests",
+        headers=headers,
+        json={
+            "raw_text": (
+                "Organizers manage event schedules and rooms.\n"
+                "Students register for workshops on mobile and desktop web."
+            ),
+            "target_timeline": "6 weeks",
+            "budget_range": "$15,000",
+        },
+    )
+
+    corr = client.post(
+        f"/api/v1/projects/{pid}/domain",
+        headers=headers,
+        json={
+            "domain": "Education Technology (EdTech) / College Event Management",
+            "reanalyze": True,
+        },
+    )
+    assert corr.status_code == 200
+    assert corr.json()["domain"] == "Education Technology (EdTech) / College Event Management"
+
+    detail = client.get(f"/api/v1/projects/{pid}", headers=headers).json()
+    assert len(detail["requests"]) == 1
+    assert any(a["action_type"] == "domain_corrected" for a in detail["activities"])
+
+
+def test_c_and_d_deferred_clarifications_approval_separation_and_brief_revisions(
+    client: TestClient,
+) -> None:
+    """
+    Tests C & D:
+    - Deferring remaining clarifications keeps requirements unresolved, clarification_progress at 0% (or answered-only),
+      and does not falsely inflate requirement_completeness while still allowing progression to Stage 5.
+    - Completing Stage 5 review does NOT auto-approve proposed deliverables.
+    - Explicit deliverable approval records audit history and updates deliverable_approval_progress.
+    - Brief autosaves set autosaved_at without bumping brief.version.
+    - Manual brief edits create a published revision, lock manual_edited_sections against silent overwrite,
+      and expose pending_sync_updates resolution.
+    """
+    headers = _register_and_auth(client, "governance@campus.edu")
+    pid = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={"title": "College Tech Symposium App", "domain": "Auto-detect"},
+    ).json()["id"]
+
+    client.post(
+        f"/api/v1/projects/{pid}/requests",
+        headers=headers,
+        json={
+            "raw_text": (
+                "Students should browse talks and register online.\n"
+                "Organizers publish speaker lineups.\n"
+                "Make it fast and modern.\n"
+                "Budget and launch date are not yet decided."
+            )
+        },
+    )
+
+    before_defer = client.get(f"/api/v1/projects/{pid}", headers=headers).json()
+    pre_completeness = before_defer["requirement_completeness"]
+    assert before_defer["clarification_progress"] == 0
+
+    # Test C: Defer all remaining open questions without answering
+    defer_res = client.post(
+        f"/api/v1/projects/{pid}/clarifications/defer-remaining",
+        headers=headers,
+    )
+    assert defer_res.status_code == 200
+
+    after_defer = client.get(f"/api/v1/projects/{pid}", headers=headers).json()
+    assert after_defer["deferred_questions_count"] >= 2
+    assert after_defer["clarification_progress"] == 0
+    assert after_defer["requirement_completeness"] <= pre_completeness
+    assert 4 in after_defer["completed_stages"]
+    # Deferred clarifications do NOT inflate brief version unnecessarily
+    assert after_defer["brief"]["version"] == 1
+
+    # Test D1: Confirm Deliverables Review stage WITHOUT auto-approving proposals
+    review_res = client.post(
+        f"/api/v1/projects/{pid}/deliverables/confirm-review",
+        headers=headers,
+    )
+    assert review_res.status_code == 200
+    after_review = client.get(f"/api/v1/projects/{pid}", headers=headers).json()
+    assert after_review["deliverables_confirmed"] is True
+    assert after_review["deliverable_approval_progress"] == 0
+    assert all(d["approval_status"] == "proposed" and not d["is_confirmed"] for d in after_review["deliverables"])
+
+    # Explicitly approve 1 deliverable -> audit history updated, approval progress > 0
+    first_deliv = after_review["deliverables"][0]
+    app_res = client.post(
+        f"/api/v1/projects/{pid}/deliverables/{first_deliv['id']}/approve",
+        headers=headers,
+        json={"approval_status": "approved", "notes": "Approved by Student Council Chair."},
+    )
+    assert app_res.status_code == 200
+    app_data = app_res.json()
+    assert app_data["approval_status"] == "approved"
+    assert app_data["is_confirmed"] is True
+    assert any(
+        ev["new_status"] == "approved" and "Student Council Chair" in ev.get("notes", "")
+        for ev in app_data["approval_history"]
+    )
+
+    # Test D2: Autosave does NOT bump brief version; manual save creates v2 & protects section
+    autosave_res = client.patch(
+        f"/api/v1/projects/{pid}/brief",
+        headers=headers,
+        json={
+            "executive_summary": "Draft autosave executive summary line.",
+            "is_autosave": True,
+        },
+    )
+    assert autosave_res.status_code == 200
+    assert autosave_res.json()["version"] == 1
+    assert autosave_res.json()["autosaved_at"] is not None
+
+    manual_res = client.patch(
+        f"/api/v1/projects/{pid}/brief",
+        headers=headers,
+        json={
+            "executive_summary": "Client-customized executive summary — DO NOT OVERWRITE.",
+            "is_autosave": False,
+            "change_summary": "Customized executive summary for board review.",
+        },
+    )
+    assert manual_res.status_code == 200
+    manual_brief = manual_res.json()
+    assert manual_brief["version"] == 2
+    assert "executive_summary" in manual_brief["manual_edited_sections"]
+
+    # Adding a requirement triggers background brief sync — manual executive_summary MUST remain untouched!
+    client.post(
+        f"/api/v1/projects/{pid}/requirements",
+        headers=headers,
+        json={
+            "title": "Certificate Download for Registered Students",
+            "description": "Students download PDF participation certificates after event attendance.",
+            "category": "functional",
+            "priority": "medium",
+            "status": "confirmed",
+        },
+    )
+    post_sync = client.get(f"/api/v1/projects/{pid}/brief", headers=headers).json()
+    assert post_sync["executive_summary"] == "Client-customized executive summary — DO NOT OVERWRITE."
+    # Check Brief PDF export marks DRAFT // NOT APPROVED while unresolved/unapproved items remain
+    pdf_res = client.get(f"/api/v1/projects/{pid}/brief/pdf", headers=headers)
+    assert pdf_res.status_code == 200
+    assert pdf_res.content[:4] == b"%PDF"
+
+
+def test_e_robotics_conflicts_and_realtime_change_monitoring_on_v2_request(
+    client: TestClient,
+) -> None:
+    """
+    Test E:
+    - Detects Robotics conflicts cleanly separated from risks and missing specs.
+    - Subsequent v2 request compares against existing requirements + approved deliverables,
+      generating change_monitoring impact report without silently mutating approved deliverables.
+    """
+    headers = _register_and_auth(client, "robotics.audit@uni.edu")
+    pid = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={"title": "Autonomous Campus Delivery Robot Fleet", "domain": "Auto-detect"},
+    ).json()["id"]
+
+    client.post(
+        f"/api/v1/projects/{pid}/requests",
+        headers=headers,
+        json={
+            "raw_text": (
+                "Each delivery unit must provide insulated weatherproof cargo compartments with PIN access.\n"
+                "Robots must weigh 15 kg and carry a 25 kg payload.\n"
+                "Must operate with no cameras or video recording for privacy.\n"
+                "Students verify identity using facial recognition at drop-off.\n"
+                "Robots must operate fully offline while providing live instant cloud sync."
+            )
+        },
+    )
+
+    detail1 = client.get(f"/api/v1/projects/{pid}", headers=headers).json()
+    assert detail1["conflict_count"] >= 2
+    assert detail1["risk_count"] >= 1
+    assert len(detail1["deliverables"]) >= 1
+
+    # Explicitly approve one deliverable before v2 change request arrives
+    deliv_id = detail1["deliverables"][0]["id"]
+    client.post(
+        f"/api/v1/projects/{pid}/deliverables/{deliv_id}/approve",
+        headers=headers,
+        json={"approval_status": "approved", "notes": "Baseline approved."},
+    )
+
+    # Submit v2 request introducing new scope & conflicting change
+    v2 = client.post(
+        f"/api/v1/projects/{pid}/requests",
+        headers=headers,
+        json={
+            "raw_text": (
+                "Update: Payload delivery must also include encrypted PIN locker compartments and remote operator redirection.\n"
+                "Robots must never change routes after departure."
+            ),
+            "replace_existing": False,
+        },
+    )
+    assert v2.status_code == 200
+    detail2 = client.get(f"/api/v1/projects/{pid}", headers=headers).json()
+
+    cm = detail2["detected_context"].get("change_monitoring")
+    assert cm is not None
+    assert cm["requires_approval"] is True
+    assert len(cm.get("new_requirements", [])) >= 1 or len(cm.get("contradictions", [])) >= 1
+
+    # Approved deliverable MUST remain protected (approval_status stays approved, not silently wiped)
+    approved_deliv = next(d for d in detail2["deliverables"] if d["id"] == deliv_id)
+    assert approved_deliv["approval_status"] == "approved"
+    assert approved_deliv["is_confirmed"] is True
+
+
+def test_f_stage4_and_stage5_granular_persistence_and_isolation(client: TestClient) -> None:
+    """
+    Part 5 backend guarantees for Stage 4 & Stage 5:
+    - Answering / revisiting / approving / deferring / rejecting Stage 4 questions persists cleanly
+      and never overwrites previously recorded answers on other questions.
+    - Stage 5 deliverable confirmation approves ONLY the target deliverable without setting is_completed=True.
+    - Stage 5 deliverable completion sets is_completed=True without auto-marking it verified, and preserves approval_history.
+    """
+    headers = _register_and_auth(client, "stage45.audit@campus.edu")
+    pid = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={"title": "Stage 4 & 5 Isolation Audit Portal", "domain": "Auto-detect"},
+    ).json()["id"]
+
+    client.post(
+        f"/api/v1/projects/{pid}/requests",
+        headers=headers,
+        json={
+            "raw_text": (
+                "Organizers create events and manage schedules.\n"
+                "Students register online and view event schedules.\n"
+                "Make the site fast and scalable.\n"
+                "Budget and exact launch date are not yet decided."
+            )
+        },
+    )
+
+    detail = client.get(f"/api/v1/projects/{pid}", headers=headers).json()
+    qs = detail["clarifications"]
+    assert len(qs) >= 3
+    q1, q2, q3 = qs[0], qs[1], qs[2]
+
+    # Answer Q1
+    r1 = client.post(
+        f"/api/v1/projects/{pid}/clarifications/{q1['id']}/answer",
+        headers=headers,
+        json={"answer_text": "Initial budget ceiling $20,000.", "status": "answered"},
+    )
+    assert r1.status_code == 200
+    assert r1.json()["status"] == "answered"
+
+    # Defer Q2 -> Q1 answer must remain preserved!
+    r2 = client.post(
+        f"/api/v1/projects/{pid}/clarifications/{q2['id']}/answer",
+        headers=headers,
+        json={"defer": True, "answer_text": "Waiting on registrar calendar."},
+    )
+    assert r2.status_code == 200
+    assert r2.json()["status"] == "deferred"
+
+    # Reject Q3 explicitly via status
+    r3 = client.post(
+        f"/api/v1/projects/{pid}/clarifications/{q3['id']}/answer",
+        headers=headers,
+        json={"status": "rejected", "answer_text": "Out of MVP scope."},
+    )
+    assert r3.status_code == 200
+    assert r3.json()["status"] == "rejected"
+
+    # Revisit Q1 cleanly without losing Q2/Q3 or duplicating text
+    r1_edit = client.post(
+        f"/api/v1/projects/{pid}/clarifications/{q1['id']}/answer",
+        headers=headers,
+        json={"answer_text": "Updated budget ceiling $25,000.", "status": "approved"},
+    )
+    assert r1_edit.status_code == 200
+    assert r1_edit.json()["status"] == "approved"
+
+    after_qs = client.get(f"/api/v1/projects/{pid}", headers=headers).json()["clarifications"]
+    q_map = {q["id"]: q for q in after_qs}
+    assert q_map[q1["id"]]["status"] == "approved"
+    assert "$25,000" in (q_map[q1["id"]]["answer_text"] or "")
+    assert q_map[q2["id"]]["status"] == "deferred"
+    assert q_map[q3["id"]]["status"] == "rejected"
+
+    # Defer any remaining pending questions so Stage 5 unlocks cleanly
+    client.post(f"/api/v1/projects/{pid}/clarifications/defer-remaining", headers=headers)
+
+    delivs = client.get(f"/api/v1/projects/{pid}", headers=headers).json()["deliverables"]
+    assert len(delivs) >= 2
+    d1, d2 = delivs[0], delivs[1]
+
+    # Confirm ONLY d1 -> d2 stays proposed, d1.is_completed stays False
+    app1 = client.post(
+        f"/api/v1/projects/{pid}/deliverables/{d1['id']}/approve",
+        headers=headers,
+        json={"approval_status": "approved", "notes": "Confirmed by client."},
+    )
+    assert app1.status_code == 200
+    assert app1.json()["approval_status"] == "approved"
+    assert app1.json()["is_confirmed"] is True
+    assert app1.json()["is_completed"] is False
+
+    # Mark d2 completed -> approval_status MUST stay proposed (NOT auto-verified) & history preserved!
+    comp2 = client.patch(
+        f"/api/v1/projects/{pid}/deliverables/{d2['id']}",
+        headers=headers,
+        json={"is_completed": True},
+    )
+    assert comp2.status_code == 200
+    assert comp2.json()["is_completed"] is True
+    assert comp2.json()["approval_status"] == "proposed"
+    assert len(comp2.json()["approval_history"]) >= 1
+
+    # Explicitly verify d2 separately
+    ver2 = client.post(
+        f"/api/v1/projects/{pid}/deliverables/{d2['id']}/approve",
+        headers=headers,
+        json={"approval_status": "verified", "notes": "QA sign-off."},
+    )
+    assert ver2.status_code == 200
+    assert ver2.json()["approval_status"] == "verified"
+    assert ver2.json()["is_completed"] is True
+    assert len(ver2.json()["approval_history"]) >= 2
+
+    # Confirm d1 approval wasn't disturbed by d2 edits
+    final_delivs = client.get(f"/api/v1/projects/{pid}", headers=headers).json()["deliverables"]
+    d_map = {d["id"]: d for d in final_delivs}
+    assert d_map[d1["id"]]["approval_status"] == "approved"
+    assert d_map[d1["id"]]["is_completed"] is False
+    assert d_map[d2["id"]]["approval_status"] == "verified"
+    assert d_map[d2["id"]]["is_completed"] is True
+

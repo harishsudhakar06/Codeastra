@@ -9,7 +9,8 @@ interface ProjectContextValue {
   setActiveProjectId: (id: string | null) => void;
   unreadNotifications: number;
   loadingProjects: boolean;
-  refreshWorkspace: () => Promise<void>;
+  refreshWorkspace: (options?: { silent?: boolean }) => Promise<void>;
+  syncProjectSummary: (updated: ProjectSummary) => void;
 }
 
 const ProjectContext = createContext<ProjectContextValue | undefined>(undefined);
@@ -32,39 +33,54 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const refreshWorkspace = useCallback(async () => {
-    if (!user) {
-      setProjects([]);
-      setUnreadNotifications(0);
-      return;
-    }
-    setLoadingProjects(true);
-    try {
-      const [projList, notifs] = await Promise.all([
-        api.listProjects(),
-        api.listNotifications(),
-      ]);
-      setProjects(projList);
-      setUnreadNotifications(notifs.filter((n) => !n.is_read).length);
+  const syncProjectSummary = useCallback((updated: ProjectSummary) => {
+    setProjects((prev) => {
+      const exists = prev.some((p) => p.id === updated.id);
+      if (!exists) return [updated, ...prev];
+      return prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p));
+    });
+  }, []);
 
-      if (projList.length > 0) {
-        setActiveProjectIdState((prev) => {
-          if (prev && projList.some((p) => p.id === prev)) {
-            return prev;
-          }
-          const firstId = projList[0].id;
-          localStorage.setItem("clarityflow_active_project", firstId);
-          return firstId;
-        });
-      } else {
-        setActiveProjectId(null);
+  const refreshWorkspace = useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (!user) {
+        setProjects([]);
+        setUnreadNotifications(0);
+        return;
       }
-    } catch {
-      // Handled by individual pages
-    } finally {
-      setLoadingProjects(false);
-    }
-  }, [user, setActiveProjectId]);
+      if (!options?.silent) {
+        setLoadingProjects(true);
+      }
+      try {
+        const [projList, notifs] = await Promise.all([
+          api.listProjects(),
+          api.listNotifications(),
+        ]);
+        setProjects(projList);
+        setUnreadNotifications(notifs.filter((n) => !n.is_read).length);
+
+        if (projList.length > 0) {
+          setActiveProjectIdState((prev) => {
+            if (prev && projList.some((p) => p.id === prev)) {
+              return prev;
+            }
+            const firstId = projList[0].id;
+            localStorage.setItem("clarityflow_active_project", firstId);
+            return firstId;
+          });
+        } else {
+          setActiveProjectId(null);
+        }
+      } catch {
+        // Handled by individual pages
+      } finally {
+        if (!options?.silent) {
+          setLoadingProjects(false);
+        }
+      }
+    },
+    [user, setActiveProjectId]
+  );
 
   useEffect(() => {
     void refreshWorkspace();
@@ -79,6 +95,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         unreadNotifications,
         loadingProjects,
         refreshWorkspace,
+        syncProjectSummary,
       }}
     >
       {children}

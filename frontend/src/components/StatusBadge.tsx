@@ -58,3 +58,22 @@ export function PriorityBadge({ priority }: { priority: string }) {
     </span>
   );
 }
+
+const APPROVAL_META: Record<string, { label: string; className: string }> = {
+  client_stated: { label: "Client-stated", className: "badge-client_selected" },
+  extracted: { label: "Extracted", className: "badge-client_selected" },
+  suggested: { label: "Suggested (AI)", className: "badge-suggested" },
+  proposed: { label: "Proposed (Unapproved)", className: "badge-missing" },
+  client_selected: { label: "Client-selected", className: "badge-client_selected" },
+  approved: { label: "Approved", className: "badge-confirmed" },
+  rejected: { label: "Rejected", className: "badge-conflicting" },
+  deferred: { label: "Deferred", className: "badge-unresolved" },
+  implemented: { label: "Implemented", className: "badge-confirmed" },
+  verified: { label: "Verified", className: "badge-confirmed" },
+};
+
+export function ApprovalStatusBadge({ status }: { status?: string }) {
+  const key = status || "proposed";
+  const meta = APPROVAL_META[key] || { label: key.replace(/_/g, " "), className: "badge-neutral" };
+  return <span className={`badge ${meta.className}`}>{meta.label}</span>;
+}

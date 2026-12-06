@@ -6,6 +6,10 @@ from app.services.nlp.domain_profiles import (
     DOMAIN_PROFILES,
     DomainProfile,
 )
+from app.services.nlp.relationship_engine import (
+    RelationshipEngine,
+    RequirementRelationship,
+)
 
 
 @dataclass
@@ -20,6 +24,16 @@ class ExtractedRequirement:
     rationale: str = ""
     confidence: float = 0.8
     conflict_temp_id: str | None = None
+    is_feasibility_concern: bool = False
+    source_statement: str = ""
+    source_location: str = ""
+    stakeholder_role: str = ""
+    requirement_type: str = "functional"  # functional | non_functional | platform | security | performance | objective | schedule_constraint | budget_constraint | unresolved_decision | system_suggestion
+    provenance: str = "extracted"  # client_stated | extracted | suggested | proposed | ...
+    approval_status: str = "extracted"
+    priority_rationale: str = ""
+    dependencies: list[str] = field(default_factory=list)
+    gap_type: str = "required_missing"  # required_missing | optional_decision | technical_decision | system_suggestion
 
 
 @dataclass
@@ -30,6 +44,7 @@ class GeneratedQuestion:
     reason: str
     options: list[str] = field(default_factory=list)
     linked_temp_id: str | None = None
+    linked_temp_ids: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -38,6 +53,7 @@ class RuleAnalysisResult:
     detected_context: dict
     requirements: list[ExtractedRequirement]
     questions: list[GeneratedQuestion]
+    relationships: list[RequirementRelationship]
     rules_triggered: list[str]
     missing_dimensions: list[str]
 
@@ -65,71 +81,41 @@ AMBIGUOUS_TERMS: dict[str, str] = {
     "roughly": "Approximate constraint requires firm confirmation.",
 }
 
-CONFLICT_RULES = [
-    {
-        "name": "auth_vs_anonymous_conflict",
-        "group_a": ("no login", "no authentication", "anonymous only", "without login", "no accounts"),
-        "group_b": ("role-based", "rbac", "admin dashboard", "user roles", "sso", "multi-tenant", "permissions"),
-        "question": "Your request mentions both no login/anonymous access and role-based or admin permissions. Which access model should apply?",
-        "options": [
-            "Public read-only access with authenticated accounts for admin/team actions",
-            "Full authentication with Role-Based Access Control (RBAC) for all users",
-            "Anonymous access only (remove admin/role-based requirements)",
-        ],
-        "reason": "Role-based permissions and admin dashboards require authenticated user identities.",
-    },
-    {
-        "name": "offline_vs_realtime_conflict",
-        "group_a": ("offline only", "offline-only", "no internet", "air-gapped", "no server"),
-        "group_b": ("real-time", "realtime", "live sync", "webhook", "cloud sync", "push notification"),
-        "question": "You requested both offline-only operation and real-time cloud/webhook synchronization. How should connectivity work?",
-        "options": [
-            "Offline-first with queued background sync when online",
-            "Cloud-connected real-time web app (drop offline-only constraint)",
-            "Strict air-gapped local deployment (remove real-time cloud sync)",
-        ],
-        "reason": "True offline-only / no-server constraints conflict with continuous real-time synchronization.",
-    },
-    {
-        "name": "scope_vs_timeline_budget_conflict",
-        "group_a": ("1 week", "one week", "2 weeks", "two weeks", "zero budget", "very low budget", "under $2k", "under $5k"),
-        "group_b": ("ios and android", "native mobile", "erp", "hipaa", "custom ai model", "multi-region", "sap"),
-        "question": "There is a tension between the aggressive timeline/budget constraint and enterprise/multi-platform scope. How should we prioritize?",
-        "options": [
-            "Phase 1 responsive web MVP first, defer native mobile & ERP to Phase 2",
-            "Expand timeline/budget to support full multi-platform and compliance scope",
-            "Reduce feature set to core workflow only for initial deadline",
-        ],
-        "reason": "Native mobile apps, ERP integrations, or formal compliance certifications typically exceed minimal timelines/budgets.",
-    },
-    {
-        "name": "web_only_vs_mobile_app_conflict",
-        "group_a": ("web-only", "web only", "browser only", "no mobile app"),
-        "group_b": ("ios app", "android app", "native mobile", "app store", "play store"),
-        "question": "The request references both a web-only constraint and native iOS/Android mobile app delivery. Which platforms are in scope for Release 1?",
-        "options": [
-            "Responsive web application only (mobile browser compatible)",
-            "Web application + native iOS & Android apps",
-            "Web MVP first, native mobile apps in Phase 2",
-        ],
-        "reason": "Platform delivery scope directly affects architecture, testing, and release timelines.",
-    },
-    {
-        "name": "compliance_vs_security_skip_conflict",
-        "group_a": ("hipaa", "pci", "gdpr", "soc 2", "soc2", "patient data", "credit card"),
-        "group_b": ("skip encryption", "no encryption", "public bucket", "store plaintext", "no audit"),
-        "question": "Regulated data/compliance frameworks conflict with skipping encryption or audit controls. Confirm your compliance posture:",
-        "options": [
-            "Enforce full encryption at rest/in transit and audit logging for compliance",
-            "Exclude regulated PII/PHI/payment data from this system",
-        ],
-        "reason": "HIPAA, PCI-DSS, and GDPR strictly mandate encryption and access controls.",
-    },
-]
+UNRESOLVED_DECISION_REGEX = re.compile(
+    r"\b("
+    r"not\s+(?:yet\s+|been\s+)?decided|"
+    r"haven['’]?t\s+decided|"
+    r"have\s+not\s+decided|"
+    r"undecided|"
+    r"not\s+(?:yet\s+|been\s+)?approved|"
+    r"has\s+not\s+(?:yet\s+)?approved|"
+    r"have\s+not\s+(?:yet\s+)?approved|"
+    r"pending\s+(?:approval|decision)|"
+    r"to\s+be\s+decided|"
+    r"not\s+(?:yet\s+|been\s+)?finalized|"
+    r"still\s+debating|"
+    r"under\s+discussion|"
+    r"remains?\s+open|"
+    r"open\s+question"
+    r")\b"
+)
+
+ACTOR_CAPABILITY_RE = re.compile(
+    r"^(?P<actor>[A-Z][a-zA-Z\s/&-]{1,40}?)\s+"
+    r"(?P<modal>should be able to|must be able to|will be able to|can|should|must|need to|needs to|may)\s+"
+    r"(?P<actions>.+?)\.?$"
+)
 
 
 class RuleEngine:
-    """Deterministic domain identification, requirement extraction, gap/ambiguity/conflict detection."""
+    """
+    Context-aware multi-domain classification, atomic requirement extraction,
+    stakeholder & platform detection, relationship & conflict intelligence,
+    and context-dependent missing information & question generation.
+    """
+
+    def __init__(self) -> None:
+        self.relationship_engine = RelationshipEngine()
 
     def analyze(
         self,
@@ -138,128 +124,306 @@ class RuleEngine:
         stakeholder_notes: str = "",
         target_timeline: str = "",
         budget_range: str = "",
+        project_title: str = "",
+        project_summary: str = "",
     ) -> RuleAnalysisResult:
         combined_text = "\n".join(
-            part for part in [raw_text.strip(), stakeholder_notes.strip(), target_timeline.strip(), budget_range.strip()] if part
+            part
+            for part in [
+                project_title.strip(),
+                project_summary.strip(),
+                raw_text.strip(),
+                stakeholder_notes.strip(),
+                target_timeline.strip(),
+                budget_range.strip(),
+            ]
+            if part
         )
         lowered = combined_text.lower()
 
-        domain_profile, domain_confidence, matched_keywords = self._identify_domain(
-            lowered, explicit_domain
+        domain_profile, secondary_profiles, domain_confidence, evidence = (
+            self._identify_domain(
+                lowered_all=lowered,
+                title_goal_lowered=f"{project_title} {project_summary}".lower(),
+                explicit_domain=explicit_domain,
+            )
         )
         detected_context = self._extract_context(
-            lowered, domain_profile, domain_confidence, matched_keywords, target_timeline, budget_range
+            lowered=lowered,
+            profile=domain_profile,
+            secondary_profiles=secondary_profiles,
+            confidence=domain_confidence,
+            evidence=evidence,
+            target_timeline=target_timeline,
+            budget_range=budget_range,
         )
 
-        clauses = self._split_clauses(raw_text)
+        raw_sentences = self._split_sentences(raw_text, source_label="Client Request")
         if stakeholder_notes.strip():
-            clauses.extend(self._split_clauses(stakeholder_notes))
+            raw_sentences.extend(
+                self._split_sentences(stakeholder_notes, source_label="Stakeholder Notes")
+            )
 
         requirements: list[ExtractedRequirement] = []
         questions: list[GeneratedQuestion] = []
         rules_triggered: list[str] = []
 
-        # 1. Extract and classify client clauses
-        for idx, clause in enumerate(clauses, start=1):
-            temp_id = f"tmp-{idx}"
-            category = self._classify_category(clause)
-            priority = self._infer_priority(clause)
-            ambiguous_hits = self._find_ambiguous_terms(clause)
+        # 1. Atomic extraction & classification preserving exact original source statement
+        temp_counter = 0
+        for sentence_text, location_label in raw_sentences:
+            atomic_items = self._decompose_sentence(sentence_text, location_label)
+            for item in atomic_items:
+                temp_counter += 1
+                temp_id = f"tmp-{temp_counter}"
+                desc = item["description"]
+                low_desc = desc.lower()
+                req_type = item["requirement_type"]
+                category = item["category"]
+                priority, priority_rationale = self._infer_priority(desc, req_type, category)
+                ambiguous_hits = self._find_ambiguous_terms(desc)
 
-            if ambiguous_hits:
-                rules_triggered.append(f"ambiguity_detected:{','.join(ambiguous_hits)}")
-                reasons = [f"'{term}': {AMBIGUOUS_TERMS[term]}" for term in ambiguous_hits]
-                requirements.append(
-                    ExtractedRequirement(
-                        temp_id=temp_id,
-                        title=self._make_title(clause),
-                        description=clause,
-                        category=category,
-                        priority=priority,
-                        status="ambiguous",
-                        source="client_explicit",
-                        rationale=" ".join(reasons),
-                        confidence=0.62,
-                    )
-                )
-                questions.append(
-                    GeneratedQuestion(
-                        question_text=f"Regarding \"{self._make_title(clause)}\": can you define measurable criteria for {', '.join(ambiguous_hits)}?",
-                        category=self._map_question_category(category),
-                        priority="high" if priority in {"critical", "high"} else "medium",
-                        reason=" ".join(reasons),
-                        options=self._options_for_ambiguity(ambiguous_hits[0], category),
-                        linked_temp_id=temp_id,
-                    )
-                )
-            else:
-                requirements.append(
-                    ExtractedRequirement(
-                        temp_id=temp_id,
-                        title=self._make_title(clause),
-                        description=clause,
-                        category=category,
-                        priority=priority,
-                        status="confirmed",
-                        source="client_explicit",
-                        rationale="Explicitly stated in client request with actionable scope.",
-                        confidence=0.9,
-                    )
-                )
-
-        # 2. Detect conflicts across combined text & clauses
-        for conflict in CONFLICT_RULES:
-            hit_a = next((kw for kw in conflict["group_a"] if kw in lowered), None)
-            hit_b = next((kw for kw in conflict["group_b"] if kw in lowered), None)
-            if hit_a and hit_b:
-                rules_triggered.append(f"conflict:{conflict['name']}")
-                req_a = self._find_matching_req(requirements, hit_a)
-                req_b = self._find_matching_req(requirements, hit_b)
-                if req_a:
-                    req_a.status = "conflicting"
-                    req_a.rationale = f"Conflicts with '{hit_b}': {conflict['reason']}"
-                    req_a.confidence = 0.45
-                if req_b and req_b is not req_a:
-                    req_b.status = "conflicting"
-                    req_b.rationale = f"Conflicts with '{hit_a}': {conflict['reason']}"
-                    req_b.confidence = 0.45
-                    if req_a:
-                        req_a.conflict_temp_id = req_b.temp_id
-                        req_b.conflict_temp_id = req_a.temp_id
-
-                if not req_a and not req_b:
-                    c_id = f"tmp-conflict-{len(requirements) + 1}"
+                if req_type == "unresolved_decision" or item.get("is_unresolved_decision"):
+                    rules_triggered.append("unresolved_decision_detected")
                     requirements.append(
                         ExtractedRequirement(
-                            temp_id=c_id,
-                            title=f"Scope Conflict: '{hit_a}' vs '{hit_b}'",
-                            description=f"Request contains conflicting signals: '{hit_a}' alongside '{hit_b}'.",
-                            category="constraint",
-                            priority="critical",
-                            status="conflicting",
+                            temp_id=temp_id,
+                            title=item["title"],
+                            description=desc,
+                            category=category,
+                            priority="high" if priority == "medium" else priority,
+                            status="unresolved",
                             source="client_explicit",
-                            rationale=conflict["reason"],
-                            confidence=0.4,
+                            rationale=item.get(
+                                "rationale",
+                                "Known unresolved decision explicitly stated as not yet finalized or approved.",
+                            ),
+                            confidence=0.88,
+                            source_statement=sentence_text,
+                            source_location=location_label,
+                            stakeholder_role=item.get("stakeholder_role", ""),
+                            requirement_type=req_type,
+                            provenance="client_stated",
+                            approval_status="extracted",
+                            priority_rationale=priority_rationale,
                         )
                     )
-                    linked_id = c_id
+                    if item.get("question_text"):
+                        questions.append(
+                            GeneratedQuestion(
+                                question_text=item["question_text"],
+                                category=item.get("question_category", "scope"),
+                                priority="high",
+                                reason=item.get(
+                                    "question_reason",
+                                    "Client explicitly indicated this decision is not yet finalized.",
+                                ),
+                                options=item.get("options", []),
+                                linked_temp_id=temp_id,
+                                linked_temp_ids=[temp_id],
+                            )
+                        )
+                elif ambiguous_hits and req_type not in {"objective", "schedule_constraint", "platform"}:
+                    rules_triggered.append(f"ambiguity_detected:{','.join(ambiguous_hits)}")
+                    reasons = [f"'{term}': {AMBIGUOUS_TERMS[term]}" for term in ambiguous_hits]
+                    requirements.append(
+                        ExtractedRequirement(
+                            temp_id=temp_id,
+                            title=item["title"],
+                            description=desc,
+                            category=category,
+                            priority=priority,
+                            status="ambiguous",
+                            source="client_explicit",
+                            rationale=" ".join(reasons),
+                            confidence=0.64,
+                            source_statement=sentence_text,
+                            source_location=location_label,
+                            stakeholder_role=item.get("stakeholder_role", ""),
+                            requirement_type=req_type,
+                            provenance="client_stated",
+                            approval_status="extracted",
+                            priority_rationale=priority_rationale,
+                        )
+                    )
+                    questions.append(
+                        GeneratedQuestion(
+                            question_text=f"Regarding \"{item['title']}\": can you define measurable criteria for {', '.join(ambiguous_hits)}?",
+                            category=self._map_question_category(category),
+                            priority="high" if priority in {"critical", "high"} else "medium",
+                            reason=" ".join(reasons),
+                            options=self._options_for_ambiguity(ambiguous_hits[0], category),
+                            linked_temp_id=temp_id,
+                            linked_temp_ids=[temp_id],
+                        )
+                    )
                 else:
-                    linked_id = (req_a or req_b).temp_id
+                    requirements.append(
+                        ExtractedRequirement(
+                            temp_id=temp_id,
+                            title=item["title"],
+                            description=desc,
+                            category=category,
+                            priority=priority,
+                            status="confirmed",
+                            source="client_explicit",
+                            rationale=item.get(
+                                "rationale",
+                                "Explicitly stated in client request with actionable scope.",
+                            ),
+                            confidence=0.92,
+                            source_statement=sentence_text,
+                            source_location=location_label,
+                            stakeholder_role=item.get("stakeholder_role", ""),
+                            requirement_type=req_type,
+                            provenance="client_stated",
+                            approval_status="client_stated",
+                            priority_rationale=priority_rationale,
+                        )
+                    )
 
-                questions.append(
-                    GeneratedQuestion(
-                        question_text=conflict["question"],
-                        category="conflict_resolution",
-                        priority="critical",
-                        reason=conflict["reason"],
-                        options=list(conflict["options"]),
-                        linked_temp_id=linked_id,
+        # 2. Requirement Relationship & Conflict Intelligence Engine
+        relationships = self.relationship_engine.analyze(requirements, lowered)
+        req_by_temp = {r.temp_id: r for r in requirements}
+        prereq_covered_dims: set[str] = set()
+
+        for rel in relationships:
+            rules_triggered.append(f"relationship:{rel.relationship_type}")
+            src = req_by_temp.get(rel.source_temp_id)
+            tgt = req_by_temp.get(rel.target_temp_id)
+
+            if rel.relationship_type in {
+                "direct_contradiction",
+                "operational_conflict",
+                "conditional_conflict",
+            }:
+                if src:
+                    src.status = "conflicting"
+                    src.rationale = rel.explanation
+                    src.confidence = 0.45
+                if tgt and tgt is not src:
+                    tgt.status = "conflicting"
+                    tgt.rationale = rel.explanation
+                    tgt.confidence = 0.45
+                    if src:
+                        src.conflict_temp_id = tgt.temp_id
+                        tgt.conflict_temp_id = src.temp_id
+
+                linked_ids = [
+                    tid for tid in (rel.source_temp_id, rel.target_temp_id) if tid in req_by_temp
+                ]
+                if rel.question_prompt:
+                    questions.append(
+                        GeneratedQuestion(
+                            question_text=rel.question_prompt,
+                            category=rel.question_category or "conflict_resolution",
+                            priority=rel.severity,
+                            reason=rel.explanation,
+                            options=list(rel.options),
+                            linked_temp_id=linked_ids[0] if linked_ids else None,
+                            linked_temp_ids=linked_ids,
+                        )
+                    )
+
+            elif rel.relationship_type == "feasibility_concern":
+                for node in (src, tgt):
+                    if node and node.status != "conflicting":
+                        node.status = "ambiguous"
+                        node.is_feasibility_concern = True
+                        node.rationale = f"[Feasibility Concern] {rel.explanation}"
+                        node.confidence = min(node.confidence, 0.58)
+
+                linked_ids = list(
+                    dict.fromkeys(
+                        tid for tid in (rel.source_temp_id, rel.target_temp_id) if tid in req_by_temp
                     )
                 )
+                if rel.question_prompt:
+                    questions.append(
+                        GeneratedQuestion(
+                            question_text=rel.question_prompt,
+                            category=rel.question_category or "engineering_feasibility",
+                            priority=rel.severity,
+                            reason=rel.explanation,
+                            options=list(rel.options),
+                            linked_temp_id=linked_ids[0] if linked_ids else None,
+                            linked_temp_ids=linked_ids,
+                        )
+                    )
 
-        # 3. Missing-information detection
+            elif rel.relationship_type == "dependency":
+                if src and tgt and tgt.title not in src.dependencies:
+                    src.dependencies.append(tgt.title)
+
+            elif rel.relationship_type == "missing_prerequisite":
+                prereq_key = rel.target_temp_id.replace("PREREQ:", "")
+                if prereq_key == "indoor_localization":
+                    prereq_covered_dims.add("indoor_localization")
+                elif prereq_key == "mobility_building_access":
+                    prereq_covered_dims.add("stairs_elevators")
+                elif prereq_key == "emergency_safety_protocol":
+                    prereq_covered_dims.add("emergency_behavior")
+
+                m_id = f"tmp-prereq-{len(requirements) + 1}"
+                prereq_titles = {
+                    "indoor_localization": "Missing Specification: Indoor Localization & Navigation Strategy",
+                    "mobility_building_access": "Missing Specification: Multi-Floor Mobility & Building-Access Strategy",
+                    "emergency_safety_protocol": "Missing Specification: Emergency Evacuation & Hazardous-Material Safety Protocol",
+                }
+                m_req = ExtractedRequirement(
+                    temp_id=m_id,
+                    title=prereq_titles.get(prereq_key, f"Missing Prerequisite: {prereq_key}"),
+                    description=rel.explanation,
+                    category="security_compliance" if "safety" in prereq_key else "non_functional",
+                    priority=rel.severity,
+                    status="missing",
+                    source="system_suggested",
+                    rationale=rel.explanation,
+                    confidence=0.88,
+                    requirement_type="missing_specification",
+                    provenance="suggested",
+                    approval_status="proposed",
+                    priority_rationale=f"Required prerequisite for {src.title if src else 'system operation'}.",
+                )
+                requirements.append(m_req)
+                req_by_temp[m_id] = m_req
+                rel.target_temp_id = m_id
+
+                linked_ids = [tid for tid in (rel.source_temp_id, m_id) if tid in req_by_temp]
+                if rel.question_prompt:
+                    questions.append(
+                        GeneratedQuestion(
+                            question_text=rel.question_prompt,
+                            category=rel.question_category or "scope",
+                            priority=rel.severity,
+                            reason=rel.explanation,
+                            options=list(rel.options),
+                            linked_temp_id=m_id,
+                            linked_temp_ids=linked_ids,
+                        )
+                    )
+
+        # 3. Context-dependent missing-information detection (avoiding irrelevant enterprise spam)
+        # Check if budget or timeline were already captured as explicit unresolved decisions
+        unresolved_has_budget = any(
+            r.requirement_type == "budget_constraint" and r.status == "unresolved"
+            for r in requirements
+        )
+        unresolved_has_timeline = any(
+            r.requirement_type == "schedule_constraint" and r.status == "unresolved"
+            for r in requirements
+        )
+        if unresolved_has_budget:
+            prereq_covered_dims.add("budget")
+        if unresolved_has_timeline:
+            prereq_covered_dims.add("timeline")
+
+        active_profiles = [domain_profile] + secondary_profiles
         missing_dimensions = self._detect_missing_dimensions(
-            lowered, domain_profile, target_timeline, budget_range
+            lowered=lowered,
+            profiles=active_profiles,
+            target_timeline=target_timeline,
+            budget_range=budget_range,
+            already_covered=prereq_covered_dims,
         )
         for dim in missing_dimensions:
             rules_triggered.append(f"missing_dimension:{dim}")
@@ -267,145 +431,650 @@ class RuleEngine:
             requirements.append(m_req)
             questions.append(m_q)
 
-        # 4. System-suggested domain best practices (strictly status='suggested')
-        for idx, suggestion in enumerate(domain_profile.suggested_defaults, start=1):
-            # Only suggest if not already explicitly covered
-            if not any(
-                suggestion["title"].lower().split()[0] in req.description.lower()
-                and suggestion["title"].lower().split()[-1] in req.description.lower()
-                for req in requirements
-            ):
-                requirements.append(
-                    ExtractedRequirement(
-                        temp_id=f"tmp-sug-{idx}",
-                        title=suggestion["title"],
-                        description=suggestion["description"],
-                        category=suggestion["category"],
-                        priority=suggestion["priority"],
-                        status="suggested",
-                        source="system_suggested",
-                        rationale=suggestion["rationale"],
-                        confidence=0.72,
+        # 4. System-suggested domain best practices (strictly status='suggested', provenance='suggested')
+        seen_suggestion_titles: set[str] = set()
+        for prof in active_profiles[:2]:
+            for suggestion in prof.suggested_defaults:
+                if suggestion["title"] in seen_suggestion_titles:
+                    continue
+                seen_suggestion_titles.add(suggestion["title"])
+                if not any(
+                    suggestion["title"].lower().split()[0] in req.description.lower()
+                    and suggestion["title"].lower().split()[-1] in req.description.lower()
+                    for req in requirements
+                ):
+                    requirements.append(
+                        ExtractedRequirement(
+                            temp_id=f"tmp-sug-{len(seen_suggestion_titles)}",
+                            title=suggestion["title"],
+                            description=suggestion["description"],
+                            category=suggestion["category"],
+                            priority=suggestion["priority"],
+                            status="suggested",
+                            source="system_suggested",
+                            rationale=f"System suggestion ({prof.name}): {suggestion['rationale']}",
+                            confidence=0.72,
+                            requirement_type="system_suggestion",
+                            provenance="suggested",
+                            approval_status="suggested",
+                            priority_rationale="System-proposed domain recommendation; not client-confirmed.",
+                        )
                     )
-                )
+
+        # 5. Evidence-supported risk identification (separate from conflicts & unresolved decisions!)
+        identified_risks = self._identify_evidence_risks(
+            requirements=requirements,
+            relationships=relationships,
+            lowered=lowered,
+            target_timeline=target_timeline,
+        )
+        detected_context["identified_risks"] = identified_risks
 
         return RuleAnalysisResult(
             domain_profile=domain_profile,
             detected_context=detected_context,
             requirements=requirements,
             questions=questions,
+            relationships=relationships,
             rules_triggered=rules_triggered,
             missing_dimensions=missing_dimensions,
         )
 
     def _identify_domain(
-        self, lowered_text: str, explicit_domain: str
-    ) -> tuple[DomainProfile, float, list[str]]:
+        self,
+        lowered_all: str,
+        title_goal_lowered: str,
+        explicit_domain: str,
+    ) -> tuple[DomainProfile, list[DomainProfile], float, list[str]]:
+        scored: list[tuple[int, DomainProfile, list[str]]] = []
+
+        for profile in DOMAIN_PROFILES:
+            score = 0
+            hits: list[str] = []
+            for kw in profile.keywords:
+                in_title = kw in title_goal_lowered
+                in_text = kw in lowered_all
+                if in_title or in_text:
+                    hits.append(kw)
+                    weight = 2 if kw in profile.strong_keywords else 1
+                    if in_title:
+                        score += weight * 3
+                    if in_text:
+                        score += weight
+            if hits:
+                scored.append((score, profile, hits))
+
+        scored.sort(key=lambda item: item[0], reverse=True)
+
         if explicit_domain and explicit_domain != "Auto-detect":
             for profile in DOMAIN_PROFILES:
                 if profile.name.lower() == explicit_domain.lower():
-                    hits = [kw for kw in profile.keywords if kw in lowered_text]
-                    return profile, 0.95, hits
+                    hits = [kw for kw in profile.keywords if kw in lowered_all]
+                    secondaries = [p for _, p, _ in scored if p is not profile][:3]
+                    evidence = [
+                        f"User explicitly selected domain '{profile.name}'.",
+                        f"Supporting keywords matched: {', '.join(hits[:8]) or 'none'}.",
+                    ]
+                    return profile, secondaries, 0.96, evidence
 
-        best_profile = DEFAULT_DOMAIN_PROFILE
-        best_hits: list[str] = []
-        for profile in DOMAIN_PROFILES:
-            hits = [kw for kw in profile.keywords if kw in lowered_text]
-            if len(hits) > len(best_hits):
-                best_hits = hits
-                best_profile = profile
+        if not scored:
+            return (
+                DEFAULT_DOMAIN_PROFILE,
+                [],
+                0.5,
+                ["No specialized industry keywords matched; using General Web & Software Platform."],
+            )
 
-        confidence = min(0.95, 0.55 + 0.1 * len(best_hits)) if best_hits else 0.5
-        return best_profile, round(confidence, 2), best_hits
+        best_score, best_profile, best_hits = scored[0]
+        secondaries = [
+            p
+            for sc, p, _ in scored[1:4]
+            if sc >= max(3, best_score // 4)
+        ]
+        confidence = min(0.96, round(0.55 + min(0.41, best_score * 0.025), 2))
+        evidence = [
+            f"Primary domain '{best_profile.name}' scored {best_score} based on matched terms: {', '.join(best_hits[:8])}.",
+        ]
+        if secondaries:
+            evidence.append(
+                f"Supporting domain signals detected for: {', '.join(p.name for p in secondaries)}."
+            )
+        return best_profile, secondaries, confidence, evidence
 
     def _extract_context(
         self,
         lowered: str,
         profile: DomainProfile,
+        secondary_profiles: list[DomainProfile],
         confidence: float,
-        matched_keywords: list[str],
+        evidence: list[str],
         target_timeline: str,
         budget_range: str,
     ) -> dict:
-        personas = [
-            p
-            for p in (
-                "admin",
-                "client",
-                "customer",
-                "patient",
-                "doctor",
-                "clinician",
-                "vendor",
-                "manager",
-                "analyst",
-                "student",
-                "teacher",
-                "operator",
-                "team",
-            )
-            if p in lowered
+        persona_patterns: list[tuple[str, str]] = [
+            (r"\bstudents?\b", "Students"),
+            (r"\borganizers?\b", "Organizers"),
+            (r"\badmins?\b|\badministrators?\b", "Administrators"),
+            (r"\battendees?\b|\bparticipants?\b", "Attendees"),
+            (r"\bfaculty\b|\bteachers?\b|\bprofessors?\b", "Faculty"),
+            (r"\bclients?\b", "Clients"),
+            (r"\bcustomers?\b|\bbuyers?\b", "Customers"),
+            (r"\bpatients?\b", "Patients"),
+            (r"\bdoctors?\b|\bclinicians?\b", "Clinicians / Doctors"),
+            (r"\bvendors?\b|\bmerchants?\b", "Vendors"),
+            (r"\bmanagers?\b", "Managers"),
+            (r"\banalysts?\b", "Analysts"),
+            (r"\brobot operators?\b|\boperators?\b", "Robot / System Operators"),
+            (r"\bdelivery personnel\b|\bcouriers?\b", "Delivery Personnel"),
+            (r"\bcampus security\b", "Campus Security"),
+            (r"\bsafety department\b|\bsafety officers?\b", "Safety Officers"),
+            (r"\bmaintenance\b", "Maintenance Personnel"),
+            (r"\bbuilding administrators?\b", "Building Administrators"),
         ]
-        platforms = [
-            p
-            for p in ("web", "ios", "android", "mobile", "desktop", "api", "slack", "whatsapp")
-            if p in lowered
-        ]
+        explicit_personas: list[str] = []
+        for pattern, label in persona_patterns:
+            if re.search(pattern, lowered) and label not in explicit_personas:
+                explicit_personas.append(label)
+
+        domain_suggested_roles: dict[str, list[str]] = {
+            "Education Technology (EdTech) / College Event Management": [
+                "Faculty Advisors / Club Moderators",
+                "Campus IT / Support Staff",
+            ],
+            "Event Management Systems": ["Event Venue Coordinators"],
+            "Autonomous Robotics & Mobility": [
+                "Robot Operators",
+                "Safety Officers",
+                "Maintenance Personnel",
+                "Building Administrators",
+                "Campus Security",
+            ],
+            "Campus Logistics & Fleet Management": [
+                "Delivery Personnel",
+                "Campus Security",
+                "Safety Department",
+            ],
+            "Healthcare & Clinical Systems": ["Compliance Officer", "Clinic Administrators", "IT Security"],
+            "FinTech & Payments": ["Finance & Reconciliation Lead", "Risk / Compliance Officer"],
+        }
+        inferred_stakeholders: list[str] = []
+        suggested_stakeholders: list[str] = []
+        for prof in [profile, *secondary_profiles]:
+            for role in domain_suggested_roles.get(prof.name, []):
+                if role not in explicit_personas and role not in suggested_stakeholders:
+                    suggested_stakeholders.append(role)
+                    inferred_stakeholders.append(role)
+
+        # Platform detection: do NOT invent native apps when mobile + desktop website is requested
+        has_native_mobile = any(
+            k in lowered for k in ("ios app", "android app", "native mobile", "app store", "play store")
+        )
+        has_web = any(k in lowered for k in ("website", "web app", "web application", "browser", "web portal"))
+        has_mobile = "mobile" in lowered
+        has_desktop = "desktop" in lowered
+
+        platforms: list[str] = []
+        if has_web and (has_mobile or has_desktop):
+            platforms.append("Responsive Web Application (Desktop & Mobile Browsers)")
+        elif has_web:
+            platforms.append("Web Application")
+        if has_native_mobile:
+            if "ios" in lowered:
+                platforms.append("Native iOS App")
+            if "android" in lowered:
+                platforms.append("Native Android App")
+            if "ios" not in lowered and "android" not in lowered:
+                platforms.append("Native Mobile App")
+        for kw, lbl in (("robot", "Autonomous Robot Firmware / Onboard"), ("api", "REST API")):
+            if kw in lowered and lbl not in platforms:
+                platforms.append(lbl)
+        if not platforms:
+            platforms = ["Web Application (assumed unless clarified)"]
+
+        all_frameworks: list[str] = []
+        for prof in [profile, *secondary_profiles]:
+            for fw in prof.compliance_frameworks:
+                if fw not in all_frameworks:
+                    all_frameworks.append(fw)
+
         compliance_signals = [
-            fw for fw in profile.compliance_frameworks if fw.lower().split("/")[0] in lowered
+            fw
+            for fw in all_frameworks
+            if any(
+                token in lowered
+                for token in fw.lower().replace("(", " ").replace(")", " ").split("/")[0].split()
+                if len(token) >= 4
+            )
         ]
+        # Explicit standard tokens
+        for std in ("HIPAA", "GDPR", "PCI-DSS", "SOC 2", "ISO 27001", "ISO 13482", "FERPA"):
+            if std.lower() in lowered and std not in compliance_signals:
+                compliance_signals.append(std)
+
+        inferred_compliance = [
+            fw for fw in all_frameworks if fw not in compliance_signals
+        ]
+
+        # Timeline & Budget context (preserving relative fest deadline vs finalized launch date)
+        schedule_notes: list[str] = []
+        if "before the next college fest" in lowered or "before the" in lowered and "fest" in lowered:
+            schedule_notes.append("Target milestone constraint: Ready before next college fest (exact date unspecified)")
 
         return {
             "domain": profile.name,
+            "primary_domain": profile.name,
+            "secondary_domains": [p.name for p in secondary_profiles],
             "domain_confidence": confidence,
-            "matched_keywords": matched_keywords,
-            "detected_personas": personas or ["Unspecified end-users"],
-            "target_platforms": platforms or ["Web (assumed unless clarified)"],
+            "classification_evidence": evidence,
+            "detected_personas": explicit_personas or ["Unspecified end-users"],
+            "explicit_personas": explicit_personas,
+            "inferred_stakeholders": inferred_stakeholders,
+            "suggested_stakeholders": suggested_stakeholders,
+            "target_platforms": platforms,
             "compliance_signals": compliance_signals,
-            "recommended_frameworks": list(profile.compliance_frameworks),
+            "inferred_compliance_considerations": inferred_compliance,
+            "recommended_frameworks": all_frameworks,
             "target_timeline": target_timeline or "Unspecified",
             "budget_range": budget_range or "Unspecified",
+            "schedule_notes": schedule_notes,
         }
 
     @staticmethod
-    def _split_clauses(text: str) -> list[str]:
+    def _split_sentences(text: str, source_label: str) -> list[tuple[str, str]]:
         lines = [line.strip(" \t•-*") for line in text.splitlines() if line.strip()]
-        clauses: list[str] = []
+        sentences: list[tuple[str, str]] = []
+        sent_idx = 0
         for line in lines:
-            # Remove numbered list prefixes like "1. " or "2) "
             cleaned_line = re.sub(r"^\d+[\.\)]\s+", "", line).strip()
             parts = re.split(r"(?<=[.!?])\s+|;\s+", cleaned_line)
             for part in parts:
                 p = part.strip()
                 if len(p) >= 10:
-                    clauses.append(p)
-        return clauses[:25]
+                    sent_idx += 1
+                    sentences.append((p, f"{source_label} · Sentence {sent_idx}"))
+        return sentences[:45]
+
+    def _decompose_sentence(self, sentence: str, location: str) -> list[dict]:
+        low = sentence.lower()
+
+        # 1. Check unresolved decisions first (and decompose combined budget + launch date!)
+        if UNRESOLVED_DECISION_REGEX.search(low):
+            has_budget = any(k in low for k in ("budget", "cost", "funding", "price"))
+            has_timeline = any(k in low for k in ("launch date", "deadline", "timeline", "delivery date", "release date"))
+            if has_budget and has_timeline:
+                return [
+                    {
+                        "title": "Unresolved Decision: Approved Project Budget",
+                        "description": f"Project budget is not yet finalized (from: \"{sentence}\").",
+                        "category": "constraint",
+                        "requirement_type": "budget_constraint",
+                        "is_unresolved_decision": True,
+                        "stakeholder_role": "Project Sponsor / Client",
+                        "rationale": "Budget is explicitly stated as not yet finalized.",
+                        "question_text": "What is the approved project budget?",
+                        "question_category": "budget",
+                        "question_reason": "Budget bounds scope prioritization, hosting choices, and delivery phases.",
+                        "options": [
+                            "Under $10,000 (lean MVP)",
+                            "$10,000 – $30,000 (standard release)",
+                            "$30,000+ (full feature scope)",
+                        ],
+                    },
+                    {
+                        "title": "Unresolved Decision: Required Launch Date / Delivery Deadline",
+                        "description": f"Exact launch date or delivery deadline is not yet finalized (from: \"{sentence}\").",
+                        "category": "constraint",
+                        "requirement_type": "schedule_constraint",
+                        "is_unresolved_decision": True,
+                        "stakeholder_role": "Project Sponsor / Client",
+                        "rationale": "Exact launch date is explicitly stated as not yet finalized.",
+                        "question_text": "What is the required launch date or final delivery deadline?",
+                        "question_category": "timeline",
+                        "question_reason": "A concrete target date is needed to plan milestones and verify schedule feasibility.",
+                        "options": [
+                            "4–6 weeks (MVP ready for pilot)",
+                            "8–12 weeks (full release)",
+                            "Fixed campus event date (to be confirmed)",
+                        ],
+                    },
+                ]
+            return [
+                {
+                    "title": self._make_title(sentence),
+                    "description": sentence,
+                    "category": "constraint" if (has_budget or has_timeline) else self._classify_category(sentence),
+                    "requirement_type": "unresolved_decision",
+                    "stakeholder_role": self._extract_actor(sentence),
+                    "rationale": "Known unresolved decision explicitly stated as undecided or not yet approved.",
+                    "question_text": f"What decision or approval applies to: \"{self._make_title(sentence)}\"?",
+                    "question_category": "budget" if has_budget else "timeline" if has_timeline else "scope",
+                    "question_reason": "Client explicitly noted this decision is unresolved or pending approval.",
+                    "options": [
+                        "Approve / finalize for Release 1",
+                        "Exclude from Release 1 scope",
+                        "Keep deferred pending stakeholder sign-off",
+                    ],
+                }
+            ]
+
+        # 2. Schedule constraints (e.g., "We need the website ready before the next college fest.")
+        if self._is_schedule_constraint(low):
+            return [
+                {
+                    "title": f"Schedule Constraint: {self._make_title(sentence)}",
+                    "description": sentence,
+                    "category": "constraint",
+                    "requirement_type": "schedule_constraint",
+                    "stakeholder_role": "Project Sponsor / Client",
+                    "rationale": "Timeline / milestone deadline constraint (not a software functional feature).",
+                }
+            ]
+
+        # 3. Platform / responsive web compatibility statements
+        if self._is_platform_statement(low):
+            has_native = any(k in low for k in ("ios app", "android app", "native mobile"))
+            desc = (
+                sentence
+                if has_native
+                else f"{sentence} (Classified as responsive web application across desktop and mobile browsers.)"
+            )
+            return [
+                {
+                    "title": "Responsive Desktop & Mobile Web Support" if not has_native else self._make_title(sentence),
+                    "description": desc,
+                    "category": "non_functional",
+                    "requirement_type": "platform",
+                    "stakeholder_role": "All End Users",
+                    "rationale": "Platform compatibility constraint for desktop and mobile browsers.",
+                }
+            ]
+
+        # 4. High-level project objective statements (e.g., "We need a website for managing college events.")
+        if self._is_project_objective(low):
+            return [
+                {
+                    "title": f"Project Objective: {self._make_title(sentence)}",
+                    "description": sentence,
+                    "category": "functional",
+                    "requirement_type": "objective",
+                    "stakeholder_role": "Project Sponsor / Client",
+                    "rationale": "High-level business objective framing the project scope.",
+                }
+            ]
+
+        # 5. Atomic compound decomposition: "<Actor> should be able to A, B, and C"
+        match = ACTOR_CAPABILITY_RE.match(sentence.strip())
+        if match:
+            actor = match.group("actor").strip()
+            modal = match.group("modal").strip()
+            actions_raw = match.group("actions").strip()
+            parts = self._split_verb_phrases(actions_raw)
+            if len(parts) > 1:
+                items: list[dict] = []
+                for action in parts:
+                    atomic_desc = f"{actor} {modal} {action}."
+                    cat = self._classify_category(atomic_desc)
+                    req_type = self._classify_requirement_type(atomic_desc, cat)
+                    items.append(
+                        {
+                            "title": self._make_atomic_title(actor, action),
+                            "description": atomic_desc,
+                            "category": cat,
+                            "requirement_type": req_type,
+                            "stakeholder_role": self._normalize_actor(actor),
+                            "rationale": f"Atomically decomposed from compound client statement ({location}).",
+                        }
+                    )
+                return items
+
+        # 6. Single atomic requirement
+        cat = self._classify_category(sentence)
+        req_type = self._classify_requirement_type(sentence, cat)
+        return [
+            {
+                "title": self._make_title(sentence),
+                "description": sentence,
+                "category": cat,
+                "requirement_type": req_type,
+                "stakeholder_role": self._extract_actor(sentence),
+                "rationale": "Explicitly stated in client request with actionable scope.",
+            }
+        ]
+
+    @staticmethod
+    def _split_verb_phrases(actions_raw: str) -> list[str]:
+        # Split Oxford comma lists or "X and Y" verb phrases cleanly
+        normalized = re.sub(r",\s*and\s+", ", ", actions_raw)
+        comma_parts = [p.strip() for p in normalized.split(",") if p.strip()]
+        expanded: list[str] = []
+        for part in comma_parts:
+            # Split "<verb1 ...> and <verb2 ...>" only when both sides look like verb phrases (>= 2 words each)
+            and_split = re.split(r"\s+and\s+", part)
+            if len(and_split) == 2 and all(len(s.split()) >= 2 for s in and_split):
+                expanded.extend(s.strip() for s in and_split)
+            else:
+                expanded.append(part)
+        return [p for p in expanded if len(p) >= 4]
+
+    @staticmethod
+    def _make_atomic_title(actor: str, action: str) -> str:
+        norm_actor = RuleEngine._normalize_actor(actor)
+        clean_action = action.strip().rstrip(".")
+        title = f"{norm_actor}: {clean_action[:1].upper()}{clean_action[1:]}"
+        return title[:120]
+
+    @staticmethod
+    def _normalize_actor(actor: str) -> str:
+        low = actor.strip().lower()
+        mapping = {
+            "student": "Students",
+            "students": "Students",
+            "organizer": "Organizers",
+            "organizers": "Organizers",
+            "admin": "Administrators",
+            "admins": "Administrators",
+            "administrator": "Administrators",
+            "administrators": "Administrators",
+            "user": "Users",
+            "users": "Users",
+        }
+        return mapping.get(low, actor.strip())
+
+    @staticmethod
+    def _extract_actor(sentence: str) -> str:
+        low = sentence.lower()
+        for kw, label in (
+            ("student", "Students"),
+            ("organizer", "Organizers"),
+            ("admin", "Administrators"),
+            ("patient", "Patients"),
+            ("doctor", "Clinicians"),
+            ("operator", "Operators"),
+            ("vendor", "Vendors"),
+            ("manager", "Managers"),
+        ):
+            if kw in low:
+                return label
+        return ""
+
+    @staticmethod
+    def _is_schedule_constraint(low: str) -> bool:
+        return bool(
+            re.search(
+                r"\b(ready before|launch before|complete before|delivered before|deadline|by next|before the next)\b",
+                low,
+            )
+            and not any(k in low for k in ("should be able to", "must be able to", "notification", "register"))
+        )
+
+    @staticmethod
+    def _is_platform_statement(low: str) -> bool:
+        return bool(
+            ("mobile" in low and "desktop" in low)
+            or ("responsive" in low and ("browser" in low or "website" in low))
+        ) and not any(k in low for k in ("register", "create events", "manage users"))
+
+    @staticmethod
+    def _is_project_objective(low: str) -> bool:
+        return bool(
+            re.match(
+                r"^(we need|we want to build|build|create|develop)\s+(a|an)\s+(website|platform|portal|system|application)\s+(for|to)\b",
+                low,
+            )
+        )
 
     @staticmethod
     def _classify_category(clause: str) -> str:
         c = clause.lower()
-        if any(k in c for k in ("hipaa", "gdpr", "pci", "soc", "encrypt", "auth", "login", "sso", "mfa", "rbac", "password", "permission", "security", "audit")):
+        if any(
+            k in c
+            for k in (
+                "hipaa",
+                "gdpr",
+                "pci",
+                "soc",
+                "encrypt",
+                "auth",
+                "login",
+                "sso",
+                "mfa",
+                "rbac",
+                "password",
+                "permission",
+                "security",
+                "audit",
+                "biometric",
+                "privacy",
+                "facial",
+                "safety",
+                "evacuation",
+                "hazardous",
+                "inappropriate",
+                "manage users",
+            )
+        ):
             return "security_compliance"
-        if any(k in c for k in ("integrat", "webhook", "api", "stripe", "salesforce", "hubspot", "slack", "erp", "oauth", "sync", "import", "export")):
+        if any(
+            k in c
+            for k in (
+                "integrat",
+                "webhook",
+                "api",
+                "stripe",
+                "salesforce",
+                "hubspot",
+                "slack",
+                "erp",
+                "oauth",
+                "sync",
+                "import",
+                "export",
+                "elevator",
+            )
+        ):
             return "integration"
-        if any(k in c for k in ("budget", "cost", "deadline", "week", "month", "timeline", "only", "must not", "cannot", "constraint")):
+        if any(
+            k in c
+            for k in (
+                "budget",
+                "cost",
+                "deadline",
+                "week",
+                "month",
+                "timeline",
+                "ready before",
+                "only",
+                "must not",
+                "cannot",
+                "never",
+                "prohibit",
+                "weight",
+                "kg",
+                "battery",
+                "hours",
+                "offline",
+                "constraint",
+            )
+        ):
             return "constraint"
-        if any(k in c for k in ("admin", "client", "patient", "doctor", "vendor", "manager", "user role", "persona", "staff")):
-            return "user_role"
-        if any(k in c for k in ("latency", "uptime", "sla", "scalable", "fast", "performance", "concurrent", "backup", "responsive", "accessibility", "wcag")):
+        if any(
+            k in c
+            for k in (
+                "latency",
+                "uptime",
+                "sla",
+                "scalable",
+                "fast",
+                "performance",
+                "concurrent",
+                "backup",
+                "responsive",
+                "accessibility",
+                "wcag",
+                "minute",
+                "weather",
+                "navigation",
+                "mobile and desktop",
+            )
+        ):
             return "non_functional"
         return "functional"
 
     @staticmethod
-    def _infer_priority(clause: str) -> str:
+    def _classify_requirement_type(clause: str, category: str) -> str:
         c = clause.lower()
-        if any(k in c for k in ("must", "critical", "required", "hipaa", "pci", "payment", "auth", "security", "launch blocker")):
-            return "critical"
-        if any(k in c for k in ("should", "important", "dashboard", "workflow", "integration", "report")):
-            return "high"
+        if category == "security_compliance":
+            return "security"
+        if any(k in c for k in ("latency", "minute", "uptime", "sla", "concurrent", "response time")):
+            return "performance"
+        if category == "non_functional":
+            return "non_functional"
+        if category == "constraint":
+            return "budget_constraint" if any(k in c for k in ("budget", "cost", "$")) else "schedule_constraint"
+        return "functional"
+
+    @staticmethod
+    def _infer_priority(clause: str, req_type: str, category: str) -> tuple[str, str]:
+        c = clause.lower()
+        if any(
+            k in c
+            for k in (
+                "prohibit",
+                "never",
+                "evacuation",
+                "hazardous",
+                "safety",
+                "hipaa",
+                "pci",
+                "biometric",
+                "inappropriate",
+                "manage users",
+            )
+        ):
+            return "critical", "Safety, access-control, or regulatory/moderation impact."
+        if req_type in {"schedule_constraint", "budget_constraint"}:
+            return "high", "Schedule or budget guardrail directly governing release planning."
+        if req_type == "objective":
+            return "high", "Primary project objective defining overall product value."
+        if any(
+            k in c
+            for k in (
+                "register",
+                "create events",
+                "manage registrations",
+                "track attendance",
+                "notifications",
+                "updates",
+                "payment",
+                "auth",
+                "navigation",
+                "delivery",
+            )
+        ):
+            return "high", "Core end-user workflow explicitly requested by client."
         if any(k in c for k in ("nice to have", "optional", "future", "phase 2", "later")):
-            return "low"
-        return "medium"
+            return "low", "Marked optional or deferred to a later phase."
+        return "medium", "Standard functional or quality requirement stated in request."
 
     @staticmethod
     def _find_ambiguous_terms(clause: str) -> list[str]:
@@ -430,7 +1099,7 @@ class RuleEngine:
         mapping = {
             "security_compliance": "security",
             "integration": "integration",
-            "constraint": "timeline",
+            "constraint": "constraints",
             "user_role": "users",
             "non_functional": "performance",
         }
@@ -440,9 +1109,9 @@ class RuleEngine:
     def _options_for_ambiguity(term: str, category: str) -> list[str]:
         if term in {"fast", "scalable"}:
             return [
-                "Standard SaaS (< 500ms API p95, up to 1,000 concurrent users)",
+                "Standard web (< 500ms API p95, up to 1,000 concurrent users)",
                 "High-throughput (< 200ms API p95, 10,000+ concurrent users)",
-                "Internal team scale (< 100 concurrent users, standard SLA)",
+                "Internal scale (< 100 concurrent users)",
             ]
         if term in {"soon", "asap", "tbd"}:
             return [
@@ -450,36 +1119,27 @@ class RuleEngine:
                 "8–12 weeks (Full Release 1)",
                 "Flexible / phased delivery",
             ]
-        if term in {"secure"} or category == "security_compliance":
-            return [
-                "Email/password + RBAC + TLS/AES-256 encryption",
-                "SSO (SAML/OIDC) + MFA + full audit trail",
-                "Basic authentication for MVP, enterprise security in Phase 2",
-            ]
         return [
             "Define strict MVP acceptance criteria now",
             "Keep minimal baseline for Phase 1 and revisit in Phase 2",
             "Provide custom specification in notes",
         ]
 
-    @staticmethod
-    def _find_matching_req(requirements: list[ExtractedRequirement], keyword: str) -> ExtractedRequirement | None:
-        for req in requirements:
-            if keyword in req.description.lower():
-                return req
-        return None
-
     def _detect_missing_dimensions(
         self,
         lowered: str,
-        profile: DomainProfile,
+        profiles: list[DomainProfile],
         target_timeline: str,
         budget_range: str,
+        already_covered: set[str],
     ) -> list[str]:
         checks = {
-            "auth_roles": ("login", "auth", "sso", "rbac", "role", "permission", "account", "admin", "anonymous"),
-            "timeline_budget": ("week", "month", "quarter", "deadline", "budget", "$", "usd", "eur", "inr", "q1", "q2", "q3", "q4"),
-            "integrations": ("api", "webhook", "stripe", "slack", "erp", "crm", "email", "smtp", "oauth", "google", "sso", "no integration", "standalone"),
+            "auth_roles": ("login", "auth", "sso", "rbac", "password", "sign in", "signup", "anonymous"),
+            "timeline": ("week", "month", "quarter", "deadline", "q1", "q2", "q3", "q4", "launch date"),
+            "budget": ("budget", "$", "usd", "eur", "inr", "gbp", "cost ceiling", "fixed price"),
+            "integrations": ("api", "webhook", "stripe", "slack", "erp", "crm", "smtp", "oauth", "no integration", "standalone"),
+            "payment_provider": ("stripe", "paypal", "adyen", "square", "braintree", "razorpay", "authorize.net"),
+            "ehr_telehealth": ("epic", "cerner", "athena", "fhir", "hl7", "zoom", "twilio", "webrtc"),
             "compliance": ("gdpr", "hipaa", "pci", "soc", "iso", "privacy", "compliance", "encrypt", "audit"),
             "deployment": ("aws", "gcp", "azure", "docker", "cloud", "on-prem", "vercel", "self-host", "kubernetes"),
             "scale": ("users", "concurrent", "traffic", "requests", "records", "tenants", "volume"),
@@ -488,167 +1148,371 @@ class RuleEngine:
             "human_in_loop": ("review", "approval", "override", "human", "confirm", "confidence"),
             "data_sources": ("csv", "pdf", "database", "postgres", "s3", "warehouse", "upload", "feed"),
             "tenancy": ("tenant", "workspace", "organization", "single-tenant", "multi-tenant"),
+            "indoor_localization": ("slam", "uwb", "apriltag", "visual odometry", "wheel odometry", "indoor localization"),
+            "obstacle_navigation": ("lidar", "collision avoidance", "pedestrian detection", "obstacle avoidance", "depth sensor"),
+            "battery_charging": ("charging station", "auto-dock", "docking", "battery swap", "swappable battery", "charger"),
+            "payload_mechanical": ("center of gravity", "curb weight", "gross weight", "compartment lock", "payload margin"),
+            "stairs_elevators": ("elevator api", "elevator relay", "stair-climbing", "legged", "ramps only", "ground floor only"),
+            "pedestrian_safety": ("speed limit", "audible alert", "yield to pedestrian", "e-stop", "emergency stop", "iso 13482"),
+            "network_recovery": ("store-and-forward", "queued sync", "reconnect", "local cache", "outage recovery"),
+            "delivery_handoff": ("pin code", "qr code", "nfc", "campus id card", "locker unlock", "recipient verification"),
+            "emergency_behavior": ("safe-stop", "pull over", "fire alarm", "hazmat lockout", "egress clearance"),
+            "weather_limits": ("ip65", "ip54", "rain limit", "wind limit", "snow", "weatherproof", "operating temperature"),
+            "fleet_scaling": ("fleet size", "number of robots", "dispatch queue", "charging bay"),
+            "maintenance_monitoring": ("diagnostic", "telemetry alert", "preventive maintenance", "fleet health"),
+        }
+
+        # Context guards prevent irrelevant enterprise spam on single-org / simple web apps!
+        multi_org_signal = any(
+            k in lowered
+            for k in (
+                "multi-tenant",
+                "multiple colleges",
+                "multiple universities",
+                "multiple organizations",
+                "multiple companies",
+                "different organizations",
+                "tenant",
+                "saas",
+            )
+        )
+        integration_signal = any(
+            k in lowered
+            for k in (
+                "payment",
+                "stripe",
+                "calendar",
+                "university id",
+                "sso",
+                "erp",
+                "crm",
+                "ehr",
+                "emr",
+                "third-party",
+                "external system",
+            )
+        )
+        regulated_signal = any(
+            k in lowered
+            for k in ("hipaa", "pci", "gdpr", "biometric", "patient", "credit card", "phi", "pii")
+        )
+
+        relevance_guards = {
+            "indoor_localization": ("indoor", "gps", "building", "hallway"),
+            "obstacle_navigation": ("robot", "autonomous", "navigate", "pedestrian"),
+            "battery_charging": ("battery", "charging", "robot", "hours"),
+            "payload_mechanical": ("payload", "weight", "kg", "cargo"),
+            "stairs_elevators": ("stair", "elevator", "floor"),
+            "pedestrian_safety": ("pedestrian", "sidewalk", "hallway", "robot"),
+            "network_recovery": ("offline", "sync", "network", "outage", "connectivity"),
+            "delivery_handoff": ("deliver", "recipient", "handoff", "parcel", "package"),
+            "emergency_behavior": ("evacuation", "hazard", "emergency", "fire"),
+            "weather_limits": ("weather", "outdoor", "rain"),
+            "fleet_scaling": ("fleet", "simultaneous", "multiple robots"),
+            "maintenance_monitoring": ("robot", "fleet", "hardware"),
         }
 
         missing: list[str] = []
-        for dim in profile.required_dimensions:
-            if dim == "timeline_budget" and (target_timeline.strip() or budget_range.strip()):
-                continue
-            keywords = checks.get(dim, ())
-            if keywords and not any(kw in lowered for kw in keywords):
-                missing.append(dim)
+        seen_dims: set[str] = set(already_covered)
+
+        for prof in profiles:
+            for dim in prof.required_dimensions:
+                if dim in seen_dims:
+                    continue
+                seen_dims.add(dim)
+
+                if dim == "timeline" and target_timeline.strip():
+                    continue
+                if dim == "budget" and budget_range.strip():
+                    continue
+                if dim == "tenancy" and not multi_org_signal:
+                    continue
+                if dim == "integrations" and not integration_signal:
+                    continue
+                if dim == "compliance" and not regulated_signal:
+                    continue
+
+                guard = relevance_guards.get(dim)
+                if guard and not any(g in lowered for g in guard):
+                    continue
+
+                keywords = checks.get(dim, ())
+                if keywords and not any(kw in lowered for kw in keywords):
+                    missing.append(dim)
+
+        # Cross-domain checks ONLY when contextual evidence exists
+        if (
+            any(kw in lowered for kw in ("payment", "billing", "payout", "checkout", "co-pay", "ticket fee"))
+            and "payment_provider" not in missing
+            and not any(kw in lowered for kw in checks["payment_provider"])
+        ):
+            missing.append("payment_provider")
+
+        if (
+            any(kw in lowered for kw in ("telehealth", "video visit", "video consultation", "ehr", "emr"))
+            and "ehr_telehealth" not in missing
+            and (
+                not any(kw in lowered for kw in ("epic", "cerner", "athena", "fhir", "hl7"))
+                or not any(kw in lowered for kw in ("zoom", "twilio", "webrtc", "daily", "agora"))
+            )
+        ):
+            missing.append("ehr_telehealth")
+
         return missing
 
     @staticmethod
     def _build_missing_item(
         dimension: str, profile: DomainProfile, index: int
     ) -> tuple[ExtractedRequirement, GeneratedQuestion]:
+        # (title, desc, cat, prio, q_text, q_cat, options, gap_type)
         templates = {
             "auth_roles": (
-                "Missing Specification: User Roles & Authentication Model",
-                "The request does not define how users authenticate or which distinct permission roles exist.",
+                "Missing Specification: Authentication & Account Model",
+                "User roles are named, but how users authenticate (e.g., college email login, SSO, or open browsing with email registration) is not specified.",
                 "security_compliance",
-                "critical",
-                "Who are the distinct user roles, and how should authentication work?",
+                "high",
+                "How should Students, Organizers, and Administrators authenticate on the platform?",
                 "users",
                 [
-                    "Email/password with Role-Based Access Control (Client + Admin/Team)",
-                    "Enterprise SSO (SAML / Google OAuth) + MFA",
-                    "Public portal + authenticated workspace owners",
+                    "Email & password accounts with role assignment",
+                    "College Google / Microsoft SSO authentication",
+                    "Open event browsing for students; login required for organizers & admins",
                 ],
+                "required_missing",
             ),
-            "timeline_budget": (
-                "Missing Specification: Target Delivery Timeline & Budget Guardrails",
-                "No delivery deadline, milestone window, or budget constraint was provided.",
+            "timeline": (
+                "Missing Specification: Target Delivery Timeline",
+                "No target launch date or delivery deadline has been established.",
                 "constraint",
                 "high",
-                "What is the target launch timeline and budget bracket for Release 1?",
+                "What is the required launch date or final delivery deadline?",
                 "timeline",
                 [
-                    "4–6 weeks MVP (lean scope)",
-                    "8–12 weeks production launch",
-                    "Phased quarterly roadmap",
+                    "4–6 weeks MVP",
+                    "8–12 weeks full launch",
+                    "Aligned to upcoming campus event date (TBD)",
                 ],
+                "required_missing",
             ),
-            "integrations": (
-                "Missing Specification: Third-Party System Integrations",
-                "External APIs, identity providers, billing gateways, or data exports are not specified.",
-                "integration",
+            "budget": (
+                "Missing Specification: Approved Project Budget",
+                "No approved budget range or cost constraint has been established.",
+                "constraint",
                 "high",
-                "Which external systems or APIs must this platform integrate with in Release 1?",
-                "integration",
+                "What is the approved project budget?",
+                "budget",
                 [
-                    "Standalone system (email notifications & PDF/CSV export only)",
-                    "Payment gateway (Stripe) + Transactional email",
-                    "CRM / ERP / Webhook integrations required",
+                    "Lean MVP budget",
+                    "Mid-tier scoped budget",
+                    "Flexible / to be approved",
                 ],
-            ),
-            "compliance": (
-                f"Missing Specification: Data Privacy & Compliance ({', '.join(profile.compliance_frameworks[:2])})",
-                f"For {profile.name}, regulatory obligations and data retention rules are currently unstated.",
-                "security_compliance",
-                "critical",
-                f"Which compliance or data-protection standards apply ({', '.join(profile.compliance_frameworks[:3])})?",
-                "security",
-                [
-                    f"Full {profile.compliance_frameworks[0]} compliance & audit logging required",
-                    "Standard GDPR privacy + encryption at rest/in transit",
-                    "Internal non-sensitive data only (standard OWASP controls)",
-                ],
+                "required_missing",
             ),
             "deployment": (
-                "Missing Specification: Hosting & Deployment Environment",
-                "Cloud provider, containerization, or on-premise hosting constraints have not been specified.",
+                "Technical Decision: Hosting & Deployment Environment",
+                "Target hosting platform (cloud vs campus servers) is a technical implementation decision not yet chosen.",
                 "non_functional",
-                "medium",
-                "Where will the application be hosted and operated?",
-                "infrastructure",
+                "low",
+                "Where should the application be hosted once ready?",
+                "technical_decision",
                 [
-                    "Managed Cloud (AWS / GCP / Render / Railway via Docker)",
-                    "Client-managed VPC or on-premise Docker cluster",
-                    "No preference — recommend standard containerized deployment",
+                    "Managed cloud hosting (Docker / Render / AWS)",
+                    "College internal server / VPC",
+                    "No preference — recommend standard containerized setup",
                 ],
+                "technical_decision",
             ),
-            "scale": (
-                "Missing Specification: Expected User Volume & Performance SLA",
-                "Expected active users, concurrent load, and response-time targets are missing.",
-                "non_functional",
-                "medium",
-                "What initial user scale and uptime targets should the architecture support?",
-                "performance",
-                [
-                    "Early stage (< 500 daily users, 99.5% uptime)",
-                    "Growth SaaS (500–10,000 daily users, 99.9% uptime)",
-                    "Enterprise scale (10,000+ daily users, multi-AZ HA)",
-                ],
-            ),
-            "reconciliation": (
-                "Missing Specification: Refunds, Disputes & Financial Reconciliation",
-                "Payment exception flows (chargebacks, partial refunds, ledger exports) are unstated.",
-                "functional",
-                "high",
-                "How should refunds, failed payouts, and financial reconciliation be handled?",
-                "scope",
-                [
-                    "Automated gateway refunds + CSV reconciliation export",
-                    "Manual finance-team approval workflow before refunds",
-                    "Read-only payment tracking in Phase 1",
-                ],
-            ),
-            "fulfillment": (
-                "Missing Specification: Shipping, Inventory & Returns Workflow",
-                "Order fulfillment carriers, stock sync, and return approvals are not described.",
-                "functional",
-                "high",
-                "How are inventory updates, shipping labels, and customer returns managed?",
-                "scope",
-                [
-                    "Built-in inventory counter + manual tracking entry",
-                    "Third-party carrier / 3PL API integration",
-                    "Digital-only fulfillment (no physical shipping)",
-                ],
-            ),
-            "human_in_loop": (
-                "Missing Specification: Human Review & Approval Thresholds",
-                "It is unclear where automated AI outputs require explicit human sign-off.",
-                "non_functional",
-                "high",
-                "Where must human reviewers approve or override AI-generated outputs?",
-                "scope",
-                [
-                    "All AI outputs require explicit user confirmation before finalizing",
-                    "Auto-accept high-confidence items, flag low-confidence for review",
-                    "Advisory suggestions only (never auto-committed)",
-                ],
-            ),
-            "data_sources": (
-                "Missing Specification: Input Data Formats & Ingestion Sources",
-                "Supported file formats, database connectors, and refresh cadence are unstated.",
+            "payment_provider": (
+                "Missing Specification: Payment Gateway & Billing Provider",
+                "Paid workflows are mentioned, but no payment processor (e.g., Stripe, Adyen, Square, PayPal) is selected.",
                 "integration",
-                "high",
-                "What data sources and file formats must the platform ingest?",
+                "critical",
+                "Which payment gateway or billing provider must be integrated?",
                 "integration",
                 [
-                    "Manual form input + CSV / PDF uploads",
-                    "Scheduled sync from PostgreSQL / data warehouse",
-                    "Real-time REST / webhook ingestion",
+                    "Stripe (cards, ACH, webhooks & automated payouts)",
+                    "Adyen / Braintree / Square",
+                    "Free / invoice-only in Phase 1 (no online card processing)",
                 ],
+                "required_missing",
             ),
-            "tenancy": (
-                "Missing Specification: Multi-Tenancy & Workspace Isolation",
-                "Whether organizations share a workspace or require strict tenant isolation is unstated.",
+            "ehr_telehealth": (
+                "Missing Specification: Electronic Medical Records (EMR/EHR) & Video Consultation Provider",
+                "Clinical/telehealth workflows require specifying the target EMR/EHR system and video provider.",
+                "integration",
+                "critical",
+                "Which EMR/EHR system and video consultation provider must integrate in Release 1?",
+                "integration",
+                [
+                    "Athenahealth / Epic FHIR R4 API + Twilio Video",
+                    "Standalone PDF/CSV intake export + Zoom Healthcare links",
+                    "Custom clinic webhook integration + embedded WebRTC video",
+                ],
+                "required_missing",
+            ),
+            "indoor_localization": (
+                "Missing Specification: Indoor Localization & Navigation Strategy",
+                "Indoor navigation without GPS or external beacons requires specifying onboard localization methods.",
+                "non_functional",
+                "critical",
+                "What indoor localization and navigation methods are permitted without installed infrastructure?",
+                "architecture",
+                [
+                    "Onboard LiDAR SLAM + IMU/wheel odometry",
+                    "Visual-inertial odometry via non-recording depth sensors",
+                    "Passive printed AprilTags at building entrances",
+                ],
+                "required_missing",
+            ),
+            "obstacle_navigation": (
+                "Missing Specification: Pedestrian Detection & Obstacle Avoidance",
+                "Sensor modality and dynamic obstacle avoidance behavior around pedestrians are unspecified.",
+                "security_compliance",
+                "critical",
+                "Which non-recording sensors and safety stopping distances govern pedestrian collision avoidance?",
+                "safety_compliance",
+                [
+                    "2D/3D LiDAR + ultrasonic proximity sensors (zero camera recording)",
+                    "Ephemeral depth sensing processed onboard + LiDAR fail-safe",
+                ],
+                "required_missing",
+            ),
+            "battery_charging": (
+                "Missing Specification: Battery Capacity & Charging Strategy",
+                "Charging stations, autonomous docking, or swappable battery procedures are unstated.",
+                "constraint",
+                "high",
+                "How will robot batteries be recharged or swapped between shifts?",
+                "hardware_mobility",
+                [
+                    "Automated return-to-dock charging stations between runs",
+                    "Hot-swappable battery packs managed by operators",
+                    "Overnight depot charging only",
+                ],
+                "required_missing",
+            ),
+            "payload_mechanical": (
+                "Missing Specification: Payload Margin & Mechanical Design Constraints",
+                "Cargo compartment dimensions, locking mechanism, and weight distribution margins are unspecified.",
+                "constraint",
+                "high",
+                "What are the physical compartment dimensions, locking mechanism, and gross vs curb weight limits?",
+                "hardware_mobility",
+                [
+                    "Curb weight limit excludes payload; motorized pin-locked cargo bay",
+                    "Total gross weight constrained; adjust payload target accordingly",
+                ],
+                "required_missing",
+            ),
+            "stairs_elevators": (
+                "Missing Specification: Stairs, Elevators & Building-Access Strategy",
+                "Multi-floor movement across stairs and elevators lacks hardware or building-API integration details.",
+                "integration",
+                "high",
+                "How should delivery units handle stairs and elevator calls across campus buildings?",
+                "hardware_mobility",
+                [
+                    "Automated elevator relay/API integration + ramps (avoid stairs)",
+                    "Stair-capable legged/tracked mobility platform",
+                    "Lobby/ground-floor drop-off only",
+                ],
+                "required_missing",
+            ),
+            "pedestrian_safety": (
+                "Missing Specification: Pedestrian Safety Speed & Alerting Rules",
+                "Maximum speed in crowded hallways/sidewalks and audio/visual warning behaviors are undefined.",
                 "security_compliance",
                 "high",
-                "Should organizations operate in isolated multi-tenant workspaces?",
-                "security",
+                "What speed limits, right-of-way yields, and audible/visual alerts apply in pedestrian zones?",
+                "safety_compliance",
                 [
-                    "Multi-tenant SaaS with strict per-organization data isolation",
-                    "Single-organization dedicated deployment",
+                    "Max 1.0 m/s indoors, 1.5 m/s outdoors, automatic yield & chime alerts",
+                    "Geofenced slow-zones during class transitions + physical e-stop button",
                 ],
+                "required_missing",
+            ),
+            "network_recovery": (
+                "Missing Specification: Network Outage & Communication Recovery",
+                "Reconnection behavior, local queue retention, and telemetry reconciliation after offline periods are unstated.",
+                "non_functional",
+                "high",
+                "How should queued telemetry and delivery logs synchronize once connectivity resumes?",
+                "architecture",
+                [
+                    "Store-and-forward encrypted local queue with automatic retry on reconnect",
+                    "Local operation only until manual dock sync",
+                ],
+                "required_missing",
+            ),
+            "delivery_handoff": (
+                "Missing Specification: Delivery Handoff & Recipient Verification",
+                "How recipients authenticate to unlock the cargo bay without facial recognition is unspecified.",
+                "functional",
+                "high",
+                "How will recipients verify identity and unlock the delivery compartment?",
+                "scope",
+                [
+                    "One-time PIN / QR code sent to student/recipient app",
+                    "Campus NFC/RFID student ID tap on robot reader",
+                    "Manual operator release for restricted deliveries",
+                ],
+                "required_missing",
+            ),
+            "emergency_behavior": (
+                "Missing Specification: Emergency Evacuation & Hazardous-Material Rules",
+                "Safe-stop triggers during fire alarms and restrictions on hazardous cargo are unstated.",
+                "security_compliance",
+                "critical",
+                "What emergency evacuation behaviors and hazardous-material prohibitions apply?",
+                "safety_compliance",
+                [
+                    "Immediate egress-clear safe-stop on fire alarm; zero hazardous materials permitted",
+                    "Return to nearest bay if safe; sealed lab supplies only with safety-officer sign-off",
+                ],
+                "required_missing",
+            ),
+            "weather_limits": (
+                "Missing Specification: Weather & Terrain Operating Limits",
+                "Rain, snow, slope, and surface-condition operating boundaries are undefined.",
+                "constraint",
+                "medium",
+                "What weather, IP-rating, and terrain slope limits suspend autonomous outdoor dispatch?",
+                "hardware_mobility",
+                [
+                    "IP65 all-weather operation up to moderate rain and 10-degree slopes",
+                    "Suspend outdoor routes during heavy rain/ice and route indoors only",
+                ],
+                "optional_decision",
+            ),
+            "fleet_scaling": (
+                "Missing Specification: Fleet Size & Simultaneous Order Dispatch",
+                "Concurrent order capacity, robot fleet count, and peak-load prioritization are unspecified.",
+                "non_functional",
+                "medium",
+                "How many robots and simultaneous orders must the dispatch system coordinate?",
+                "performance",
+                [
+                    "Pilot fleet (3–5 robots, up to 20 simultaneous orders)",
+                    "Campus-wide fleet (15+ robots, priority queue & SLA throttling)",
+                ],
+                "optional_decision",
+            ),
+            "maintenance_monitoring": (
+                "Technical Decision: Hardware Diagnostics & Maintenance Monitoring",
+                "Fault alerting, remote diagnostics, and preventive maintenance workflows are unstated.",
+                "non_functional",
+                "medium",
+                "What hardware telemetry and maintenance alerting must be exposed to operators?",
+                "operations",
+                [
+                    "Real-time battery/sensor health dashboard + automated fault tickets",
+                    "Daily post-shift diagnostic log export for maintenance staff",
+                ],
+                "technical_decision",
             ),
         }
 
-        title, desc, cat, prio, q_text, q_cat, options = templates.get(
+        entry = templates.get(
             dimension,
             (
                 f"Missing Specification: {dimension.replace('_', ' ').title()}",
@@ -658,8 +1522,10 @@ class RuleEngine:
                 f"Please clarify requirements for {dimension.replace('_', ' ')}.",
                 "scope",
                 ["Define for MVP", "Defer to Phase 2"],
+                "required_missing",
             ),
         )
+        title, desc, cat, prio, q_text, q_cat, options, gap_type = entry
 
         temp_id = f"tmp-missing-{index}"
         req = ExtractedRequirement(
@@ -670,15 +1536,80 @@ class RuleEngine:
             priority=prio,
             status="missing",
             source="system_suggested",
-            rationale=f"Detected missing critical scoping dimension '{dimension}' for {profile.name}.",
+            rationale=f"Contextually identified {gap_type.replace('_', ' ')} '{dimension}' for {profile.name}.",
             confidence=0.85,
+            requirement_type="missing_specification",
+            provenance="suggested",
+            approval_status="proposed",
+            priority_rationale=f"Identified as {gap_type.replace('_', ' ')} based on project context.",
+            gap_type=gap_type,
         )
         question = GeneratedQuestion(
             question_text=q_text,
             category=q_cat,
             priority=prio,
-            reason=f"Required to close missing '{dimension}' gap in {profile.name}.",
+            reason=f"Closes {gap_type.replace('_', ' ')} '{dimension}' for {profile.name}.",
             options=options,
             linked_temp_id=temp_id,
+            linked_temp_ids=[temp_id],
         )
         return req, question
+
+    @staticmethod
+    def _identify_evidence_risks(
+        requirements: list[ExtractedRequirement],
+        relationships: list[RequirementRelationship],
+        lowered: str,
+        target_timeline: str,
+    ) -> list[dict]:
+        risks: list[dict] = []
+
+        # Potential schedule-estimation risk when relative deadline exists without finalized launch date
+        has_relative_deadline = any(
+            r.requirement_type == "schedule_constraint" and r.status == "confirmed"
+            for r in requirements
+        )
+        has_unspecified_date = (
+            not target_timeline.strip()
+            and any(
+                r.requirement_type == "schedule_constraint" and r.status == "unresolved"
+                for r in requirements
+            )
+        )
+        if has_relative_deadline and has_unspecified_date:
+            risks.append(
+                {
+                    "title": "Schedule Estimation Uncertainty",
+                    "risk_level": "potential",
+                    "severity": "medium",
+                    "evidence": "Request references an upcoming event deadline ('before the next college fest') while exact launch date remains unfinalized.",
+                }
+            )
+
+        # Feasibility concerns create confirmed engineering/delivery risks
+        feas_rels = [r for r in relationships if r.relationship_type == "feasibility_concern"]
+        for fr in feas_rels:
+            risks.append(
+                {
+                    "title": "Technical / SLA Feasibility Risk",
+                    "risk_level": "confirmed",
+                    "severity": fr.severity,
+                    "evidence": fr.explanation,
+                }
+            )
+
+        # Missing critical safety/compliance prerequisites create confirmed operational risks
+        crit_missing = [
+            r for r in requirements if r.status == "missing" and r.priority == "critical"
+        ]
+        for cm in crit_missing:
+            risks.append(
+                {
+                    "title": f"Missing Critical Specification: {cm.title.replace('Missing Specification: ', '')}",
+                    "risk_level": "confirmed",
+                    "severity": "high",
+                    "evidence": cm.description,
+                }
+            )
+
+        return risks

@@ -19,6 +19,12 @@ class Project(Base):
         String(40), nullable=False, default="draft"
     )  # draft | needs_clarification | in_review | scoped
     certainty_score: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    workflow_stage: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    deliverables_confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    brief_reviewed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    last_brief_saved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     detected_context: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     owner_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
@@ -100,6 +106,14 @@ class Requirement(Base):
         String(40), nullable=False, default="client_explicit"
     )  # client_explicit | client_clarification | system_suggested | team_refined
     rationale: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    source_statement: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    source_location: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    stakeholder_role: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    requirement_type: Mapped[str] = mapped_column(String(40), nullable=False, default="functional")
+    provenance: Mapped[str] = mapped_column(String(30), nullable=False, default="extracted")
+    approval_status: Mapped[str] = mapped_column(String(30), nullable=False, default="extracted")
+    priority_rationale: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    dependencies: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     conflict_with_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     confidence: Mapped[float] = mapped_column(Float, nullable=False, default=0.75)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -149,14 +163,22 @@ class Deliverable(Base):
     requirement_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("requirements.id", ondelete="SET NULL"), nullable=True
     )
+    code: Mapped[str] = mapped_column(String(24), nullable=False, default="DEL-001")
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     phase: Mapped[str] = mapped_column(String(80), nullable=False, default="Core Implementation")
     priority: Mapped[str] = mapped_column(String(20), nullable=False, default="medium")
+    priority_rationale: Mapped[str] = mapped_column(Text, nullable=False, default="")
     acceptance_criteria: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    dependencies: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    related_requirement_codes: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     is_completed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    source: Mapped[str] = mapped_column(String(40), nullable=False, default="confirmed_scope")
-    due_label: Mapped[str] = mapped_column(String(60), nullable=False, default="Sprint 1")
+    is_confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    approval_status: Mapped[str] = mapped_column(String(30), nullable=False, default="proposed")
+    approval_history: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    estimated_effort: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    source: Mapped[str] = mapped_column(String(40), nullable=False, default="proposed_checklist")
+    due_label: Mapped[str] = mapped_column(String(60), nullable=False, default="Unscheduled")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
@@ -180,6 +202,10 @@ class ProjectBrief(Base):
     deliverables_summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
     timeline_and_budget: Mapped[str] = mapped_column(Text, nullable=False, default="")
     next_steps: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    reviewed_sections: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    manual_edited_sections: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    pending_sync_updates: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    autosaved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     last_edited_by_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
@@ -189,6 +215,34 @@ class ProjectBrief(Base):
     )
 
     project: Mapped["Project"] = relationship(back_populates="brief")
+    revisions: Mapped[list["ProjectBriefRevision"]] = relationship(
+        back_populates="brief",
+        cascade="all, delete-orphan",
+        order_by="ProjectBriefRevision.version.desc()",
+    )
+
+
+class ProjectBriefRevision(Base):
+    __tablename__ = "project_brief_revisions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    brief_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("project_briefs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    project_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    change_type: Mapped[str] = mapped_column(String(40), nullable=False, default="manual_save")
+    change_summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    changed_by_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    changed_by_name: Mapped[str] = mapped_column(String(120), nullable=False, default="System")
+    sections_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    brief: Mapped["ProjectBrief"] = relationship(back_populates="revisions")
 
 
 class Notification(Base):

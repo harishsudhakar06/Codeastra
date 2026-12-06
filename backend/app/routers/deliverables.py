@@ -4,7 +4,13 @@ from sqlalchemy.orm import Session
 from app.core.security import get_current_user
 from app.database import get_db
 from app.models.user import User
-from app.schemas.project import DeliverableCreate, DeliverableResponse, DeliverableUpdate
+from app.schemas.project import (
+    DeliverableApprovalRequest,
+    DeliverableCreate,
+    DeliverableResponse,
+    DeliverableUpdate,
+    ProjectSummaryResponse,
+)
 from app.services.project_service import ProjectService
 
 router = APIRouter(prefix="/projects/{project_id}/deliverables", tags=["Deliverables"])
@@ -54,3 +60,29 @@ def delete_deliverable(
 ) -> None:
     project = ProjectService.get_project_with_access(db, project_id, current_user)
     ProjectService.delete_deliverable(db, project, deliverable_id, current_user)
+
+
+@router.post("/{deliverable_id}/approve", response_model=DeliverableResponse)
+def approve_or_update_deliverable_status(
+    project_id: str,
+    deliverable_id: str,
+    payload: DeliverableApprovalRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DeliverableResponse:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    deliv = ProjectService.approve_or_update_deliverable_status(
+        db, project, deliverable_id, current_user, payload
+    )
+    return DeliverableResponse.model_validate(deliv)
+
+
+@router.post("/confirm-review", response_model=ProjectSummaryResponse)
+def confirm_deliverables_review(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectSummaryResponse:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    updated = ProjectService.confirm_deliverables_review(db, project, current_user)
+    return ProjectService.to_summary(updated)

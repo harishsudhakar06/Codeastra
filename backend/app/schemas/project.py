@@ -28,7 +28,33 @@ RequirementSource = Literal[
     "system_suggested",
     "team_refined",
 ]
-QuestionStatus = Literal["pending", "answered", "dismissed"]
+QuestionStatus = Literal[
+    "pending",
+    "answered",
+    "approved",
+    "rejected",
+    "deferred",
+    "unresolved",
+    "not_applicable",
+    "dismissed",
+]
+ApprovalState = Literal[
+    "client_stated",
+    "extracted",
+    "suggested",
+    "proposed",
+    "client_selected",
+    "approved",
+    "rejected",
+    "deferred",
+    "implemented",
+    "verified",
+]
+
+
+class DomainCorrectionRequest(BaseModel):
+    domain: str = Field(..., min_length=2, max_length=120)
+    reanalyze: bool = True
 
 
 class ProjectCreate(BaseModel):
@@ -102,6 +128,14 @@ class RequirementResponse(BaseModel):
     status: str
     source: str
     rationale: str
+    source_statement: str = ""
+    source_location: str = ""
+    stakeholder_role: str = ""
+    requirement_type: str = "functional"
+    provenance: str = "extracted"
+    approval_status: str = "extracted"
+    priority_rationale: str = ""
+    dependencies: list[str] = []
     conflict_with_id: str | None
     confidence: float
     created_at: datetime
@@ -113,7 +147,9 @@ class RequirementResponse(BaseModel):
 class ClarificationAnswerRequest(BaseModel):
     answer_text: str = Field(default="", max_length=4000)
     selected_option: str | None = Field(default=None, max_length=255)
+    status: QuestionStatus | None = None
     dismiss: bool = False
+    defer: bool = False
 
 
 class ClarificationResponse(BaseModel):
@@ -140,8 +176,14 @@ class DeliverableCreate(BaseModel):
     description: str = Field(default="", max_length=3000)
     phase: str = Field(default="Core Implementation", max_length=80)
     priority: RequirementPriority = "medium"
+    priority_rationale: str = Field(default="", max_length=1000)
     acceptance_criteria: str = Field(default="", max_length=2000)
-    due_label: str = Field(default="Sprint 1", max_length=60)
+    dependencies: str = Field(default="", max_length=1500)
+    related_requirement_codes: list[str] = Field(default_factory=list)
+    estimated_effort: str = Field(default="", max_length=120)
+    is_confirmed: bool = False
+    approval_status: ApprovalState | None = None
+    due_label: str = Field(default="Unscheduled", max_length=60)
 
 
 class DeliverableUpdate(BaseModel):
@@ -149,21 +191,41 @@ class DeliverableUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=3000)
     phase: str | None = Field(default=None, max_length=80)
     priority: RequirementPriority | None = None
+    priority_rationale: str | None = Field(default=None, max_length=1000)
     acceptance_criteria: str | None = Field(default=None, max_length=2000)
+    dependencies: str | None = Field(default=None, max_length=1500)
+    related_requirement_codes: list[str] | None = None
+    estimated_effort: str | None = Field(default=None, max_length=120)
     is_completed: bool | None = None
+    is_confirmed: bool | None = None
+    approval_status: ApprovalState | None = None
+    approval_notes: str | None = Field(default=None, max_length=1000)
     due_label: str | None = Field(default=None, max_length=60)
+
+
+class DeliverableApprovalRequest(BaseModel):
+    approval_status: Literal["approved", "rejected", "deferred", "proposed", "implemented", "verified"]
+    notes: str = Field(default="", max_length=1000)
 
 
 class DeliverableResponse(BaseModel):
     id: str
     project_id: str
     requirement_id: str | None
+    code: str = "DEL-001"
     title: str
     description: str
     phase: str
     priority: str
+    priority_rationale: str = ""
     acceptance_criteria: str
+    dependencies: str
+    related_requirement_codes: list[str] = []
     is_completed: bool
+    is_confirmed: bool
+    approval_status: str = "proposed"
+    approval_history: list[dict] = []
+    estimated_effort: str = ""
     source: str
     due_label: str
     created_at: datetime
@@ -181,6 +243,31 @@ class ProjectBriefUpdate(BaseModel):
     deliverables_summary: str | None = None
     timeline_and_budget: str | None = None
     next_steps: str | None = None
+    reviewed_sections: list[str] | None = None
+    manual_edited_sections: list[str] | None = None
+    mark_reviewed: bool | None = None
+    is_autosave: bool = False
+    change_summary: str | None = Field(default=None, max_length=400)
+
+
+class ProjectBriefRevisionResponse(BaseModel):
+    id: str
+    brief_id: str
+    project_id: str
+    version: int
+    change_type: str
+    change_summary: str
+    changed_by_id: str | None
+    changed_by_name: str
+    sections_snapshot: dict
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class BriefSyncResolveRequest(BaseModel):
+    section_key: str
+    resolution: Literal["accept_system", "keep_manual"]
 
 
 class ProjectBriefResponse(BaseModel):
@@ -194,11 +281,20 @@ class ProjectBriefResponse(BaseModel):
     deliverables_summary: str
     timeline_and_budget: str
     next_steps: str
+    reviewed_sections: list[str] = []
+    manual_edited_sections: list[str] = []
+    pending_sync_updates: dict = {}
+    autosaved_at: datetime | None = None
     version: int
     last_edited_by_id: str | None
     updated_at: datetime
+    revisions: list[ProjectBriefRevisionResponse] = []
 
     model_config = {"from_attributes": True}
+
+
+class WorkflowUpdateRequest(BaseModel):
+    target_stage: int = Field(..., ge=1, le=7)
 
 
 class ActivityLogResponse(BaseModel):
@@ -236,6 +332,22 @@ class ProjectSummaryResponse(BaseModel):
     summary: str
     status: str
     certainty_score: int
+    extraction_confidence: int = 0
+    requirement_completeness: int = 0
+    conflict_count: int = 0
+    conflict_severity: int = 0
+    risk_count: int = 0
+    risk_severity: str = "None"
+    clarification_progress: int = 0
+    deliverable_approval_progress: int = 0
+    certainty_explanation: str = ""
+    metrics_breakdown: dict = {}
+    workflow_stage: int = 1
+    completed_stages: list[int] = []
+    max_unlocked_stage: int = 1
+    deliverables_confirmed: bool = False
+    brief_reviewed: bool = False
+    last_brief_saved_at: datetime | None = None
     detected_context: dict
     owner_id: str
     assigned_team_id: str | None
@@ -243,8 +355,11 @@ class ProjectSummaryResponse(BaseModel):
     updated_at: datetime
     confirmed_count: int = 0
     pending_questions_count: int = 0
+    deferred_questions_count: int = 0
     open_issues_count: int = 0
+    unapproved_suggestions_count: int = 0
     deliverables_completed: int = 0
+    deliverables_confirmed_count: int = 0
     deliverables_total: int = 0
 
     model_config = {"from_attributes": True}

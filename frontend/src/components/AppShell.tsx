@@ -2,12 +2,14 @@ import {
   Bell,
   Briefcase,
   CheckSquare,
+  FileCheck2,
   FileEdit,
   FilePlus2,
   FileText,
   History,
   LayoutDashboard,
   ListChecks,
+  Lock,
   LogOut,
   Menu,
   MessageSquareMore,
@@ -19,6 +21,7 @@ import React, { useState } from "react";
 import { Link, NavLink, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useProjectWorkspace } from "../context/ProjectContext";
+import { getResumeStagePath } from "../utils/workflow";
 import { BrandLogo } from "./BrandLogo";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -31,14 +34,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const currentProjectId = routeProjectId || activeProjectId || projects[0]?.id || "";
   const activeProject = projects.find((p) => p.id === currentProjectId);
+  const maxUnlocked = activeProject?.max_unlocked_stage ?? 1;
 
   const projectLink = (subpath: string, fallback: string) =>
     currentProjectId ? `/app/projects/${currentProjectId}/${subpath}` : fallback;
 
   const handleProjectSwitch = (newId: string) => {
     setActiveProjectId(newId);
-    if (routeProjectId) {
-      navigate(`/app/projects/${newId}/analysis`);
+    const chosen = projects.find((p) => p.id === newId);
+    if (routeProjectId && chosen) {
+      navigate(getResumeStagePath(chosen));
     }
   };
 
@@ -114,65 +119,52 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div>
-            <div className="sidebar-section-label">Scoping Workflow</div>
+            <div className="sidebar-section-label">Guided Workflow (7 Stages)</div>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <NavLink
-                to={projectLink("request", "/app/request-input")}
-                className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
-                onClick={closeMobile}
-              >
-                <span className="sidebar-link-main">
-                  <FileText size={17} />
-                  <span>Project Request Input</span>
-                </span>
-              </NavLink>
-
-              <NavLink
-                to={projectLink("analysis", "/app/analysis")}
-                className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
-                onClick={closeMobile}
-              >
-                <span className="sidebar-link-main">
-                  <ListChecks size={17} />
-                  <span>Requirement Analysis</span>
-                </span>
-              </NavLink>
-
-              <NavLink
-                to={projectLink("clarifications", "/app/clarifications")}
-                className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
-                onClick={closeMobile}
-              >
-                <span className="sidebar-link-main">
-                  <MessageSquareMore size={17} />
-                  <span>Clarification Centre</span>
-                </span>
-                {activeProject && activeProject.pending_questions_count > 0 && (
-                  <span className="sidebar-pill">{activeProject.pending_questions_count}</span>
-                )}
-              </NavLink>
-
-              <NavLink
-                to={projectLink("deliverables", "/app/deliverables")}
-                className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
-                onClick={closeMobile}
-              >
-                <span className="sidebar-link-main">
-                  <CheckSquare size={17} />
-                  <span>Deliverables Checklist</span>
-                </span>
-              </NavLink>
-
-              <NavLink
-                to={projectLink("brief", "/app/brief")}
-                className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
-                onClick={closeMobile}
-              >
-                <span className="sidebar-link-main">
-                  <FileEdit size={17} />
-                  <span>Editable Project Brief</span>
-                </span>
-              </NavLink>
+              {[
+                { stage: 1, label: "1. Project Setup", to: projectLink("setup", "/app/projects/new"), icon: FilePlus2 },
+                { stage: 2, label: "2. Request Input", to: projectLink("request", "/app/request-input"), icon: FileText },
+                { stage: 3, label: "3. Analysis", to: projectLink("analysis", "/app/analysis"), icon: ListChecks },
+                { stage: 4, label: "4. Clarifications", to: projectLink("clarifications", "/app/clarifications"), icon: MessageSquareMore, badge: activeProject?.pending_questions_count },
+                { stage: 5, label: "5. Deliverables", to: projectLink("deliverables", "/app/deliverables"), icon: CheckSquare },
+                { stage: 6, label: "6. Project Brief", to: projectLink("brief", "/app/brief"), icon: FileEdit },
+                { stage: 7, label: "7. Final Review", to: projectLink("review", "/app/review"), icon: FileCheck2 },
+              ].map((item) => {
+                const Icon = item.icon;
+                const isLocked = Boolean(activeProject && item.stage > maxUnlocked);
+                if (isLocked) {
+                  return (
+                    <span
+                      key={item.stage}
+                      className="sidebar-link"
+                      style={{ opacity: 0.45, cursor: "not-allowed" }}
+                      title={`Locked — complete Stage ${maxUnlocked} first`}
+                    >
+                      <span className="sidebar-link-main">
+                        <Icon size={17} />
+                        <span>{item.label}</span>
+                      </span>
+                      <Lock size={13} aria-hidden="true" />
+                    </span>
+                  );
+                }
+                return (
+                  <NavLink
+                    key={item.stage}
+                    to={item.to}
+                    className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
+                    onClick={closeMobile}
+                  >
+                    <span className="sidebar-link-main">
+                      <Icon size={17} />
+                      <span>{item.label}</span>
+                    </span>
+                    {item.badge && item.badge > 0 ? (
+                      <span className="sidebar-pill">{item.badge}</span>
+                    ) : null}
+                  </NavLink>
+                );
+              })}
 
               <NavLink
                 to={projectLink("history", "/app/history")}

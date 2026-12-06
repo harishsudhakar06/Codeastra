@@ -10,16 +10,20 @@ from app.models.project import (
     Notification,
     Project,
     ProjectBrief,
+    ProjectBriefRevision,
     ProjectRequest,
     Requirement,
 )
 from app.models.user import User
 from app.schemas.project import (
     AnalysisRunResponse,
+    BriefSyncResolveRequest,
     ClarificationAnswerRequest,
     DashboardResponse,
+    DeliverableApprovalRequest,
     DeliverableCreate,
     DeliverableUpdate,
+    DomainCorrectionRequest,
     ProjectBriefUpdate,
     ProjectCreate,
     ProjectRequestCreate,
@@ -29,11 +33,13 @@ from app.schemas.project import (
     RequirementCreate,
     RequirementUpdate,
 )
+from app.services.nlp.change_monitor import ChangeMonitorService
 from app.services.nlp.intelligence_pipeline import IntelligencePipeline
 
 
 class ProjectService:
     pipeline = IntelligencePipeline()
+    change_monitor = ChangeMonitorService()
 
     @staticmethod
     def get_project_with_access(db: Session, project_id: str, user: User) -> Project:
@@ -51,8 +57,40 @@ class ProjectService:
             query = query.filter(Project.owner_id == user.id)
         return query.order_by(Project.updated_at.desc()).all()
 
-    @staticmethod
-    def to_summary(project: Project) -> ProjectSummaryResponse:
+    @classmethod
+    def compute_workflow_state(cls, project: Project) -> dict:
+        reqs = project.requirements or []
+        questions = project.clarifications or []
+        requests = project.requests or []
+
+        s1 = bool(project.title and len(project.title.strip()) >= 3)
+        s2 = s1 and len(requests) > 0 and any(bool(r.raw_text.strip()) for r in requests)
+        s3 = s2 and len(reqs) > 0
+        pending_qs = sum(1 for q in questions if q.status == "pending")
+        s4 = s3 and pending_qs == 0
+        s5 = s4 and bool(project.deliverables_confirmed)
+        s6 = s5 and project.brief is not None and bool(project.brief_reviewed)
+        s7 = s6 and (project.workflow_stage or 1) >= 7
+
+        flags = [s1, s2, s3, s4, s5, s6, s7]
+        completed_stages = [idx for idx, done in enumerate(flags, start=1) if done]
+
+        max_unlocked = 1
+        for stage in range(1, 7):
+            if stage in completed_stages:
+                max_unlocked = stage + 1
+            else:
+                break
+
+        current_stage = max(1, min(project.workflow_stage or 1, max_unlocked))
+        return {
+            "completed_stages": completed_stages,
+            "max_unlocked_stage": max_unlocked,
+            "workflow_stage": current_stage,
+        }
+
+    @classmethod
+    def to_summary(cls, project: Project) -> ProjectSummaryResponse:
         reqs = project.requirements or []
         questions = project.clarifications or []
         deliverables = project.deliverables or []
@@ -61,8 +99,26 @@ class ProjectService:
         open_issues_count = sum(
             1 for r in reqs if r.status in {"missing", "ambiguous", "conflicting", "unresolved"}
         )
+        unapproved_suggestions_count = sum(1 for r in reqs if r.status == "suggested")
         pending_q_count = sum(1 for q in questions if q.status == "pending")
+        deferred_q_count = sum(
+            1 for q in questions if q.status in {"deferred", "dismissed"}
+        )
         deliv_done = sum(1 for d in deliverables if d.is_completed)
+        deliv_confirmed = sum(
+            1
+            for d in deliverables
+            if getattr(d, "approval_status", None) in {"approved", "implemented", "verified"}
+            or (getattr(d, "approval_status", None) is None and d.is_confirmed)
+        )
+
+        metrics = cls.pipeline.compute_intelligence_metrics(
+            requirements=reqs,
+            questions=questions,
+            detected_context=project.detected_context or {},
+            deliverables=deliverables,
+        )
+        wf = cls.compute_workflow_state(project)
 
         return ProjectSummaryResponse(
             id=project.id,
@@ -71,7 +127,23 @@ class ProjectService:
             domain=project.domain,
             summary=project.summary,
             status=project.status,
-            certainty_score=project.certainty_score,
+            certainty_score=metrics["certainty_score"] if reqs else project.certainty_score,
+            extraction_confidence=metrics["extraction_confidence"],
+            requirement_completeness=metrics["requirement_completeness"],
+            conflict_severity=metrics["conflict_severity"],
+            conflict_count=metrics["conflict_count"],
+            risk_count=metrics["risk_count"],
+            risk_severity=metrics["risk_severity"],
+            clarification_progress=metrics["clarification_progress"],
+            deliverable_approval_progress=metrics["deliverable_approval_progress"],
+            certainty_explanation=metrics["certainty_explanation"],
+            metrics_breakdown=metrics["metrics_breakdown"],
+            workflow_stage=wf["workflow_stage"],
+            completed_stages=wf["completed_stages"],
+            max_unlocked_stage=wf["max_unlocked_stage"],
+            deliverables_confirmed=bool(project.deliverables_confirmed),
+            brief_reviewed=bool(project.brief_reviewed),
+            last_brief_saved_at=project.last_brief_saved_at,
             detected_context=project.detected_context or {},
             owner_id=project.owner_id,
             assigned_team_id=project.assigned_team_id,
@@ -79,8 +151,11 @@ class ProjectService:
             updated_at=project.updated_at,
             confirmed_count=confirmed_count,
             pending_questions_count=pending_q_count,
+            deferred_questions_count=deferred_q_count,
             open_issues_count=open_issues_count,
+            unapproved_suggestions_count=unapproved_suggestions_count,
             deliverables_completed=deliv_done,
+            deliverables_confirmed_count=deliv_confirmed,
             deliverables_total=len(deliverables),
         )
 
@@ -94,6 +169,9 @@ class ProjectService:
             summary=payload.summary.strip(),
             status="draft",
             certainty_score=0,
+            workflow_stage=2,
+            deliverables_confirmed=False,
+            brief_reviewed=False,
             detected_context={},
             owner_id=user.id,
             assigned_team_id=team_user.id if team_user else None,
@@ -152,6 +230,224 @@ class ProjectService:
         db.refresh(project)
         return project
 
+    @staticmethod
+    def _append_approval_history(
+        current_history: list | None,
+        action: str,
+        actor: User,
+        previous_status: str,
+        new_status: str,
+        version: int = 1,
+        notes: str = "",
+    ) -> list[dict]:
+        history = list(current_history or [])
+        history.append(
+            {
+                "action": action,
+                "actor": actor.full_name,
+                "actor_id": actor.id,
+                "timestamp": utcnow().isoformat(),
+                "previous_status": previous_status,
+                "new_status": new_status,
+                "version": version,
+                "notes": notes.strip(),
+            }
+        )
+        return history
+
+    @staticmethod
+    def _create_brief_revision(
+        db: Session,
+        brief: ProjectBrief,
+        actor: User,
+        change_summary: str,
+        is_manual_edit: bool = False,
+    ) -> ProjectBriefRevision:
+        rev = ProjectBriefRevision(
+            brief_id=brief.id,
+            project_id=brief.project_id,
+            version=brief.version,
+            change_type="manual_edit" if is_manual_edit else "system_sync",
+            change_summary=change_summary[:255],
+            changed_by_id=actor.id,
+            changed_by_name=actor.full_name,
+            sections_snapshot={
+                "executive_summary": brief.executive_summary,
+                "project_context": brief.project_context,
+                "confirmed_scope": brief.confirmed_scope,
+                "open_questions_summary": brief.open_questions_summary,
+                "risks_and_conflicts": brief.risks_and_conflicts,
+                "deliverables_summary": brief.deliverables_summary,
+                "timeline_and_budget": brief.timeline_and_budget,
+                "next_steps": brief.next_steps,
+            },
+        )
+        db.add(rev)
+        return rev
+
+    @classmethod
+    def correct_domain_and_reanalyze(
+        cls,
+        db: Session,
+        project: Project,
+        user: User,
+        payload: DomainCorrectionRequest,
+    ) -> Project:
+        old_domain = project.domain
+        new_domain = payload.domain.strip()
+        project.domain = new_domain
+
+        cls._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type="domain_corrected",
+            summary=f"Updated project domain classification ({old_domain} -> {new_domain}).",
+            details={"previous_domain": old_domain, "new_domain": new_domain, "reanalyze": payload.reanalyze},
+        )
+
+        if payload.reanalyze and project.requests:
+            latest_req = project.requests[0]
+            result = cls.pipeline.run(
+                project_title=project.title,
+                raw_text=latest_req.raw_text,
+                explicit_domain=new_domain,
+                stakeholder_notes=latest_req.stakeholder_notes or "",
+                target_timeline=latest_req.target_timeline or "",
+                budget_range=latest_req.budget_range or "",
+                project_summary=project.summary or "",
+            )
+
+            # Remove only unapproved/non-client-confirmed system items cleanly, preserving client-approved items
+            protected_req_ids = {
+                r.id
+                for r in project.requirements
+                if r.approval_status in {"approved", "client_selected", "implemented", "verified"}
+                or r.source == "client_clarification"
+            }
+            for r in list(project.requirements):
+                if r.id not in protected_req_ids:
+                    db.delete(r)
+
+            for q in list(project.clarifications):
+                if q.status == "pending":
+                    db.delete(q)
+
+            for d in list(project.deliverables):
+                if d.approval_status == "proposed" and not d.is_confirmed:
+                    db.delete(d)
+
+            db.flush()
+            db.refresh(project)
+
+            project.detected_context = result.detected_context
+            existing_titles_lower = {r.title.lower() for r in project.requirements}
+            existing_count = len(project.requirements)
+            temp_to_db_req: dict[str, Requirement] = {}
+            added_idx = 0
+
+            for ext in result.requirements:
+                if ext.title.lower() in existing_titles_lower:
+                    continue
+                added_idx += 1
+                code = f"REQ-{existing_count + added_idx:03d}"
+                safe_status = "suggested" if ext.source == "system_suggested" and ext.status in {"confirmed", "client_selected"} else ext.status
+                app_status = "suggested" if safe_status == "suggested" else ("extracted" if safe_status in {"confirmed", "client_selected"} else safe_status)
+                db_req = Requirement(
+                    project_id=project.id,
+                    request_id=latest_req.id,
+                    code=code,
+                    title=ext.title,
+                    description=ext.description,
+                    category=ext.category,
+                    priority=ext.priority,
+                    status=safe_status,
+                    source=ext.source,
+                    rationale=ext.rationale,
+                    confidence=ext.confidence,
+                    source_statement=ext.source_statement or ext.description,
+                    source_location=ext.source_location or f"Request v{latest_req.version}",
+                    stakeholder_role=ext.stakeholder_role,
+                    requirement_type=ext.requirement_type,
+                    provenance=ext.provenance,
+                    approval_status=app_status,
+                    priority_rationale=ext.priority_rationale,
+                    dependencies=list(ext.dependencies or []),
+                )
+                db.add(db_req)
+                temp_to_db_req[ext.temp_id] = db_req
+
+            db.flush()
+            existing_q_texts = {q.question_text.lower() for q in project.clarifications}
+            for q in result.questions:
+                if q.question_text.lower() in existing_q_texts:
+                    continue
+                linked_req = temp_to_db_req.get(q.linked_temp_id) if q.linked_temp_id else None
+                db.add(
+                    ClarificationQuestion(
+                        project_id=project.id,
+                        requirement_id=linked_req.id if linked_req else None,
+                        question_text=q.question_text,
+                        category=q.category,
+                        priority=q.priority,
+                        reason=q.reason,
+                        options=q.options,
+                        status="pending",
+                    )
+                )
+
+            existing_deliv_titles = {d.title.lower() for d in project.deliverables}
+            deliv_offset = len(project.deliverables)
+            for idx, d in enumerate(result.deliverables, start=1):
+                if d["title"].lower() in existing_deliv_titles:
+                    continue
+                linked_req = temp_to_db_req.get(d["linked_temp_id"]) if d.get("linked_temp_id") else None
+                rel_codes = [
+                    temp_to_db_req[tid].code
+                    for tid in d.get("linked_temp_ids", [])
+                    if tid in temp_to_db_req
+                ]
+                db.add(
+                    Deliverable(
+                        project_id=project.id,
+                        requirement_id=linked_req.id if linked_req else None,
+                        code=f"DEL-{deliv_offset + idx:03d}",
+                        title=d["title"],
+                        description=d["description"],
+                        phase=d["phase"],
+                        priority=d["priority"],
+                        priority_rationale=d.get("priority_rationale", ""),
+                        acceptance_criteria=d["acceptance_criteria"],
+                        dependencies=d.get("dependencies", ""),
+                        estimated_effort=d.get("estimated_effort", "Not estimated"),
+                        related_requirement_codes=rel_codes,
+                        is_completed=False,
+                        is_confirmed=False,
+                        approval_status="proposed",
+                        approval_history=cls._append_approval_history(
+                            [], "proposed", user, "none", "proposed", 1, f"Generated during domain re-analysis ({new_domain})."
+                        ),
+                        source="proposed_checklist",
+                        due_label=d["due_label"],
+                    )
+                )
+
+            latest_req.analysis_metadata = result.metadata
+            db.flush()
+            db.refresh(project)
+            cls._recalculate_project_state(db, project)
+            cls._sync_project_brief(
+                db,
+                project,
+                user,
+                create_revision=True,
+                revision_summary=f"Re-analyzed project under corrected domain: {new_domain}",
+            )
+
+        db.commit()
+        db.refresh(project)
+        return project
+
     @classmethod
     def submit_and_analyze_request(
         cls,
@@ -161,6 +457,8 @@ class ProjectService:
         payload: ProjectRequestCreate,
     ) -> AnalysisRunResponse:
         next_version = (max((r.version for r in project.requests), default=0) + 1)
+        prior_reqs_snapshot = list(project.requirements or [])
+        prior_delivs_snapshot = list(project.deliverables or [])
 
         if payload.replace_existing:
             db.query(ClarificationQuestion).filter(
@@ -170,8 +468,10 @@ class ProjectService:
             db.query(Requirement).filter(
                 Requirement.project_id == project.id,
                 Requirement.status.notin_(["confirmed", "client_selected"]),
+                Requirement.approval_status.notin_(["approved", "client_selected", "implemented", "verified"]),
             ).delete(synchronize_session=False)
             db.flush()
+            db.refresh(project)
 
         result = cls.pipeline.run(
             project_title=project.title,
@@ -180,7 +480,20 @@ class ProjectService:
             stakeholder_notes=payload.stakeholder_notes,
             target_timeline=payload.target_timeline,
             budget_range=payload.budget_range,
+            project_summary=project.summary or "",
         )
+
+        # Real-time Change Monitoring when subsequent requests arrive (v2+)
+        change_report: dict | None = None
+        if next_version > 1 and prior_reqs_snapshot:
+            change_report = cls.change_monitor.compare_requests(
+                existing_requirements=prior_reqs_snapshot,
+                existing_deliverables=prior_delivs_snapshot,
+                new_requirements=result.requirements,
+                new_relationships=result.relationships,
+            )
+            result.metadata["change_monitoring"] = change_report
+            result.detected_context["change_monitoring"] = change_report
 
         req_record = ProjectRequest(
             project_id=project.id,
@@ -206,10 +519,16 @@ class ProjectService:
 
         for idx, ext in enumerate(result.requirements, start=1):
             code = f"REQ-{existing_count + idx:03d}"
-            # Safety guard: system_suggested items can NEVER enter as confirmed
+            # Safety guard: system_suggested items can NEVER enter as confirmed or approved
             safe_status = ext.status
             if ext.source == "system_suggested" and safe_status in {"confirmed", "client_selected"}:
                 safe_status = "suggested"
+
+            app_status = ext.approval_status or "extracted"
+            if ext.source == "system_suggested":
+                app_status = "suggested"
+            elif safe_status in {"conflicting", "missing", "ambiguous", "unresolved"}:
+                app_status = "unresolved" if safe_status in {"missing", "ambiguous", "conflicting"} else safe_status
 
             db_req = Requirement(
                 project_id=project.id,
@@ -223,6 +542,14 @@ class ProjectService:
                 source=ext.source,
                 rationale=ext.rationale,
                 confidence=ext.confidence,
+                source_statement=ext.source_statement or ext.description,
+                source_location=ext.source_location or f"Request v{next_version}",
+                stakeholder_role=ext.stakeholder_role,
+                requirement_type=ext.requirement_type,
+                provenance=ext.provenance or ("suggested" if ext.source == "system_suggested" else "client_stated"),
+                approval_status=app_status,
+                priority_rationale=ext.priority_rationale,
+                dependencies=list(ext.dependencies or []),
             )
             db.add(db_req)
             temp_to_db_req[ext.temp_id] = db_req
@@ -235,51 +562,123 @@ class ProjectService:
             if ext.conflict_temp_id and ext.temp_id in temp_to_db_req and ext.conflict_temp_id in temp_to_db_req:
                 temp_to_db_req[ext.temp_id].conflict_with_id = temp_to_db_req[ext.conflict_temp_id].id
 
-        # Create adaptive clarification questions
+        # Map detected requirement relationships to concrete DB requirement IDs and codes
+        mapped_relationships: list[dict] = []
+        for rel in result.relationships:
+            src_req = temp_to_db_req.get(rel.source_temp_id)
+            tgt_req = temp_to_db_req.get(rel.target_temp_id)
+            if not src_req and not tgt_req:
+                continue
+            mapped_relationships.append(
+                {
+                    "relationship_type": rel.relationship_type,
+                    "severity": rel.severity,
+                    "source_id": src_req.id if src_req else None,
+                    "source_code": src_req.code if src_req else None,
+                    "source_title": src_req.title if src_req else None,
+                    "target_id": tgt_req.id if tgt_req else None,
+                    "target_code": tgt_req.code if tgt_req else None,
+                    "target_title": tgt_req.title if tgt_req else None,
+                    "explanation": rel.explanation,
+                }
+            )
+        ctx_copy = dict(project.detected_context or {})
+        ctx_copy["relationships"] = mapped_relationships
+        project.detected_context = ctx_copy
+
+        # Create adaptive clarification questions with concrete REQ-XXX references
         created_questions: list[ClarificationQuestion] = []
         for q in result.questions:
             linked_req = temp_to_db_req.get(q.linked_temp_id) if q.linked_temp_id else None
+            ref_codes = [
+                temp_to_db_req[tid].code
+                for tid in getattr(q, "linked_temp_ids", [])
+                if tid in temp_to_db_req
+            ]
+            if linked_req and linked_req.code not in ref_codes:
+                ref_codes.insert(0, linked_req.code)
+
+            reason_with_refs = (
+                f"[Related: {', '.join(ref_codes)}] {q.reason}" if ref_codes else q.reason
+            )
             db_q = ClarificationQuestion(
                 project_id=project.id,
                 requirement_id=linked_req.id if linked_req else None,
                 question_text=q.question_text,
                 category=q.category,
                 priority=q.priority,
-                reason=q.reason,
+                reason=reason_with_refs,
                 options=q.options,
                 status="pending",
             )
             db.add(db_q)
             created_questions.append(db_q)
 
-        # Create initial deliverables (avoid duplicating existing titles)
+        # Create initial deliverables as `proposed` (NEVER auto-approved!)
         existing_deliv_titles = {d.title.lower() for d in project.deliverables}
+        existing_deliv_count = len(project.deliverables)
         created_delivs = 0
         for d in result.deliverables:
             if d["title"].lower() in existing_deliv_titles:
                 continue
+            created_delivs += 1
             linked_req = temp_to_db_req.get(d["linked_temp_id"]) if d.get("linked_temp_id") else None
+            rel_codes = [
+                temp_to_db_req[tid].code
+                for tid in d.get("linked_temp_ids", [])
+                if tid in temp_to_db_req
+            ]
+            deliv_code = (
+                d["code"]
+                if existing_deliv_count == 0 and d.get("code")
+                else f"DEL-{existing_deliv_count + created_delivs:03d}"
+            )
             db_d = Deliverable(
                 project_id=project.id,
                 requirement_id=linked_req.id if linked_req else None,
+                code=deliv_code,
                 title=d["title"],
                 description=d["description"],
                 phase=d["phase"],
                 priority=d["priority"],
+                priority_rationale=d.get("priority_rationale", ""),
                 acceptance_criteria=d["acceptance_criteria"],
+                dependencies=d.get("dependencies", ""),
+                estimated_effort=d.get("estimated_effort", "Not estimated"),
+                related_requirement_codes=rel_codes,
                 is_completed=False,
-                source=d["source"],
+                is_confirmed=False,
+                approval_status="proposed",
+                approval_history=cls._append_approval_history(
+                    [],
+                    "proposed",
+                    user,
+                    "none",
+                    "proposed",
+                    1,
+                    f"Proposed from Request v{next_version} intelligence analysis.",
+                ),
+                source="proposed_checklist",
                 due_label=d["due_label"],
             )
             db.add(db_d)
             existing_deliv_titles.add(d["title"].lower())
-            created_delivs += 1
+
+        project.deliverables_confirmed = False
+        project.brief_reviewed = False
+        project.workflow_stage = 3
 
         db.flush()
         db.refresh(project)
 
         cls._recalculate_project_state(db, project)
-        cls._sync_project_brief(db, project, user)
+        cls._sync_project_brief(
+            db,
+            project,
+            user,
+            create_revision=True,
+            revision_summary=f"Analyzed Request v{next_version} ({len(created_reqs)} requirements extracted).",
+        )
 
         cls._log_activity(
             db,
@@ -295,6 +694,7 @@ class ProjectService:
                 "request_version": next_version,
                 "domain": project.domain,
                 "certainty_score": project.certainty_score,
+                "change_monitoring": change_report,
             },
         )
 
@@ -316,6 +716,17 @@ class ProjectService:
                     link_path=f"/app/projects/{project.id}/clarifications",
                 )
             )
+            if change_report and change_report.get("requires_approval"):
+                db.add(
+                    Notification(
+                        user_id=uid,
+                        project_id=project.id,
+                        title=f"Scope Change Monitor (v{next_version}): {project.title}",
+                        message=change_report["summary"],
+                        level="warning",
+                        link_path=f"/app/projects/{project.id}/analysis",
+                    )
+                )
 
         db.commit()
         db.refresh(project)
@@ -356,21 +767,52 @@ class ProjectService:
         if not question:
             raise NotFoundError("Clarification question")
 
-        if payload.dismiss:
-            question.status = "dismissed"
+        requested_status = payload.status
+        is_defer_or_dismiss = (
+            payload.defer
+            or payload.dismiss
+            or requested_status in {"deferred", "dismissed", "rejected", "unresolved", "not_applicable"}
+        )
+
+        if is_defer_or_dismiss:
+            if payload.defer:
+                next_q_status = "deferred"
+            elif payload.dismiss:
+                next_q_status = "dismissed"
+            else:
+                next_q_status = requested_status or "deferred"
+
+            question.status = next_q_status
             question.answered_by_id = user.id
             question.answered_at = utcnow()
-            if question.requirement_id:
+            if payload.selected_option is not None:
+                question.selected_option = payload.selected_option
+            if payload.answer_text.strip():
+                question.answer_text = payload.answer_text.strip()
+            if question.requirement_id and next_q_status != "not_applicable":
                 req = db.query(Requirement).filter(Requirement.id == question.requirement_id).first()
-                if req and req.status in {"missing", "ambiguous", "conflicting"}:
+                if req and req.status in {"missing", "ambiguous", "conflicting", "unresolved"}:
                     req.status = "unresolved"
-                    req.rationale = "Clarification dismissed; remains unresolved pending manual decision."
+                    req.approval_status = (
+                        "rejected"
+                        if next_q_status == "rejected"
+                        else "deferred"
+                        if next_q_status == "deferred"
+                        else "unresolved"
+                    )
+                    req.rationale = (
+                        "Clarification explicitly rejected; remains unresolved pending scope revision."
+                        if next_q_status == "rejected"
+                        else "Clarification explicitly deferred; remains unresolved pending client decision."
+                        if next_q_status == "deferred"
+                        else "Clarification unresolved pending manual decision."
+                    )
             cls._log_activity(
                 db,
                 project_id=project.id,
                 actor=user,
-                action_type="question_dismissed",
-                summary=f"Dismissed clarification question: {question.question_text[:90]}",
+                action_type=f"question_{next_q_status}",
+                summary=f"Marked clarification as {next_q_status}: {question.question_text[:90]}",
             )
         else:
             combined_answer = " — ".join(
@@ -386,7 +828,7 @@ class ProjectService:
 
             question.selected_option = payload.selected_option
             question.answer_text = payload.answer_text.strip() or payload.selected_option
-            question.status = "answered"
+            question.status = requested_status if requested_status in {"answered", "approved"} else "answered"
             question.answered_by_id = user.id
             question.answered_at = utcnow()
 
@@ -396,8 +838,11 @@ class ProjectService:
                 req = db.query(Requirement).filter(Requirement.id == question.requirement_id).first()
                 if req:
                     req.status = new_req_status
+                    req.approval_status = "approved" if requested_status == "approved" else new_req_status
+                    req.provenance = "client_clarification"
                     req.source = "client_clarification"
-                    req.description = f"{req.description}\n\nClarified decision: {combined_answer}"
+                    base_desc = req.description.split("\n\nClarified decision:")[0].strip()
+                    req.description = f"{base_desc}\n\nClarified decision: {combined_answer}"
                     req.rationale = f"Resolved via clarification by {user.full_name}."
                     req.confidence = 0.96
                     # Also resolve conflict partner if present
@@ -409,38 +854,51 @@ class ProjectService:
                         )
                         if partner and partner.status == "conflicting":
                             partner.status = "unresolved"
+                            partner.approval_status = "unresolved"
                             partner.rationale = (
                                 f"Conflict addressed in {req.code}: verify if {partner.code} "
                                 "should be updated or removed."
                             )
 
-                    # Add deliverable for newly confirmed requirement if not already present
-                    existing_deliv = (
-                        db.query(Deliverable)
-                        .filter(
-                            Deliverable.project_id == project.id,
-                            Deliverable.requirement_id == req.id,
-                        )
-                        .first()
-                    )
-                    if not existing_deliv:
-                        db.add(
-                            Deliverable(
-                                project_id=project.id,
-                                requirement_id=req.id,
-                                title=f"Implement: {req.title.replace('Missing Specification: ', '')}",
-                                description=combined_answer,
-                                phase=(
-                                    "Security & QA"
-                                    if req.category == "security_compliance"
-                                    else "Core Implementation"
-                                ),
-                                priority=req.priority,
-                                acceptance_criteria=f"Meets clarified requirement: {combined_answer[:240]}",
-                                source="confirmed_scope",
-                                due_label="Sprint 1",
+                    # Add proposed deliverable for newly confirmed non-budget/schedule requirement if absent
+                    if req.requirement_type not in {"schedule_constraint", "budget_constraint", "objective"}:
+                        existing_deliv = (
+                            db.query(Deliverable)
+                            .filter(
+                                Deliverable.project_id == project.id,
+                                Deliverable.requirement_id == req.id,
                             )
+                            .first()
                         )
+                        if not existing_deliv:
+                            deliv_code = f"DEL-{len(project.deliverables) + 1:03d}"
+                            db.add(
+                                Deliverable(
+                                    project_id=project.id,
+                                    requirement_id=req.id,
+                                    code=deliv_code,
+                                    title=f"Deliver {req.title.replace('Missing Specification: ', '').replace('Unresolved Decision: ', '')}",
+                                    description=combined_answer,
+                                    phase=(
+                                        "Security & Access Control"
+                                        if req.category == "security_compliance"
+                                        else "Core Functional Delivery"
+                                    ),
+                                    priority=req.priority,
+                                    priority_rationale=f"Derived from resolved clarification on {req.code}.",
+                                    acceptance_criteria=f"Meets clarified requirement ({req.code}): {combined_answer[:220]}",
+                                    dependencies="None (added from clarification resolution)",
+                                    estimated_effort="Not estimated (pending team breakdown)",
+                                    related_requirement_codes=[req.code],
+                                    is_confirmed=False,
+                                    approval_status="proposed",
+                                    approval_history=cls._append_approval_history(
+                                        [], "proposed", user, "none", "proposed", 1, f"Generated from clarification on {req.code}."
+                                    ),
+                                    source="proposed_checklist",
+                                    due_label="Unscheduled (Pending Target Date)",
+                                )
+                            )
             else:
                 next_code = f"REQ-{len(project.requirements) + 1:03d}"
                 new_req = Requirement(
@@ -451,6 +909,8 @@ class ProjectService:
                     category="functional",
                     priority=question.priority,
                     status=new_req_status,
+                    approval_status=new_req_status,
+                    provenance="client_clarification",
                     source="client_clarification",
                     rationale=f"Added from clarification answer by {user.full_name}.",
                     confidence=0.95,
@@ -550,8 +1010,13 @@ class ProjectService:
             req.priority = payload.priority
         if payload.status is not None:
             req.status = payload.status
+            if payload.status in {"confirmed", "client_selected"}:
+                req.approval_status = "approved" if payload.status == "confirmed" else "client_selected"
+            elif payload.status in {"suggested", "unresolved"}:
+                req.approval_status = payload.status
             if prev_status == "suggested" and payload.status in {"confirmed", "client_selected"}:
                 req.source = "client_clarification" if user.role == "client" else "team_refined"
+                req.provenance = req.source
                 req.rationale = f"Approved from system suggestion by {user.full_name}."
         if payload.rationale is not None:
             req.rationale = payload.rationale.strip()
@@ -598,29 +1063,91 @@ class ProjectService:
         db.commit()
 
     @classmethod
+    def defer_remaining_clarifications(
+        cls, db: Session, project: Project, user: User
+    ) -> list[ClarificationQuestion]:
+        pending_qs = (
+            db.query(ClarificationQuestion)
+            .filter(
+                ClarificationQuestion.project_id == project.id,
+                ClarificationQuestion.status == "pending",
+            )
+            .all()
+        )
+        now = utcnow()
+        for q in pending_qs:
+            q.status = "deferred"
+            q.answered_by_id = user.id
+            q.answered_at = now
+            if q.requirement_id:
+                req = db.query(Requirement).filter(Requirement.id == q.requirement_id).first()
+                if req and req.status in {"missing", "ambiguous", "conflicting"}:
+                    req.status = "unresolved"
+                    req.approval_status = "deferred"
+                    req.rationale = (
+                        "Clarification explicitly deferred; remains unresolved pending client decision."
+                    )
+
+        if pending_qs:
+            db.flush()
+            db.refresh(project)
+            cls._recalculate_project_state(db, project)
+            cls._sync_project_brief(db, project, user)
+            cls._log_activity(
+                db,
+                project_id=project.id,
+                actor=user,
+                action_type="questions_deferred",
+                summary=f"Explicitly deferred {len(pending_qs)} open clarification question(s) as unresolved.",
+            )
+            db.commit()
+
+        return project.clarifications
+
+    @classmethod
     def add_deliverable(
         cls, db: Session, project: Project, user: User, payload: DeliverableCreate
     ) -> Deliverable:
+        approval_state = payload.approval_status or ("approved" if payload.is_confirmed else "proposed")
+        if approval_state in {"approved", "implemented", "verified"}:
+            is_conf = True
+        else:
+            is_conf = bool(payload.is_confirmed)
+            if is_conf:
+                approval_state = "approved"
+
+        code = f"DEL-{len(project.deliverables) + 1:03d}"
         deliv = Deliverable(
             project_id=project.id,
+            code=code,
             title=payload.title.strip(),
             description=payload.description.strip(),
             phase=payload.phase.strip(),
             priority=payload.priority,
+            priority_rationale=payload.priority_rationale.strip(),
             acceptance_criteria=payload.acceptance_criteria.strip(),
+            dependencies=payload.dependencies.strip(),
+            estimated_effort=payload.estimated_effort.strip() or "Not estimated",
+            related_requirement_codes=list(payload.related_requirement_codes or []),
+            is_confirmed=is_conf,
+            approval_status=approval_state,
+            approval_history=cls._append_approval_history(
+                [], "created", user, "none", approval_state, 1, f"Manually added ({approval_state})."
+            ),
             due_label=payload.due_label.strip(),
-            source="confirmed_scope",
+            source="confirmed_scope" if is_conf else "proposed_checklist",
         )
         db.add(deliv)
         db.flush()
         db.refresh(project)
+        cls._recalculate_project_state(db, project)
         cls._sync_project_brief(db, project, user)
         cls._log_activity(
             db,
             project_id=project.id,
             actor=user,
             action_type="deliverable_created",
-            summary=f"Added deliverable '{deliv.title}' ({deliv.phase}).",
+            summary=f"Added deliverable {code} '{deliv.title}' ({approval_state}).",
         )
         db.commit()
         db.refresh(deliv)
@@ -643,6 +1170,7 @@ class ProjectService:
         if not deliv:
             raise NotFoundError("Deliverable")
 
+        prev_status = deliv.approval_status or ("approved" if deliv.is_confirmed else "proposed")
         if payload.title is not None:
             deliv.title = payload.title.strip()
         if payload.description is not None:
@@ -651,26 +1179,137 @@ class ProjectService:
             deliv.phase = payload.phase.strip()
         if payload.priority is not None:
             deliv.priority = payload.priority
+        if payload.priority_rationale is not None:
+            deliv.priority_rationale = payload.priority_rationale.strip()
         if payload.acceptance_criteria is not None:
             deliv.acceptance_criteria = payload.acceptance_criteria.strip()
+        if payload.dependencies is not None:
+            deliv.dependencies = payload.dependencies.strip()
+        if payload.estimated_effort is not None:
+            deliv.estimated_effort = payload.estimated_effort.strip()
+        if payload.related_requirement_codes is not None:
+            deliv.related_requirement_codes = list(payload.related_requirement_codes)
         if payload.is_completed is not None:
             deliv.is_completed = payload.is_completed
+        if payload.approval_status is not None:
+            deliv.approval_status = payload.approval_status
+            deliv.is_confirmed = payload.approval_status in {"approved", "implemented", "verified"}
+            deliv.source = "confirmed_scope" if deliv.is_confirmed else "proposed_checklist"
+        elif payload.is_confirmed is not None:
+            deliv.is_confirmed = payload.is_confirmed
+            deliv.approval_status = "approved" if payload.is_confirmed else "proposed"
+            deliv.source = "confirmed_scope" if payload.is_confirmed else "proposed_checklist"
         if payload.due_label is not None:
             deliv.due_label = payload.due_label.strip()
 
+        new_status = deliv.approval_status or "proposed"
+        if new_status != prev_status:
+            deliv.approval_history = cls._append_approval_history(
+                deliv.approval_history,
+                "status_changed",
+                user,
+                prev_status,
+                new_status,
+                (project.brief.version if project.brief else 1),
+                f"Deliverable status updated ({prev_status} -> {new_status}).",
+            )
+
         db.flush()
         db.refresh(project)
+        cls._recalculate_project_state(db, project)
         cls._sync_project_brief(db, project, user)
         cls._log_activity(
             db,
             project_id=project.id,
             actor=user,
             action_type="deliverable_updated",
-            summary=f"{'Completed' if deliv.is_completed else 'Updated'} deliverable '{deliv.title}'.",
+            summary=f"Updated deliverable '{deliv.title}' ({new_status}).",
         )
         db.commit()
         db.refresh(deliv)
         return deliv
+
+    @classmethod
+    def approve_or_update_deliverable_status(
+        cls,
+        db: Session,
+        project: Project,
+        deliverable_id: str,
+        user: User,
+        payload: DeliverableApprovalRequest,
+    ) -> Deliverable:
+        deliv = (
+            db.query(Deliverable)
+            .filter(Deliverable.id == deliverable_id, Deliverable.project_id == project.id)
+            .first()
+        )
+        if not deliv:
+            raise NotFoundError("Deliverable")
+
+        prev_status = deliv.approval_status or ("approved" if deliv.is_confirmed else "proposed")
+        new_status = payload.approval_status
+        deliv.approval_status = new_status
+        deliv.is_confirmed = new_status in {"approved", "implemented", "verified"}
+        deliv.source = "confirmed_scope" if deliv.is_confirmed else "proposed_checklist"
+        deliv.approval_history = cls._append_approval_history(
+            deliv.approval_history,
+            "explicit_approval_decision",
+            user,
+            prev_status,
+            new_status,
+            project.brief.version if project.brief else 1,
+            payload.notes or f"Transitioned from {prev_status} to {new_status}.",
+        )
+
+        db.flush()
+        db.refresh(project)
+        cls._recalculate_project_state(db, project)
+        cls._sync_project_brief(db, project, user)
+        cls._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type="deliverable_approval_updated",
+            summary=f"Changed {deliv.code or deliv.title} approval status ({prev_status} -> {new_status}).",
+            details={"deliverable_id": deliv.id, "previous_status": prev_status, "new_status": new_status, "notes": payload.notes},
+        )
+        db.commit()
+        db.refresh(deliv)
+        return deliv
+
+    @classmethod
+    def confirm_deliverables_review(
+        cls, db: Session, project: Project, user: User
+    ) -> Project:
+        wf = cls.compute_workflow_state(project)
+        if 4 not in wf["completed_stages"]:
+            raise BadRequestError(
+                "Complete or explicitly defer open clarification questions (Stage 4) before confirming deliverables review."
+            )
+
+        # IMPORTANT: Do NOT auto-promote `proposed` deliverables to `approved`!
+        project.deliverables_confirmed = True
+        if (project.workflow_stage or 1) < 6:
+            project.workflow_stage = 6
+
+        cls._recalculate_project_state(db, project)
+        cls._sync_project_brief(db, project, user)
+        approved_count = sum(
+            1 for d in project.deliverables if d.approval_status in {"approved", "implemented", "verified"}
+        )
+        cls._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type="deliverables_reviewed",
+            summary=(
+                f"Completed deliverables review ({approved_count} explicitly approved, "
+                f"{len(project.deliverables) - approved_count} remaining proposed/deferred/rejected)."
+            ),
+        )
+        db.commit()
+        db.refresh(project)
+        return project
 
     @classmethod
     def delete_deliverable(
@@ -700,9 +1339,13 @@ class ProjectService:
     ) -> ProjectBrief:
         brief = project.brief
         if not brief:
-            brief = ProjectBrief(project_id=project.id)
+            brief = ProjectBrief(project_id=project.id, version=1)
             db.add(brief)
             db.flush()
+
+        manual_sections = list(brief.manual_edited_sections or [])
+        pending_sync = dict(brief.pending_sync_updates or {})
+        changed_sections: list[str] = []
 
         for field_name in (
             "executive_summary",
@@ -715,22 +1358,154 @@ class ProjectService:
             "next_steps",
         ):
             val = getattr(payload, field_name)
-            if val is not None:
+            if val is not None and val != getattr(brief, field_name):
                 setattr(brief, field_name, val)
+                changed_sections.append(field_name)
+                if field_name not in manual_sections:
+                    manual_sections.append(field_name)
+                # Manual edit supersedes stale pending sync alert for that section
+                pending_sync.pop(field_name, None)
 
-        brief.version += 1
-        brief.last_edited_by_id = user.id
+        if payload.manual_edited_sections is not None:
+            manual_sections = list(dict.fromkeys(payload.manual_edited_sections))
 
-        cls._log_activity(
-            db,
-            project_id=project.id,
-            actor=user,
-            action_type="brief_updated",
-            summary=f"Edited Project Brief (v{brief.version}).",
-        )
+        brief.manual_edited_sections = manual_sections
+        brief.pending_sync_updates = pending_sync
+
+        reviews_changed = False
+        if payload.reviewed_sections is not None:
+            unique_sections = list(dict.fromkeys(payload.reviewed_sections))
+            if unique_sections != (brief.reviewed_sections or []):
+                brief.reviewed_sections = unique_sections
+                reviews_changed = True
+
+        text_changed = len(changed_sections) > 0
+        now = utcnow()
+
+        if payload.is_autosave:
+            if text_changed or reviews_changed:
+                brief.autosaved_at = now
+                brief.last_edited_by_id = user.id
+        else:
+            if text_changed or payload.mark_reviewed:
+                has_revs = (
+                    db.query(ProjectBriefRevision)
+                    .filter(ProjectBriefRevision.brief_id == brief.id)
+                    .count()
+                    > 0
+                )
+                if has_revs:
+                    brief.version += 1
+                brief.last_edited_by_id = user.id
+                brief.autosaved_at = now
+                project.last_brief_saved_at = now
+                summary_msg = (payload.change_summary or "").strip() or (
+                    f"Completed Brief review (v{brief.version})"
+                    if payload.mark_reviewed
+                    else f"Published manual edits to {', '.join(changed_sections)}"
+                )
+                cls._create_brief_revision(
+                    db, brief, user, summary_msg, is_manual_edit=text_changed
+                )
+                cls._log_activity(
+                    db,
+                    project_id=project.id,
+                    actor=user,
+                    action_type="brief_updated",
+                    summary=f"{summary_msg} (v{brief.version}).",
+                )
+            elif reviews_changed:
+                brief.last_edited_by_id = user.id
+                project.last_brief_saved_at = now
+
+        if payload.mark_reviewed:
+            project.brief_reviewed = True
+            if (project.workflow_stage or 1) < 7:
+                wf = cls.compute_workflow_state(project)
+                if 5 in wf["completed_stages"]:
+                    project.workflow_stage = 7
+
         db.commit()
         db.refresh(brief)
         return brief
+
+    @classmethod
+    def resolve_brief_sync(
+        cls, db: Session, project: Project, user: User, payload: BriefSyncResolveRequest
+    ) -> ProjectBrief:
+        brief = project.brief
+        if not brief:
+            raise NotFoundError("Project brief")
+
+        pending_sync = dict(brief.pending_sync_updates or {})
+        manual_sections = list(brief.manual_edited_sections or [])
+        if payload.section_key not in pending_sync:
+            raise BadRequestError(f"No pending system update for section '{payload.section_key}'.")
+
+        if payload.resolution == "accept_system":
+            setattr(brief, payload.section_key, pending_sync[payload.section_key])
+            if payload.section_key in manual_sections:
+                manual_sections.remove(payload.section_key)
+            pending_sync.pop(payload.section_key, None)
+            brief.manual_edited_sections = manual_sections
+            brief.pending_sync_updates = pending_sync
+            brief.version += 1
+            brief.last_edited_by_id = user.id
+            project.last_brief_saved_at = utcnow()
+            cls._create_brief_revision(
+                db,
+                brief,
+                user,
+                f"Accepted updated system sync for {payload.section_key}.",
+                is_manual_edit=False,
+            )
+            cls._log_activity(
+                db,
+                project_id=project.id,
+                actor=user,
+                action_type="brief_sync_accepted",
+                summary=f"Accepted system update for brief section '{payload.section_key}' (v{brief.version}).",
+            )
+        elif payload.resolution == "keep_manual":
+            pending_sync.pop(payload.section_key, None)
+            brief.pending_sync_updates = pending_sync
+            cls._log_activity(
+                db,
+                project_id=project.id,
+                actor=user,
+                action_type="brief_manual_preserved",
+                summary=f"Kept manual edits for brief section '{payload.section_key}'.",
+            )
+        else:
+            raise BadRequestError("resolution must be 'accept_system' or 'keep_manual'.")
+
+        db.commit()
+        db.refresh(brief)
+        return brief
+
+    @staticmethod
+    def list_brief_revisions(db: Session, project: Project) -> list[ProjectBriefRevision]:
+        return (
+            db.query(ProjectBriefRevision)
+            .filter(ProjectBriefRevision.project_id == project.id)
+            .order_by(ProjectBriefRevision.version.desc(), ProjectBriefRevision.created_at.desc())
+            .all()
+        )
+
+    @classmethod
+    def set_workflow_stage(
+        cls, db: Session, project: Project, user: User, target_stage: int
+    ) -> Project:
+        wf = cls.compute_workflow_state(project)
+        max_unlocked = wf["max_unlocked_stage"]
+        if target_stage > max_unlocked:
+            raise BadRequestError(
+                f"Stage {target_stage} is locked. Complete Stage {max_unlocked} first."
+            )
+        project.workflow_stage = target_stage
+        db.commit()
+        db.refresh(project)
+        return project
 
     @classmethod
     def regenerate_brief(cls, db: Session, project: Project, user: User) -> ProjectBrief:
@@ -827,18 +1602,32 @@ class ProjectService:
     def _recalculate_project_state(cls, db: Session, project: Project) -> None:
         reqs = project.requirements or []
         questions = project.clarifications or []
+        deliverables = project.deliverables or []
 
-        req_dicts = [{"status": r.status} for r in reqs]
-        score = cls.pipeline.compute_certainty_score(req_dicts)
+        metrics = cls.pipeline.compute_intelligence_metrics(
+            requirements=reqs,
+            questions=questions,
+            detected_context=project.detected_context or {},
+            deliverables=deliverables,
+        )
+        score = metrics["certainty_score"]
+        ctx = dict(project.detected_context or {})
+        ctx["intelligence_metrics"] = metrics
+        project.detected_context = ctx
+
         pending_qs = sum(1 for q in questions if q.status == "pending")
+        deferred_qs = sum(1 for q in questions if q.status in {"deferred", "dismissed"})
         critical_issues = sum(
             1 for r in reqs if r.status in {"conflicting", "missing", "ambiguous"}
         )
+        unresolved_reqs = sum(1 for r in reqs if r.status == "unresolved")
 
         if not reqs:
             project.status = "draft"
         elif pending_qs > 0 or critical_issues > 0:
             project.status = "needs_clarification"
+        elif deferred_qs > 0 or unresolved_reqs > 0:
+            project.status = "in_review"
         elif score >= 85:
             project.status = "scoped"
         else:
@@ -847,7 +1636,14 @@ class ProjectService:
         project.certainty_score = score
 
     @classmethod
-    def _sync_project_brief(cls, db: Session, project: Project, user: User) -> ProjectBrief:
+    def _sync_project_brief(
+        cls,
+        db: Session,
+        project: Project,
+        user: User,
+        create_revision: bool = False,
+        revision_summary: str = "",
+    ) -> ProjectBrief:
         latest_req = project.requests[0] if project.requests else None
         sections = cls.pipeline.synthesize_brief_sections(
             project_title=project.title,
@@ -863,12 +1659,53 @@ class ProjectService:
         if not brief:
             brief = ProjectBrief(project_id=project.id, version=1)
             db.add(brief)
-        else:
-            brief.version += 1
+            db.flush()
+
+        manual_sections = set(brief.manual_edited_sections or [])
+        pending_sync = dict(brief.pending_sync_updates or {})
+        auto_changed = False
 
         for key, value in sections.items():
-            setattr(brief, key, value)
-        brief.last_edited_by_id = user.id
+            current_val = getattr(brief, key) or ""
+            if key in manual_sections:
+                # Never overwrite manual edits! Record pending update notification instead.
+                if current_val != value:
+                    pending_sync[key] = value
+                else:
+                    pending_sync.pop(key, None)
+            else:
+                if current_val != value:
+                    setattr(brief, key, value)
+                    auto_changed = True
+
+        brief.pending_sync_updates = pending_sync
+        if auto_changed:
+            brief.last_edited_by_id = user.id
+
+        rev_count = (
+            db.query(ProjectBriefRevision)
+            .filter(ProjectBriefRevision.brief_id == brief.id)
+            .count()
+        )
+        if rev_count == 0 and any((sections.values())):
+            brief.version = max(1, brief.version or 1)
+            cls._create_brief_revision(
+                db,
+                brief,
+                user,
+                revision_summary or "Initial Project Brief synthesized from client request.",
+                is_manual_edit=False,
+            )
+        elif create_revision and auto_changed:
+            brief.version += 1
+            cls._create_brief_revision(
+                db,
+                brief,
+                user,
+                revision_summary or "Updated Project Brief after requirements re-analysis.",
+                is_manual_edit=False,
+            )
+
         return brief
 
     @staticmethod

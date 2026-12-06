@@ -5,19 +5,40 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
-*.db
-*.sqlite3
 
 # Node / Frontend
 node_modules/
 dist/
 build/
 .vite/
+*.tsbuildinfo
 
-# Environment & secrets
+# Environment & secrets (keep .env.example only)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+
+# Logs & temporary files
+*.log
+logs/
+*.tmp
+*.temp
+.cache/
+
+# Database dumps & local SQLite files
+*.db
+*.sqlite
+*.sqlite3
+*.sql
+*.dump
+*.bak
+
+# Private certificates & keys
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
 
 # OS & IDE
 .DS_Store

@@ -31,3 +31,14 @@ def answer_clarification(
     project = ProjectService.get_project_with_access(db, project_id, current_user)
     question = ProjectService.answer_clarification(db, project, question_id, current_user, payload)
     return ClarificationResponse.model_validate(question)
+
+
+@router.post("/defer-remaining", response_model=list[ClarificationResponse])
+def defer_remaining_clarifications(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ClarificationResponse]:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    questions = ProjectService.defer_remaining_clarifications(db, project, current_user)
+    return [ClarificationResponse.model_validate(q) for q in questions]

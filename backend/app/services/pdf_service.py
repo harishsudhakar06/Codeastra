@@ -112,22 +112,61 @@ def generate_project_brief_pdf(project: Project) -> bytes:
         if r.status in {"missing", "ambiguous", "conflicting", "unresolved"}
     ]
     suggested_reqs = [r for r in project.requirements if r.status == "suggested"]
-    pending_qs = [q for q in project.clarifications if q.status == "pending"]
+    open_qs = [
+        q for q in project.clarifications if q.status in {"pending", "deferred", "dismissed", "unresolved"}
+    ]
+    active_delivs = [
+        d for d in project.deliverables if getattr(d, "approval_status", "proposed") != "rejected"
+    ]
+    approved_delivs = [
+        d
+        for d in active_delivs
+        if getattr(d, "approval_status", None) in {"approved", "implemented", "verified"}
+        or (getattr(d, "approval_status", None) is None and d.is_confirmed)
+    ]
+    all_delivs_approved = len(active_delivs) > 0 and len(approved_delivs) == len(active_delivs)
+    is_fully_approved = (
+        len(confirmed_reqs) > 0
+        and len(open_issues) == 0
+        and len(open_qs) == 0
+        and len(suggested_reqs) == 0
+        and all_delivs_approved
+        and bool(project.brief_reviewed)
+    )
+    readiness_label = (
+        "APPROVED PROJECT BRIEF (Ready for Delivery Kickoff)"
+        if is_fully_approved
+        else "DRAFT // NOT APPROVED (Open Unresolved Decisions, Conflicts, or Unapproved Deliverables Remain)"
+    )
 
+    banner_bg = colors.HexColor("#ECFDF5") if is_fully_approved else colors.HexColor("#FFF7ED")
+    banner_fg = colors.HexColor("#065F46") if is_fully_approved else colors.HexColor("#9A3412")
+    banner_style = ParagraphStyle(
+        "CFBanner",
+        parent=meta_label_style,
+        fontSize=9,
+        textColor=banner_fg,
+        backColor=banner_bg,
+        borderPadding=6,
+    )
+    story.append(Paragraph(_safe(readiness_label), banner_style))
+    story.append(Spacer(1, 8))
+
+    deliv_pct = f"{round(100 * len(approved_delivs) / len(active_delivs))}%" if active_delivs else "N/A"
     metrics_data = [
         [
-            "Certainty Score",
-            "Confirmed / Selected",
+            "Scope Certainty",
+            "Confirmed Reqs",
             "Open Gaps / Risks",
-            "System Suggestions",
-            "Pending Questions",
+            "Approved Deliverables",
+            "Open / Deferred Qs",
         ],
         [
             f"{project.certainty_score}%",
             str(len(confirmed_reqs)),
             str(len(open_issues)),
-            str(len(suggested_reqs)),
-            str(len(pending_qs)),
+            f"{len(approved_delivs)}/{len(active_delivs)} ({deliv_pct})",
+            str(len(open_qs)),
         ],
     ]
     metrics_table = Table(metrics_data, colWidths=[1.35 * inch] * 5)

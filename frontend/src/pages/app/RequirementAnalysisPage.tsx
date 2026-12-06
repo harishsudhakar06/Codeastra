@@ -1,10 +1,12 @@
-import { Check, ListChecks, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Check, GitCompareArrows, ListChecks, Plus, Sparkles, Trash2 } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../../api/client";
-import { CertaintyMeter } from "../../components/CertaintyMeter";
+import { IntelligenceScorePanel } from "../../components/CertaintyMeter";
 import { EmptyState } from "../../components/EmptyState";
+import { GuidedWorkflow } from "../../components/GuidedWorkflow";
 import {
+  ApprovalStatusBadge,
   PriorityBadge,
   ProjectStatusBadge,
   RequirementStatusBadge,
@@ -15,6 +17,7 @@ import type {
   Requirement,
   RequirementCategory,
   RequirementPriority,
+  RequirementRelationship,
   RequirementStatus,
 } from "../../types";
 
@@ -31,7 +34,7 @@ const STATUS_TABS: Array<{ key: "all" | RequirementStatus; label: string }> = [
 
 export function RequirementAnalysisPage() {
   const { projectId: routeId } = useParams();
-  const { activeProjectId, projects, refreshWorkspace } = useProjectWorkspace();
+  const { activeProjectId, projects, refreshWorkspace, syncProjectSummary } = useProjectWorkspace();
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
@@ -49,20 +52,30 @@ export function RequirementAnalysisPage() {
   const [newStatus, setNewStatus] = useState<RequirementStatus>("confirmed");
   const [saving, setSaving] = useState(false);
 
-  const loadProject = async () => {
+  // Domain correction state
+  const [showDomainEdit, setShowDomainEdit] = useState(false);
+  const [domainInput, setDomainInput] = useState("");
+  const [correctingDomain, setCorrectingDomain] = useState(false);
+
+  const loadProject = async (options?: { silent?: boolean }) => {
     if (!projectId) {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    if (!options?.silent) {
+      setLoading(true);
+    }
     setError("");
     try {
       const detail = await api.getProjectDetail(projectId);
       setProject(detail);
+      syncProjectSummary(detail);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load requirement analysis.");
     } finally {
-      setLoading(false);
+      if (!options?.silent) {
+        setLoading(false);
+      }
     }
   };
 
@@ -107,8 +120,8 @@ export function RequirementAnalysisPage() {
   const handleStatusChange = async (req: Requirement, nextStatus: RequirementStatus) => {
     try {
       await api.updateRequirement(project.id, req.id, { status: nextStatus });
-      await loadProject();
-      await refreshWorkspace();
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update requirement.");
     }
@@ -117,8 +130,8 @@ export function RequirementAnalysisPage() {
   const handleDelete = async (req: Requirement) => {
     try {
       await api.deleteRequirement(project.id, req.id);
-      await loadProject();
-      await refreshWorkspace();
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete requirement.");
     }
@@ -138,8 +151,8 @@ export function RequirementAnalysisPage() {
       setNewTitle("");
       setNewDesc("");
       setShowAdd(false);
-      await loadProject();
-      await refreshWorkspace();
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to add requirement.");
     } finally {
@@ -148,9 +161,69 @@ export function RequirementAnalysisPage() {
   };
 
   const ctx = project.detected_context as {
+    primary_domain?: string;
+    domain_confidence?: number;
+    domain_evidence?: string[];
+    classification_evidence?: string[];
+    secondary_domains?: string[];
     detected_personas?: string[];
+    explicit_personas?: string[];
+    inferred_stakeholders?: string[];
+    suggested_stakeholders?: string[];
     target_platforms?: string[];
+    compliance_signals?: string[];
+    inferred_compliance_considerations?: string[];
     recommended_frameworks?: string[];
+    relationships?: RequirementRelationship[];
+    identified_risks?: Array<{
+      id?: string;
+      title: string;
+      severity: string;
+      risk_level?: string;
+      status?: string;
+      evidence: string;
+      category?: string;
+    }>;
+    change_monitoring?: {
+      new_requirements?: Array<Record<string, string> | string>;
+      modified_requirements?: Array<Record<string, unknown>>;
+      contradictions?: Array<Record<string, unknown>>;
+      affected_deliverables?: Array<Record<string, unknown>>;
+      requires_approval?: boolean;
+      summary?: string;
+    };
+  };
+
+  const handleDomainCorrection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!domainInput.trim()) return;
+    setCorrectingDomain(true);
+    setError("");
+    try {
+      await api.correctDomain(project.id, domainInput.trim(), true);
+      setShowDomainEdit(false);
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update domain.");
+    } finally {
+      setCorrectingDomain(false);
+    }
+  };
+
+  const relationships = ctx.relationships || [];
+  const identifiedRisks = ctx.identified_risks || [];
+  const changeMonitoring = ctx.change_monitoring;
+  const answeredCount = project.clarifications.filter((q) => q.status === "answered").length;
+
+  const RELATIONSHIP_LABELS: Record<string, { label: string; className: string }> = {
+    direct_contradiction: { label: "Direct Contradiction", className: "badge-conflicting" },
+    operational_conflict: { label: "Operational Conflict", className: "badge-conflicting" },
+    conditional_conflict: { label: "Operating-Mode Conflict", className: "badge-conflicting" },
+    feasibility_concern: { label: "Feasibility Concern", className: "badge-ambiguous" },
+    missing_prerequisite: { label: "Missing Prerequisite", className: "badge-missing" },
+    dependency: { label: "Dependency", className: "badge-client_selected" },
+    duplicate: { label: "Semantic Duplicate", className: "badge-unresolved" },
   };
 
   return (
@@ -168,12 +241,6 @@ export function RequirementAnalysisPage() {
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <Link to={`/app/projects/${project.id}/request`} className="btn btn-secondary btn-sm">
-            Re-Analyze Request
-          </Link>
-          <Link to={`/app/projects/${project.id}/clarifications`} className="btn btn-primary btn-sm">
-            Clarification Centre ({project.pending_questions_count})
-          </Link>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
@@ -185,37 +252,259 @@ export function RequirementAnalysisPage() {
         </div>
       </div>
 
-      {/* Context + Certainty Overview */}
-      <div className="two-col-grid" style={{ marginBottom: 20 }}>
+      <GuidedWorkflow
+        currentStage={3}
+        project={project}
+        continueDisabled={project.requirements.length === 0}
+        continueDisabledReason={
+          project.requirements.length === 0
+            ? "Run request analysis in Stage 2 to generate requirements first."
+            : undefined
+        }
+        continueLabel={`Continue to Stage 4: Resolve Clarifications (${project.pending_questions_count} pending)`}
+        customNeedsReview={`${project.confirmed_count} confirmed/selected, ${project.open_issues_count} open gaps/conflicts, and ${project.unapproved_suggestions_count} system suggestions awaiting review.`}
+      />
+
+      {/* Context + Separated Intelligence Indicators */}
+      <div style={{ display: "grid", gap: 16, marginBottom: 20 }}>
         <div className="card card-compact">
-          <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--text-muted)", marginBottom: 8 }}>
-            DETECTED PROJECT CONTEXT
+          <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--text-muted)", marginBottom: 10 }}>
+            DETECTED PROJECT CONTEXT &amp; PROVENANCE
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12, fontSize: "0.85rem" }}>
-            <div>
-              <strong>Personas:</strong>{" "}
-              <span style={{ color: "var(--text-secondary)" }}>
-                {ctx.detected_personas?.join(", ") || "Pending"}
+          <div style={{ display: "flex", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12, fontSize: "0.85rem", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-start" }}>
+            <div style={{ flex: "1 1 240px" }}>
+              <strong>Primary Domain:</strong>{" "}
+              <span style={{ color: "var(--text-primary)", fontWeight: 600 }}>
+                {ctx.primary_domain || project.domain}
               </span>
+              {typeof ctx.domain_confidence === "number" && (
+                <span className="badge badge-neutral" style={{ marginLeft: 6 }}>
+                  {ctx.domain_confidence <= 1
+                    ? `${Math.round(ctx.domain_confidence * 100)}%`
+                    : `${Math.round(ctx.domain_confidence)}%`}{" "}
+                  confidence
+                </span>
+              )}
+              {(ctx.classification_evidence || ctx.domain_evidence) &&
+                (ctx.classification_evidence || ctx.domain_evidence)!.length > 0 && (
+                  <div style={{ fontSize: "0.76rem", color: "var(--text-muted)", marginTop: 2 }}>
+                    Evidence: {(ctx.classification_evidence || ctx.domain_evidence)!.slice(0, 5).join(", ")}
+                  </div>
+                )}
+              {ctx.secondary_domains && ctx.secondary_domains.length > 0 && (
+                <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginTop: 2 }}>
+                  Supporting: {ctx.secondary_domains.join(", ")}
+                </div>
+              )}
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ marginTop: 6, fontSize: "0.75rem", padding: "3px 8px" }}
+                onClick={() => {
+                  setDomainInput(ctx.primary_domain || project.domain);
+                  setShowDomainEdit((prev) => !prev);
+                }}
+              >
+                {showDomainEdit ? "Cancel Domain Edit" : "Correct Domain & Re-analyze"}
+              </button>
+              {showDomainEdit && (
+                <form onSubmit={handleDomainCorrection} style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+                  <select
+                    className="select"
+                    style={{ fontSize: "0.8rem", padding: "4px 8px" }}
+                    value={domainInput}
+                    onChange={(e) => setDomainInput(e.target.value)}
+                  >
+                    <option value="Education Technology (EdTech) / College Event Management">
+                      Education Technology (EdTech) / College Event Management
+                    </option>
+                    <option value="Event Management Systems">Event Management Systems</option>
+                    <option value="Web Application Development">Web Application Development</option>
+                    <option value="Healthcare & Clinical Systems">Healthcare & Clinical Systems</option>
+                    <option value="FinTech & Payments">FinTech & Payments</option>
+                    <option value="E-Commerce & Marketplace">E-Commerce & Marketplace</option>
+                    <option value="B2B SaaS & Enterprise Workflow">B2B SaaS & Enterprise Workflow</option>
+                    <option value="Robotics & Embedded Systems">Robotics & Embedded Systems</option>
+                  </select>
+                  <button type="submit" className="btn btn-primary btn-sm" disabled={correctingDomain}>
+                    {correctingDomain ? "Re-analyzing..." : "Apply"}
+                  </button>
+                </form>
+              )}
             </div>
-            <div>
-              <strong>Platforms:</strong>{" "}
+            <div style={{ flex: "1 1 200px" }}>
+              <strong>Client-Stated Roles:</strong>{" "}
+              <span style={{ color: "var(--text-secondary)" }}>
+                {ctx.explicit_personas && ctx.explicit_personas.length > 0
+                  ? ctx.explicit_personas.join(", ")
+                  : ctx.detected_personas?.join(", ") || "Pending"}
+              </span>
+              {(ctx.suggested_stakeholders || ctx.inferred_stakeholders) &&
+                (ctx.suggested_stakeholders || ctx.inferred_stakeholders)!.length > 0 && (
+                  <div style={{ fontSize: "0.78rem", color: "#5B21B6", marginTop: 2 }}>
+                    Suggested Roles (Confirm): {(ctx.suggested_stakeholders || ctx.inferred_stakeholders)!.join(", ")}
+                  </div>
+                )}
+            </div>
+            <div style={{ flex: "1 1 180px" }}>
+              <strong>Target Platforms:</strong>{" "}
               <span style={{ color: "var(--text-secondary)" }}>
                 {ctx.target_platforms?.join(", ") || "Web"}
               </span>
             </div>
-            <div>
-              <strong>Standards:</strong>{" "}
+            <div style={{ flex: "1 1 200px" }}>
+              <strong>Client Compliance Signals:</strong>{" "}
               <span style={{ color: "var(--text-secondary)" }}>
-                {ctx.recommended_frameworks?.join(", ") || "OWASP"}
+                {ctx.compliance_signals && ctx.compliance_signals.length > 0
+                  ? ctx.compliance_signals.join(", ")
+                  : "None explicitly stated"}
               </span>
+              {ctx.inferred_compliance_considerations &&
+                ctx.inferred_compliance_considerations.length > 0 && (
+                  <div style={{ fontSize: "0.78rem", color: "#5B21B6", marginTop: 2 }}>
+                    System-Suggested (Not Mandatory Unless Confirmed):{" "}
+                    {ctx.inferred_compliance_considerations.join(", ")}
+                  </div>
+                )}
             </div>
           </div>
         </div>
 
-        <div className="card card-compact" style={{ display: "flex", alignItems: "center" }}>
-          <CertaintyMeter score={project.certainty_score} />
+        <div className="card card-compact">
+          <IntelligenceScorePanel
+            extractionConfidence={project.extraction_confidence}
+            requirementCompleteness={project.requirement_completeness}
+            conflictSeverity={project.conflict_severity}
+            conflictCount={project.conflict_count}
+            riskCount={project.risk_count}
+            riskSeverity={project.risk_severity}
+            clarificationProgress={project.clarification_progress}
+            deliverableApprovalProgress={project.deliverable_approval_progress}
+            certaintyScore={project.certainty_score}
+            certaintyExplanation={project.certainty_explanation}
+            metricsBreakdown={project.metrics_breakdown}
+            pendingQuestionsCount={project.pending_questions_count}
+            deferredQuestionsCount={project.deferred_questions_count}
+            answeredQuestionsCount={answeredCount}
+          />
         </div>
+
+        {changeMonitoring && changeMonitoring.requires_approval && (
+          <div className="alert alert-warning" style={{ flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
+            <strong>Real-Time Scope Change Impact Alert</strong>
+            <div style={{ fontSize: "0.875rem" }}>{changeMonitoring.summary}</div>
+            {changeMonitoring.affected_deliverables && changeMonitoring.affected_deliverables.length > 0 && (
+              <div style={{ fontSize: "0.82rem" }}>
+                Impacted deliverables requiring re-approval:{" "}
+                {changeMonitoring.affected_deliverables
+                  .map((d) => String(d.code || d.title || ""))
+                  .join(", ")}
+              </div>
+            )}
+          </div>
+        )}
+
+        {identifiedRisks.length > 0 && (
+          <div className="card card-compact">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+              <h2 className="card-title" style={{ margin: 0 }}>
+                Identified Risks ({identifiedRisks.length}) — Separated from Conflicts &amp; Missing Specs
+              </h2>
+              <span className="badge badge-ambiguous">Risk Severity: {project.risk_severity || "Low"}</span>
+            </div>
+            <div style={{ display: "grid", gap: 8 }}>
+              {identifiedRisks.map((rk, i) => (
+                <div
+                  key={`${rk.id || rk.title}-${i}`}
+                  style={{
+                    padding: "8px 12px",
+                    borderRadius: 8,
+                    background: "var(--bg-page)",
+                    border: "1px solid var(--border-subtle)",
+                  }}
+                >
+                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 3 }}>
+                    <span className="badge badge-ambiguous">
+                      {(rk.risk_level || rk.status || "potential").toUpperCase()} RISK
+                    </span>
+                    <PriorityBadge priority={rk.severity || "medium"} />
+                    <strong style={{ fontSize: "0.88rem" }}>{rk.title}</strong>
+                  </div>
+                  <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>{rk.evidence}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {relationships.length > 0 && (
+          <div className="card card-compact">
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: 8,
+                marginBottom: 10,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <GitCompareArrows size={17} color="#BE123C" />
+                <h2 className="card-title" style={{ margin: 0 }}>
+                  Requirement Relationships &amp; Conflict Intelligence ({relationships.length})
+                </h2>
+              </div>
+              <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                Contradictions, feasibility risks, prerequisites &amp; dependencies linked by ID
+              </span>
+            </div>
+
+            <div style={{ display: "grid", gap: 8 }}>
+              {relationships.map((rel, idx) => {
+                const meta = RELATIONSHIP_LABELS[rel.relationship_type] || {
+                  label: rel.relationship_type,
+                  className: "badge-neutral",
+                };
+                return (
+                  <div
+                    key={`${rel.source_code}-${rel.target_code}-${idx}`}
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: 8,
+                      background: "var(--bg-page)",
+                      border: "1px solid var(--border-subtle)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: 8,
+                        marginBottom: 4,
+                      }}
+                    >
+                      <span className={`badge ${meta.className}`}>{meta.label}</span>
+                      {rel.source_code && (
+                        <span className="badge badge-neutral mono">{rel.source_code}</span>
+                      )}
+                      {rel.target_code && rel.target_code !== rel.source_code && (
+                        <>
+                          <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>↔</span>
+                          <span className="badge badge-neutral mono">{rel.target_code}</span>
+                        </>
+                      )}
+                    </div>
+                    <div style={{ fontSize: "0.84rem", color: "var(--text-secondary)" }}>
+                      {rel.explanation}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {showAdd && (
@@ -397,12 +686,26 @@ export function RequirementAnalysisPage() {
                       {req.code}
                     </span>
                     <RequirementStatusBadge status={req.status} />
+                    {req.approval_status && req.approval_status !== req.status && (
+                      <ApprovalStatusBadge status={req.approval_status} />
+                    )}
+                    {req.rationale?.includes("[Feasibility Concern]") && (
+                      <span className="badge badge-ambiguous">Feasibility Concern</span>
+                    )}
                     <PriorityBadge priority={req.priority} />
+                    {req.requirement_type && (
+                      <span className="badge badge-neutral">
+                        {req.requirement_type.replace(/_/g, " ")}
+                      </span>
+                    )}
+                    {req.stakeholder_role && (
+                      <span className="badge badge-client_selected">Role: {req.stakeholder_role}</span>
+                    )}
                     <span className="badge badge-neutral">
                       {req.category.replace("_", " ")}
                     </span>
                     <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                      Source: {req.source.replace("_", " ")}
+                      Provenance: {(req.provenance || req.source).replace(/_/g, " ")}
                     </span>
                   </div>
 
@@ -412,6 +715,12 @@ export function RequirementAnalysisPage() {
                   <p style={{ margin: 0, fontSize: "0.9rem", color: "var(--text-secondary)", whiteSpace: "pre-line" }}>
                     {req.description}
                   </p>
+                  {req.source_statement && req.source_statement !== req.description && (
+                    <div style={{ marginTop: 6, fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                      <strong>Original Client Statement:</strong> &ldquo;{req.source_statement}&rdquo;{" "}
+                      {req.source_location ? `(${req.source_location})` : ""}
+                    </div>
+                  )}
                   {req.rationale && (
                     <div
                       style={{

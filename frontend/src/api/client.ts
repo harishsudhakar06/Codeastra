@@ -1,6 +1,7 @@
 import type {
   ActivityLog,
   AnalysisRunResponse,
+  ApprovalState,
   AuthTokenResponse,
   ClarificationQuestion,
   DashboardData,
@@ -8,8 +9,10 @@ import type {
   ForgotPasswordResponse,
   NotificationItem,
   ProjectBrief,
+  ProjectBriefRevision,
   ProjectDetail,
   ProjectSummary,
+  QuestionStatus,
   Requirement,
   User,
   UserRole,
@@ -176,6 +179,18 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  updateWorkflowStage: (projectId: string, targetStage: number) =>
+    request<ProjectSummary>(`/projects/${projectId}/workflow`, {
+      method: "PATCH",
+      body: JSON.stringify({ target_stage: targetStage }),
+    }),
+
+  correctDomain: (projectId: string, domain: string, reanalyze = true) =>
+    request<ProjectSummary>(`/projects/${projectId}/domain`, {
+      method: "POST",
+      body: JSON.stringify({ domain, reanalyze }),
+    }),
+
   getProjectHistory: (projectId: string) =>
     request<ActivityLog[]>(`/projects/${projectId}/history`),
 
@@ -213,11 +228,22 @@ export const api = {
   answerClarification: (
     projectId: string,
     questionId: string,
-    payload: { answer_text?: string; selected_option?: string | null; dismiss?: boolean }
+    payload: {
+      answer_text?: string;
+      selected_option?: string | null;
+      status?: QuestionStatus;
+      dismiss?: boolean;
+      defer?: boolean;
+    }
   ) =>
     request<ClarificationQuestion>(`/projects/${projectId}/clarifications/${questionId}/answer`, {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+
+  deferRemainingClarifications: (projectId: string) =>
+    request<ClarificationQuestion[]>(`/projects/${projectId}/clarifications/defer-remaining`, {
+      method: "POST",
     }),
 
   // Deliverables
@@ -229,6 +255,8 @@ export const api = {
       phase?: string;
       priority?: string;
       acceptance_criteria?: string;
+      dependencies?: string;
+      is_confirmed?: boolean;
       due_label?: string;
     }
   ) =>
@@ -243,7 +271,15 @@ export const api = {
     payload: Partial<
       Pick<
         Deliverable,
-        "title" | "description" | "phase" | "priority" | "acceptance_criteria" | "is_completed" | "due_label"
+        | "title"
+        | "description"
+        | "phase"
+        | "priority"
+        | "acceptance_criteria"
+        | "dependencies"
+        | "is_completed"
+        | "is_confirmed"
+        | "due_label"
       >
     >
   ) =>
@@ -255,8 +291,31 @@ export const api = {
   deleteDeliverable: (projectId: string, delivId: string) =>
     request<void>(`/projects/${projectId}/deliverables/${delivId}`, { method: "DELETE" }),
 
+  confirmDeliverablesReview: (projectId: string) =>
+    request<ProjectSummary>(`/projects/${projectId}/deliverables/confirm-review`, {
+      method: "POST",
+    }),
+
+  approveDeliverableStatus: (
+    projectId: string,
+    deliverableId: string,
+    approval_status: Extract<ApprovalState, "approved" | "rejected" | "deferred" | "proposed" | "implemented" | "verified">,
+    notes = ""
+  ) =>
+    request<Deliverable>(`/projects/${projectId}/deliverables/${deliverableId}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ approval_status, notes }),
+    }),
+
   // Brief
-  updateBrief: (projectId: string, payload: Partial<ProjectBrief>) =>
+  updateBrief: (
+    projectId: string,
+    payload: Partial<ProjectBrief> & {
+      mark_reviewed?: boolean;
+      is_autosave?: boolean;
+      change_summary?: string;
+    }
+  ) =>
     request<ProjectBrief>(`/projects/${projectId}/brief`, {
       method: "PATCH",
       body: JSON.stringify(payload),
@@ -264,6 +323,19 @@ export const api = {
 
   syncBrief: (projectId: string) =>
     request<ProjectBrief>(`/projects/${projectId}/brief/sync`, { method: "POST" }),
+
+  resolveBriefSync: (
+    projectId: string,
+    section_key: string,
+    resolution: "accept_system" | "keep_manual"
+  ) =>
+    request<ProjectBrief>(`/projects/${projectId}/brief/resolve-sync`, {
+      method: "POST",
+      body: JSON.stringify({ section_key, resolution }),
+    }),
+
+  listBriefRevisions: (projectId: string) =>
+    request<ProjectBriefRevision[]>(`/projects/${projectId}/brief/revisions`),
 
   downloadBriefPdf: async (projectId: string, filenameFallback = "ClarityFlow_Brief.pdf") => {
     const token = getStoredToken();

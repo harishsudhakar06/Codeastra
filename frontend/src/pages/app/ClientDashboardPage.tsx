@@ -16,6 +16,7 @@ import { StatCard } from "../../components/StatCard";
 import { ProjectStatusBadge } from "../../components/StatusBadge";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { DashboardData } from "../../types";
+import { getResumeStagePath } from "../../utils/workflow";
 
 export function ClientDashboardPage() {
   const { setActiveProjectId } = useProjectWorkspace();
@@ -137,13 +138,16 @@ export function ClientDashboardPage() {
                     <div>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                         <Link
-                          to={`/app/projects/${proj.id}/analysis`}
+                          to={getResumeStagePath(proj)}
                           onClick={() => setActiveProjectId(proj.id)}
                           style={{ fontWeight: 700, fontSize: "1rem", color: "var(--text-primary)" }}
                         >
                           {proj.title}
                         </Link>
                         <ProjectStatusBadge status={proj.status} />
+                        <span className="badge badge-neutral mono">
+                          Stage {proj.workflow_stage}/7
+                        </span>
                       </div>
                       <div style={{ fontSize: "0.8125rem", color: "var(--text-muted)", marginTop: 2 }}>
                         {proj.domain} · {proj.confirmed_count} confirmed ·{" "}
@@ -152,29 +156,31 @@ export function ClientDashboardPage() {
                     </div>
 
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <Link
+                        to={getResumeStagePath(proj)}
+                        onClick={() => setActiveProjectId(proj.id)}
+                        className="btn btn-primary btn-sm"
+                      >
+                        Resume Stage {proj.workflow_stage}
+                      </Link>
                       {proj.pending_questions_count > 0 && (
                         <Link
                           to={`/app/projects/${proj.id}/clarifications`}
                           onClick={() => setActiveProjectId(proj.id)}
-                          className="btn btn-primary btn-sm"
+                          className="btn btn-secondary btn-sm"
                         >
-                          Answer Questions ({proj.pending_questions_count})
+                          Questions ({proj.pending_questions_count})
                         </Link>
                       )}
-                      <Link
-                        to={`/app/projects/${proj.id}/analysis`}
-                        onClick={() => setActiveProjectId(proj.id)}
-                        className="btn btn-secondary btn-sm"
-                      >
-                        Analysis
-                      </Link>
-                      <Link
-                        to={`/app/projects/${proj.id}/brief`}
-                        onClick={() => setActiveProjectId(proj.id)}
-                        className="btn btn-secondary btn-sm"
-                      >
-                        Brief
-                      </Link>
+                      {proj.max_unlocked_stage >= 6 && (
+                        <Link
+                          to={`/app/projects/${proj.id}/brief`}
+                          onClick={() => setActiveProjectId(proj.id)}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          Brief
+                        </Link>
+                      )}
                     </div>
                   </div>
                   <CertaintyMeter score={proj.certainty_score} compact />

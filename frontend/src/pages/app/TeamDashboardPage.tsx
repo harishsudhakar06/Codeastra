@@ -15,6 +15,7 @@ import { StatCard } from "../../components/StatCard";
 import { ProjectStatusBadge, RequirementStatusBadge } from "../../components/StatusBadge";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { DashboardData, RequirementStatus } from "../../types";
+import { getResumeStagePath } from "../../utils/workflow";
 
 const ALL_STATUSES: RequirementStatus[] = [
   "confirmed",
@@ -158,14 +159,14 @@ export function TeamDashboardPage() {
                   <tr key={proj.id}>
                     <td>
                       <Link
-                        to={`/app/projects/${proj.id}/analysis`}
+                        to={getResumeStagePath(proj)}
                         onClick={() => setActiveProjectId(proj.id)}
                         style={{ fontWeight: 600, color: "var(--accent)" }}
                       >
                         {proj.title}
                       </Link>
                       <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
-                        {proj.client_name} · {proj.domain}
+                        {proj.client_name} · {proj.domain} · Stage {proj.workflow_stage}/7
                       </div>
                     </td>
                     <td>
@@ -182,19 +183,21 @@ export function TeamDashboardPage() {
                     <td>
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                         <Link
-                          to={`/app/projects/${proj.id}/analysis`}
+                          to={getResumeStagePath(proj)}
                           onClick={() => setActiveProjectId(proj.id)}
-                          className="btn btn-secondary btn-sm"
+                          className="btn btn-primary btn-sm"
                         >
-                          Inspect
+                          Resume ({proj.workflow_stage}/7)
                         </Link>
-                        <Link
-                          to={`/app/projects/${proj.id}/brief`}
-                          onClick={() => setActiveProjectId(proj.id)}
-                          className="btn btn-secondary btn-sm"
-                        >
-                          Brief
-                        </Link>
+                        {proj.max_unlocked_stage >= 3 && (
+                          <Link
+                            to={`/app/projects/${proj.id}/analysis`}
+                            onClick={() => setActiveProjectId(proj.id)}
+                            className="btn btn-secondary btn-sm"
+                          >
+                            Analysis
+                          </Link>
+                        )}
                       </div>
                     </td>
                   </tr>

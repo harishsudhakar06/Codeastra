@@ -5,6 +5,7 @@ from app.models.project import (
     Notification,
     Project,
     ProjectBrief,
+    ProjectBriefRevision,
     ProjectRequest,
     Requirement,
 )
@@ -20,6 +21,7 @@ __all__ = [
     "ClarificationQuestion",
     "Deliverable",
     "ProjectBrief",
+    "ProjectBriefRevision",
     "Notification",
     "ActivityLog",
 ]

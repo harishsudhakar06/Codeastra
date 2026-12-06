@@ -50,6 +50,9 @@ def seed_demo_data(db: Session) -> None:
         ),
         status="needs_clarification",
         certainty_score=48,
+        workflow_stage=4,
+        deliverables_confirmed=False,
+        brief_reviewed=False,
         detected_context={
             "domain": "Healthcare & Clinical Systems",
             "domain_confidence": 0.94,
@@ -266,37 +269,49 @@ def seed_demo_data(db: Session) -> None:
     d1 = Deliverable(
         project_id=proj1.id,
         requirement_id=r3.id,
+        code="DEL-001",
         title="HIPAA Cloud Architecture & BAA Checklist",
         description="Provision encrypted PostgreSQL, KMS keys, and private VPC networking.",
         phase="Discovery & Architecture",
         priority="critical",
         acceptance_criteria="Security checklist signed off; AES-256 encryption verified.",
+        dependencies="Signed AWS BAA & KMS policy approval",
         is_completed=True,
+        is_confirmed=True,
+        approval_status="approved",
         source="confirmed_scope",
         due_label="Week 2",
     )
     d2 = Deliverable(
         project_id=proj1.id,
         requirement_id=r1.id,
+        code="DEL-002",
         title="Patient Digital Intake & Insurance Upload Flow",
         description="Multi-step responsive intake wizard with validated file upload and compression.",
         phase="Core Implementation",
         priority="critical",
         acceptance_criteria="Patients complete intake and upload JPEG/PDF cards under 10MB.",
+        dependencies="HIPAA Cloud Architecture & BAA Checklist",
         is_completed=False,
-        source="confirmed_scope",
+        is_confirmed=False,
+        approval_status="proposed",
+        source="proposed_checklist",
         due_label="Week 5",
     )
     d3 = Deliverable(
         project_id=proj1.id,
         requirement_id=r2.id,
+        code="DEL-003",
         title="Clinician Triage Dashboard & Sign-Off Queue",
         description="Role-protected dashboard showing upcoming appointments and packet readiness.",
         phase="Core Implementation",
         priority="high",
         acceptance_criteria="Clinicians filter by status, inspect packets, and mark ready.",
+        dependencies="Patient Digital Intake & Insurance Upload Flow",
         is_completed=False,
-        source="confirmed_scope",
+        is_confirmed=False,
+        approval_status="proposed",
+        source="proposed_checklist",
         due_label="Week 7",
     )
     db.add_all([d1, d2, d3])
@@ -355,7 +370,11 @@ def seed_demo_data(db: Session) -> None:
         domain="FinTech & Payments",
         summary="Automated marketplace vendor payouts, Stripe Connect webhook reconciliation, and finance CSV exports.",
         status="scoped",
-        certainty_score=91,
+        certainty_score=100,
+        workflow_stage=7,
+        deliverables_confirmed=True,
+        brief_reviewed=True,
+        last_brief_saved_at=utcnow(),
         detected_context={
             "domain": "FinTech & Payments",
             "domain_confidence": 0.96,
@@ -373,8 +392,30 @@ def seed_demo_data(db: Session) -> None:
     db.add(proj2)
     db.flush()
 
+    req_doc2 = ProjectRequest(
+        project_id=proj2.id,
+        submitted_by_id=client_user.id,
+        raw_text=(
+            "Build a PCI-DSS compliant merchant payout console using Stripe Connect.\n"
+            "Schedule T+2 automated split payouts with idempotency keys.\n"
+            "Require dual-control finance admin approval for refunds above $2,500.\n"
+            "Timeline is 8 weeks with a $60,000 budget."
+        ),
+        stakeholder_notes="Finance team needs CSV reconciliation exports.",
+        target_timeline="8 weeks",
+        budget_range="$60,000",
+        analysis_metadata={
+            "nlp_provider": "rule-based+embeddings (offline-ready)",
+            "embedding_provider": "local-semantic-ngram-256d",
+        },
+        version=1,
+    )
+    db.add(req_doc2)
+    db.flush()
+
     r2_1 = Requirement(
         project_id=proj2.id,
+        request_id=req_doc2.id,
         code="REQ-001",
         title="Stripe Connect Automated Split Payouts",
         description="Schedule T+2 merchant payouts via Stripe Connect with idempotency keys.",
@@ -387,6 +428,7 @@ def seed_demo_data(db: Session) -> None:
     )
     r2_2 = Requirement(
         project_id=proj2.id,
+        request_id=req_doc2.id,
         code="REQ-002",
         title="Finance Dispute & Refund Approval Queue",
         description="Require dual-control approval for refunds above $2,500.",
@@ -403,12 +445,16 @@ def seed_demo_data(db: Session) -> None:
         Deliverable(
             project_id=proj2.id,
             requirement_id=r2_1.id,
+            code="DEL-001",
             title="Idempotent Stripe Webhook & Payout Engine",
             description="Signature-verified webhook receiver and payout state machine.",
             phase="Core Implementation",
             priority="critical",
             acceptance_criteria="100% replay safety tested against Stripe test clock.",
+            dependencies="Stripe Connect API credentials",
             is_completed=True,
+            is_confirmed=True,
+            approval_status="approved",
             source="confirmed_scope",
             due_label="Week 4",
         )
@@ -416,14 +462,24 @@ def seed_demo_data(db: Session) -> None:
     db.add(
         ProjectBrief(
             project_id=proj2.id,
-            executive_summary="Scoped FinTech payout & reconciliation console with 91% requirement certainty.",
+            executive_summary="Scoped FinTech payout & reconciliation console with verified requirements and confirmed deliverables.",
             project_context="Primary Domain: FinTech & Payments | Compliance: PCI-DSS, SOC 2",
             confirmed_scope="- [CONFIRMED] Stripe Connect Automated Split Payouts\n- [CLIENT_SELECTED] Dual-Control Refund Approval Queue",
             open_questions_summary="All critical clarification questions resolved.",
             risks_and_conflicts="No unresolved conflicts remaining.",
-            deliverables_summary="- [Core Implementation] Idempotent Stripe Webhook & Payout Engine (Completed)",
+            deliverables_summary="- [CONFIRMED | Core Implementation] Idempotent Stripe Webhook & Payout Engine (Completed)",
             timeline_and_budget="Target Timeline: 8 weeks\nBudget Guardrail: $60,000",
             next_steps="Proceed to production deployment sign-off.",
+            reviewed_sections=[
+                "executive_summary",
+                "project_context",
+                "confirmed_scope",
+                "open_questions_summary",
+                "risks_and_conflicts",
+                "deliverables_summary",
+                "timeline_and_budget",
+                "next_steps",
+            ],
             version=1,
             last_edited_by_id=client_user.id,
         )

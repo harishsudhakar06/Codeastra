@@ -7,11 +7,13 @@ from app.models.user import User
 from app.schemas.project import (
     ActivityLogResponse,
     AnalysisRunResponse,
+    DomainCorrectionRequest,
     ProjectCreate,
     ProjectDetailResponse,
     ProjectRequestCreate,
     ProjectSummaryResponse,
     ProjectUpdate,
+    WorkflowUpdateRequest,
 )
 from app.services.project_service import ProjectService
 
@@ -88,6 +90,30 @@ def submit_project_request(
 ) -> AnalysisRunResponse:
     project = ProjectService.get_project_with_access(db, project_id, current_user)
     return ProjectService.submit_and_analyze_request(db, project, current_user, payload)
+
+
+@router.post("/{project_id}/domain", response_model=ProjectSummaryResponse)
+def correct_project_domain(
+    project_id: str,
+    payload: DomainCorrectionRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectSummaryResponse:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    updated = ProjectService.correct_domain_and_reanalyze(db, project, current_user, payload)
+    return ProjectService.to_summary(updated)
+
+
+@router.patch("/{project_id}/workflow", response_model=ProjectSummaryResponse)
+def update_workflow_stage(
+    project_id: str,
+    payload: WorkflowUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectSummaryResponse:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    updated = ProjectService.set_workflow_stage(db, project, current_user, payload.target_stage)
+    return ProjectService.to_summary(updated)
 
 
 @router.get("/{project_id}/history", response_model=list[ActivityLogResponse])

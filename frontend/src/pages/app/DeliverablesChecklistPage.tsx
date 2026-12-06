@@ -1,49 +1,87 @@
-import { CheckSquare, Plus, Square, Trash2 } from "lucide-react";
-import React, { useEffect, useState } from "react";
+import {
+  CheckCircle2,
+  CheckSquare,
+  Edit3,
+  History,
+  Plus,
+  ShieldCheck,
+  Square,
+  Trash2,
+} from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { EmptyState } from "../../components/EmptyState";
-import { PriorityBadge } from "../../components/StatusBadge";
+import { GuidedWorkflow } from "../../components/GuidedWorkflow";
+import { ApprovalStatusBadge, PriorityBadge } from "../../components/StatusBadge";
 import { useProjectWorkspace } from "../../context/ProjectContext";
-import type { Deliverable, ProjectDetail, RequirementPriority } from "../../types";
+import type { ApprovalState, Deliverable, ProjectDetail, RequirementPriority } from "../../types";
+
+type DeliverableApprovalOption = Extract<
+  ApprovalState,
+  "approved" | "rejected" | "deferred" | "proposed" | "implemented" | "verified"
+>;
 
 export function DeliverablesChecklistPage() {
   const { projectId: routeId } = useParams();
-  const { activeProjectId, projects, refreshWorkspace } = useProjectWorkspace();
+  const { activeProjectId, projects, refreshWorkspace, syncProjectSummary } = useProjectWorkspace();
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [feedback, setFeedback] = useState("");
+  const [mutatingIds, setMutatingIds] = useState<Record<string, boolean>>({});
 
   const [showAdd, setShowAdd] = useState(false);
   const [title, setTitle] = useState("");
   const [phase, setPhase] = useState("Core Implementation");
   const [priority, setPriority] = useState<RequirementPriority>("high");
-  const [dueLabel, setDueLabel] = useState("Sprint 1");
+  const [dueLabel, setDueLabel] = useState("Unscheduled");
   const [acceptanceCriteria, setAcceptanceCriteria] = useState("");
+  const [dependencies, setDependencies] = useState("");
+  const [confirmOnCreate, setConfirmOnCreate] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
 
-  const loadProject = async () => {
-    if (!projectId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError("");
-    try {
-      const detail = await api.getProjectDetail(projectId);
-      setProject(detail);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load deliverables.");
-    } finally {
-      setLoading(false);
-    }
-  };
+  // Inline edit state
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState<{
+    title: string;
+    phase: string;
+    due_label: string;
+    acceptance_criteria: string;
+    dependencies: string;
+  }>({ title: "", phase: "", due_label: "", acceptance_criteria: "", dependencies: "" });
+
+  const loadProject = useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (!projectId) {
+        setLoading(false);
+        return;
+      }
+      if (!options?.silent) {
+        setLoading(true);
+        setError("");
+      }
+      try {
+        const detail = await api.getProjectDetail(projectId);
+        setProject(detail);
+        syncProjectSummary(detail);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load deliverables.");
+      } finally {
+        if (!options?.silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [projectId, syncProjectSummary]
+  );
 
   useEffect(() => {
     void loadProject();
-  }, [projectId]);
+  }, [loadProject]);
 
   if (!projectId) {
     return (
@@ -60,49 +98,253 @@ export function DeliverablesChecklistPage() {
     );
   }
 
-  if (loading) return <div className="card">Loading deliverables checklist...</div>;
-  if (error || !project) return <div className="alert alert-error">{error || "Project unavailable."}</div>;
+  if (loading && !project) return <div className="card">Loading deliverables review...</div>;
+  if (error && !project) return <div className="alert alert-error">{error}</div>;
+  if (!project) return null;
 
-  const completed = project.deliverables.filter((d) => d.is_completed).length;
+  const getStatus = (d: Deliverable): string =>
+    d.approval_status || (d.is_confirmed ? "approved" : "proposed");
+
+  const isApprovedState = (d: Deliverable) =>
+    ["approved", "implemented", "verified"].includes(getStatus(d));
+
+  const proposedCount = project.deliverables.filter((d) => getStatus(d) === "proposed").length;
+  const approvedCount = project.deliverables.filter((d) =>
+    ["approved", "implemented", "verified"].includes(getStatus(d))
+  ).length;
+  const deferredCount = project.deliverables.filter((d) => getStatus(d) === "deferred").length;
+  const rejectedCount = project.deliverables.filter((d) => getStatus(d) === "rejected").length;
+  const verifiedCount = project.deliverables.filter((d) => getStatus(d) === "verified").length;
+  const completedCount = project.deliverables.filter((d) => d.is_completed).length;
+
+  const confirmedList = project.deliverables.filter(isApprovedState);
+  const proposedList = project.deliverables.filter((d) => !isApprovedState(d));
   const total = project.deliverables.length;
-  const pct = total ? Math.round((completed / total) * 100) : 0;
 
-  const handleToggle = async (d: Deliverable) => {
+  const handleToggleCompleted = async (d: Deliverable) => {
+    if (mutatingIds[d.id]) return;
+
+    const prevDeliverables = project.deliverables;
+    const nextCompleted = !d.is_completed;
+    setError("");
+    setFeedback("");
+    setMutatingIds((prev) => ({ ...prev, [d.id]: true }));
+
+    // Optimistic update on ONLY this deliverable's completion state (never marks verified automatically)
+    setProject((prev) =>
+      prev
+        ? {
+            ...prev,
+            deliverables: prev.deliverables.map((item) =>
+              item.id === d.id ? { ...item, is_completed: nextCompleted } : item
+            ),
+          }
+        : prev
+    );
+
     try {
-      await api.updateDeliverable(project.id, d.id, { is_completed: !d.is_completed });
-      await loadProject();
-      await refreshWorkspace();
+      const updated = await api.updateDeliverable(project.id, d.id, {
+        is_completed: nextCompleted,
+      });
+      setProject((prev) =>
+        prev
+          ? {
+              ...prev,
+              deliverables: prev.deliverables.map((item) =>
+                item.id === d.id ? updated : item
+              ),
+            }
+          : prev
+      );
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
+      setFeedback(
+        nextCompleted
+          ? `Marked "${updated.title}" completed (approval history preserved; separate verification remains optional).`
+          : `Marked "${updated.title}" incomplete.`
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update deliverable.");
+      // Roll back optimistic change on API failure
+      setProject((prev) => (prev ? { ...prev, deliverables: prevDeliverables } : prev));
+      setError(
+        err instanceof Error
+          ? `${err.message} Previous completion state restored.`
+          : "Failed to update deliverable completion. Previous state restored."
+      );
+    } finally {
+      setMutatingIds((prev) => {
+        const next = { ...prev };
+        delete next[d.id];
+        return next;
+      });
+    }
+  };
+
+  const handleApprovalAction = async (
+    d: Deliverable,
+    nextState: DeliverableApprovalOption
+  ) => {
+    if (mutatingIds[d.id]) return;
+
+    const prevDeliverables = project.deliverables;
+    const nextConfirmed = ["approved", "implemented", "verified"].includes(nextState);
+    setError("");
+    setFeedback("");
+    setMutatingIds((prev) => ({ ...prev, [d.id]: true }));
+
+    // Optimistic update on ONLY this deliverable (never alters is_completed or other deliverables)
+    setProject((prev) =>
+      prev
+        ? {
+            ...prev,
+            deliverables: prev.deliverables.map((item) =>
+              item.id === d.id
+                ? { ...item, approval_status: nextState, is_confirmed: nextConfirmed }
+                : item
+            ),
+          }
+        : prev
+    );
+
+    try {
+      const updated = await api.approveDeliverableStatus(
+        project.id,
+        d.id,
+        nextState,
+        `Status changed to ${nextState} in Deliverables Review.`
+      );
+      setProject((prev) =>
+        prev
+          ? {
+              ...prev,
+              deliverables: prev.deliverables.map((item) =>
+                item.id === d.id ? updated : item
+              ),
+            }
+          : prev
+      );
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
+      setFeedback(
+        nextState === "approved"
+          ? `Confirmed "${updated.title}" in PostgreSQL (audit history recorded).`
+          : nextState === "verified"
+          ? `Verified deliverable "${updated.title}" (audit history recorded).`
+          : `Updated "${updated.title}" to ${nextState.toUpperCase()}.`
+      );
+    } catch (err) {
+      // Roll back optimistic change on API failure
+      setProject((prev) => (prev ? { ...prev, deliverables: prevDeliverables } : prev));
+      setError(
+        err instanceof Error
+          ? `${err.message} Previous approval state restored.`
+          : "Failed to update deliverable approval state. Previous state restored."
+      );
+    } finally {
+      setMutatingIds((prev) => {
+        const next = { ...prev };
+        delete next[d.id];
+        return next;
+      });
+    }
+  };
+
+  const startEdit = (d: Deliverable) => {
+    setEditingId(d.id);
+    setEditForm({
+      title: d.title,
+      phase: d.phase,
+      due_label: d.due_label,
+      acceptance_criteria: d.acceptance_criteria,
+      dependencies: d.dependencies || "",
+    });
+  };
+
+  const saveEdit = async (d: Deliverable) => {
+    if (saving || mutatingIds[d.id]) return;
+    setSaving(true);
+    setError("");
+    setMutatingIds((prev) => ({ ...prev, [d.id]: true }));
+    try {
+      const updated = await api.updateDeliverable(project.id, d.id, editForm);
+      setProject((prev) =>
+        prev
+          ? {
+              ...prev,
+              deliverables: prev.deliverables.map((item) =>
+                item.id === d.id ? updated : item
+              ),
+            }
+          : prev
+      );
+      setEditingId(null);
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
+      setFeedback(`Updated deliverable "${updated.title}".`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save deliverable changes.");
+    } finally {
+      setSaving(false);
+      setMutatingIds((prev) => {
+        const next = { ...prev };
+        delete next[d.id];
+        return next;
+      });
     }
   };
 
   const handleDelete = async (d: Deliverable) => {
+    if (mutatingIds[d.id]) return;
+    const prevDeliverables = project.deliverables;
+    setError("");
+    setFeedback("");
+    setMutatingIds((prev) => ({ ...prev, [d.id]: true }));
+    setProject((prev) =>
+      prev ? { ...prev, deliverables: prev.deliverables.filter((item) => item.id !== d.id) } : prev
+    );
+
     try {
       await api.deleteDeliverable(project.id, d.id);
-      await loadProject();
-      await refreshWorkspace();
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
+      setFeedback(`Removed deliverable "${d.title}".`);
     } catch (err) {
+      setProject((prev) => (prev ? { ...prev, deliverables: prevDeliverables } : prev));
       setError(err instanceof Error ? err.message : "Failed to remove deliverable.");
+    } finally {
+      setMutatingIds((prev) => {
+        const next = { ...prev };
+        delete next[d.id];
+        return next;
+      });
     }
   };
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setSaving(true);
+    setError("");
     try {
-      await api.createDeliverable(project.id, {
+      const created = await api.createDeliverable(project.id, {
         title,
         phase,
         priority,
         due_label: dueLabel,
         acceptance_criteria: acceptanceCriteria,
+        dependencies,
+        is_confirmed: confirmOnCreate,
       });
+      setProject((prev) =>
+        prev ? { ...prev, deliverables: [...prev.deliverables, created] } : prev
+      );
       setTitle("");
       setAcceptanceCriteria("");
+      setDependencies("");
       setShowAdd(false);
-      await loadProject();
-      await refreshWorkspace();
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
+      setFeedback(`Added deliverable "${created.title}".`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to add deliverable.");
     } finally {
@@ -110,48 +352,388 @@ export function DeliverablesChecklistPage() {
     }
   };
 
+  const handleConfirmChecklistAndContinue = async (): Promise<boolean> => {
+    if (project.deliverables.length === 0) {
+      setError("Add or generate at least one deliverable before confirming Stage 5.");
+      return false;
+    }
+    const updatedSummary = await api.confirmDeliverablesReview(project.id);
+    syncProjectSummary(updatedSummary);
+    return true;
+  };
+
+  const renderDeliverableCard = (d: Deliverable) => {
+    const isEditing = editingId === d.id;
+    const isBusy = Boolean(mutatingIds[d.id]);
+    const currentStatus = getStatus(d);
+
+    return (
+      <div
+        key={d.id}
+        className="card card-compact"
+        style={{
+          borderLeft: isApprovedState(d) ? "4px solid #047857" : "4px dashed #7C3AED",
+          background: d.is_completed ? "#F8FAFC" : "#FFFFFF",
+          opacity: isBusy ? 0.78 : 1,
+          transition: "opacity 0.15s ease",
+        }}
+      >
+        {isEditing ? (
+          <div style={{ display: "grid", gap: 10 }}>
+            <div className="form-two-col">
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label>Title</label>
+                <input
+                  className="input"
+                  value={editForm.title}
+                  onChange={(e) => setEditForm((p) => ({ ...p, title: e.target.value }))}
+                />
+              </div>
+              <div className="form-two-col">
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label>Phase</label>
+                  <input
+                    className="input"
+                    value={editForm.phase}
+                    onChange={(e) => setEditForm((p) => ({ ...p, phase: e.target.value }))}
+                  />
+                </div>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label>Target</label>
+                  <input
+                    className="input"
+                    value={editForm.due_label}
+                    onChange={(e) => setEditForm((p) => ({ ...p, due_label: e.target.value }))}
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="field" style={{ marginBottom: 0 }}>
+              <label>Acceptance Criteria</label>
+              <input
+                className="input"
+                value={editForm.acceptance_criteria}
+                onChange={(e) =>
+                  setEditForm((p) => ({ ...p, acceptance_criteria: e.target.value }))
+                }
+              />
+            </div>
+            <div className="field" style={{ marginBottom: 0 }}>
+              <label>Dependencies</label>
+              <input
+                className="input"
+                value={editForm.dependencies}
+                onChange={(e) => setEditForm((p) => ({ ...p, dependencies: e.target.value }))}
+              />
+            </div>
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={saving}
+                onClick={() => setEditingId(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={saving}
+                onClick={() => void saveEdit(d)}
+              >
+                {saving ? "Saving..." : "Save Deliverable"}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              justifyContent: "space-between",
+              gap: 14,
+              flexWrap: "wrap",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 12, flex: 1, minWidth: 240 }}>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => void handleToggleCompleted(d)}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  padding: 2,
+                  cursor: isBusy ? "wait" : "pointer",
+                  color: d.is_completed ? "#047857" : "var(--text-muted)",
+                  marginTop: 2,
+                }}
+                role="checkbox"
+                aria-checked={d.is_completed}
+                aria-label={`Mark ${d.title} as ${d.is_completed ? "incomplete" : "complete"}`}
+              >
+                {d.is_completed ? <CheckSquare size={20} /> : <Square size={20} />}
+              </button>
+
+              <div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  {d.code && (
+                    <span className="mono" style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--text-muted)" }}>
+                      {d.code}
+                    </span>
+                  )}
+                  <span
+                    style={{
+                      fontWeight: 600,
+                      fontSize: "0.95rem",
+                      textDecoration: d.is_completed ? "line-through" : "none",
+                      color: d.is_completed ? "var(--text-muted)" : "var(--text-primary)",
+                    }}
+                  >
+                    {d.title}
+                  </span>
+                  <ApprovalStatusBadge status={currentStatus} />
+                  {d.is_completed && (
+                    <span className="badge badge-neutral">Completed</span>
+                  )}
+                  <PriorityBadge priority={d.priority} />
+                  <span className="badge badge-neutral">{d.phase}</span>
+                  <span className="mono" style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                    {d.due_label}
+                  </span>
+                </div>
+                {d.description && (
+                  <p style={{ margin: "4px 0 0", fontSize: "0.875rem", color: "var(--text-secondary)" }}>
+                    {d.description}
+                  </p>
+                )}
+                {d.related_requirement_codes && d.related_requirement_codes.length > 0 && (
+                  <div style={{ marginTop: 4, fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                    <strong>Linked Requirements:</strong>{" "}
+                    <span className="mono">{d.related_requirement_codes.join(", ")}</span>
+                  </div>
+                )}
+                {d.acceptance_criteria && (
+                  <div style={{ marginTop: 4, fontSize: "0.8rem", color: "var(--text-muted)" }}>
+                    <strong>Acceptance Criteria:</strong> {d.acceptance_criteria}
+                  </div>
+                )}
+                {d.dependencies && (
+                  <div style={{ marginTop: 2, fontSize: "0.8rem", color: "var(--text-muted)" }}>
+                    <strong>Dependencies:</strong> {d.dependencies}
+                  </div>
+                )}
+                {d.estimated_effort && (
+                  <div style={{ marginTop: 2, fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                    <strong>Effort Basis:</strong> {d.estimated_effort}
+                  </div>
+                )}
+                {expandedHistoryId === d.id && (
+                  <div
+                    style={{
+                      marginTop: 8,
+                      padding: "8px 10px",
+                      borderRadius: 6,
+                      background: "var(--bg-page)",
+                      border: "1px solid var(--border-subtle)",
+                      fontSize: "0.76rem",
+                    }}
+                  >
+                    <strong>Approval History:</strong>
+                    {d.approval_history && d.approval_history.length > 0 ? (
+                      <ul style={{ margin: "4px 0 0", paddingLeft: 16 }}>
+                        {d.approval_history.map((ev, i) => (
+                          <li key={i}>
+                            <span className="mono">
+                              {ev.previous_status} → {ev.new_status}
+                            </span>{" "}
+                            by <strong>{ev.actor}</strong> (
+                            {new Date(ev.timestamp).toLocaleString()})
+                            {ev.notes ? ` — ${ev.notes}` : ""}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <div style={{ color: "var(--text-muted)", marginTop: 2 }}>
+                        No state transitions recorded yet (awaiting client decision).
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              {currentStatus === "proposed" && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={isBusy}
+                  onClick={() => void handleApprovalAction(d, "approved")}
+                >
+                  Confirm Deliverable
+                </button>
+              )}
+              {d.is_completed && currentStatus !== "verified" && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={isBusy}
+                  onClick={() => void handleApprovalAction(d, "verified")}
+                  title="Separately verify completed deliverable"
+                >
+                  <ShieldCheck size={14} />
+                  <span>Mark Verified</span>
+                </button>
+              )}
+              <select
+                aria-label={`Approval state for ${d.title}`}
+                className="select"
+                disabled={isBusy}
+                style={{ width: "auto", padding: "5px 10px", fontSize: "0.8rem" }}
+                value={currentStatus}
+                onChange={(e) =>
+                  void handleApprovalAction(
+                    d,
+                    e.target.value as DeliverableApprovalOption
+                  )
+                }
+              >
+                <option value="proposed">Proposed (Unapproved)</option>
+                <option value="approved">Approved</option>
+                <option value="deferred">Deferred</option>
+                <option value="rejected">Rejected</option>
+                <option value="implemented">Implemented</option>
+                <option value="verified">Verified</option>
+              </select>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={isBusy}
+                onClick={() => setExpandedHistoryId((prev) => (prev === d.id ? null : d.id))}
+                title="View approval history"
+                aria-label={`History for ${d.title}`}
+              >
+                <History size={14} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={isBusy}
+                onClick={() => startEdit(d)}
+                aria-label={`Edit ${d.title}`}
+              >
+                <Edit3 size={14} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                disabled={isBusy}
+                onClick={() => void handleDelete(d)}
+                aria-label={`Delete ${d.title}`}
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Deliverables Checklist</h1>
+          <h1 className="page-title">Deliverables Review</h1>
           <p className="page-subtitle">
-            {project.title} — {completed} of {total} deliverables completed ({pct}%)
+            {project.title} — {approvedCount} approved · {proposedCount} proposed ·{" "}
+            {completedCount}/{total} completed · {verifiedCount} verified
           </p>
         </div>
 
-        <div style={{ display: "flex", gap: 8 }}>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => setShowAdd((prev) => !prev)}
-          >
-            <Plus size={15} />
-            <span>Add Deliverable</span>
-          </button>
-          <Link to={`/app/projects/${project.id}/brief`} className="btn btn-primary btn-sm">
-            Go to Project Brief
-          </Link>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => setShowAdd((prev) => !prev)}
+        >
+          <Plus size={15} />
+          <span>Add Deliverable</span>
+        </button>
+      </div>
+
+      <GuidedWorkflow
+        currentStage={5}
+        project={project}
+        continueDisabled={total === 0}
+        continueDisabledReason={
+          total === 0 ? "Add at least one deliverable to proceed to Stage 6." : undefined
+        }
+        continueLabel={
+          project.deliverables_confirmed
+            ? "Continue to Stage 6: Editable Project Brief"
+            : "Confirm Deliverables Checklist & Continue to Stage 6"
+        }
+        onContinue={handleConfirmChecklistAndContinue}
+        customNeedsReview={
+          project.deliverables_confirmed
+            ? `Checklist reviewed (${confirmedList.length} approved/active, ${proposedList.length} remaining proposed/deferred/rejected). Ready for Project Brief editing.`
+            : `Review proposed deliverables below, explicitly confirm applicable items, and click Continue to confirm the checklist.`
+        }
+      />
+
+      {/* Dynamic Status Counters */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))",
+          gap: 10,
+          marginBottom: 16,
+        }}
+      >
+        <div className="card card-compact" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>Proposed</span>
+          <span className="mono badge badge-missing">{proposedCount}</span>
+        </div>
+        <div className="card card-compact" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>Approved</span>
+          <span className="mono badge badge-confirmed">{approvedCount}</span>
+        </div>
+        <div className="card card-compact" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>Deferred</span>
+          <span className="mono badge badge-unresolved">{deferredCount}</span>
+        </div>
+        <div className="card card-compact" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>Rejected</span>
+          <span className="mono badge badge-conflicting">{rejectedCount}</span>
+        </div>
+        <div className="card card-compact" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>Completed</span>
+          <span className="mono badge badge-neutral">{completedCount}</span>
+        </div>
+        <div className="card card-compact" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>Verified</span>
+          <span className="mono badge badge-confirmed">{verifiedCount}</span>
         </div>
       </div>
 
-      {/* Progress Bar */}
-      <div className="card card-compact" style={{ marginBottom: 20 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem", marginBottom: 6 }}>
-          <span style={{ fontWeight: 600 }}>Checklist Completion</span>
-          <span className="mono" style={{ fontWeight: 700 }}>{pct}%</span>
+      {error && (
+        <div className="alert alert-error" role="alert">
+          {error}
         </div>
-        <div style={{ height: 8, background: "#E2E8F0", borderRadius: 9999, overflow: "hidden" }}>
-          <div
-            style={{
-              width: `${pct}%`,
-              height: "100%",
-              background: "#047857",
-              transition: "width 0.25s ease",
-            }}
-          />
+      )}
+      {feedback && (
+        <div className="alert alert-success" role="status">
+          {feedback}
         </div>
-      </div>
+      )}
+
+      {project.deliverables_confirmed && (
+        <div className="alert alert-success" style={{ alignItems: "center" }}>
+          <CheckCircle2 size={17} />
+          <span>Deliverables checklist review confirmed for this project.</span>
+        </div>
+      )}
 
       {showAdd && (
         <div className="card" style={{ marginBottom: 20 }}>
@@ -159,7 +741,7 @@ export function DeliverablesChecklistPage() {
             Add Deliverable Milestone
           </h2>
           <form onSubmit={handleAdd}>
-            <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr 1fr", gap: 12 }}>
+            <div className="form-two-col">
               <div className="field">
                 <label htmlFor="del-title">Deliverable Title</label>
                 <input
@@ -170,36 +752,63 @@ export function DeliverablesChecklistPage() {
                   onChange={(e) => setTitle(e.target.value)}
                 />
               </div>
+              <div className="form-two-col">
+                <div className="field">
+                  <label htmlFor="del-phase">Phase</label>
+                  <select
+                    id="del-phase"
+                    className="select"
+                    value={phase}
+                    onChange={(e) => setPhase(e.target.value)}
+                  >
+                    <option value="Discovery & Architecture">Discovery & Architecture</option>
+                    <option value="Core Functional Delivery">Core Functional Delivery</option>
+                    <option value="Core Implementation">Core Implementation</option>
+                    <option value="Security & Access Control">Security & Access Control</option>
+                    <option value="Verification & Launch">Verification & Launch</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="del-prio">Priority</label>
+                  <select
+                    id="del-prio"
+                    className="select"
+                    value={priority}
+                    onChange={(e) => setPriority(e.target.value as RequirementPriority)}
+                  >
+                    <option value="critical">Critical</option>
+                    <option value="high">High</option>
+                    <option value="medium">Medium</option>
+                    <option value="low">Low</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div className="form-two-col">
               <div className="field">
-                <label htmlFor="del-phase">Phase</label>
-                <select
-                  id="del-phase"
-                  className="select"
-                  value={phase}
-                  onChange={(e) => setPhase(e.target.value)}
-                >
-                  <option value="Discovery & Architecture">Discovery & Architecture</option>
-                  <option value="Core Implementation">Core Implementation</option>
-                  <option value="Security & QA">Security & QA</option>
-                  <option value="Launch & Handover">Launch & Handover</option>
-                </select>
+                <label htmlFor="del-ac">Acceptance Criteria</label>
+                <input
+                  id="del-ac"
+                  className="input"
+                  placeholder="Testable definition of done..."
+                  value={acceptanceCriteria}
+                  onChange={(e) => setAcceptanceCriteria(e.target.value)}
+                />
               </div>
               <div className="field">
-                <label htmlFor="del-prio">Priority</label>
-                <select
-                  id="del-prio"
-                  className="select"
-                  value={priority}
-                  onChange={(e) => setPriority(e.target.value as RequirementPriority)}
-                >
-                  <option value="critical">Critical</option>
-                  <option value="high">High</option>
-                  <option value="medium">Medium</option>
-                  <option value="low">Low</option>
-                </select>
+                <label htmlFor="del-deps">Dependencies (Optional)</label>
+                <input
+                  id="del-deps"
+                  className="input"
+                  placeholder="e.g. Event Management module, Stripe credentials"
+                  value={dependencies}
+                  onChange={(e) => setDependencies(e.target.value)}
+                />
               </div>
-              <div className="field">
-                <label htmlFor="del-due">Target Milestone</label>
+            </div>
+            <div className="form-two-col" style={{ alignItems: "center" }}>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label htmlFor="del-due">Target Schedule Label</label>
                 <input
                   id="del-due"
                   className="input"
@@ -207,18 +816,16 @@ export function DeliverablesChecklistPage() {
                   onChange={(e) => setDueLabel(e.target.value)}
                 />
               </div>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.875rem" }}>
+                <input
+                  type="checkbox"
+                  checked={confirmOnCreate}
+                  onChange={(e) => setConfirmOnCreate(e.target.checked)}
+                />
+                <span>Approve Deliverable immediately on creation</span>
+              </label>
             </div>
-            <div className="field">
-              <label htmlFor="del-ac">Acceptance Criteria</label>
-              <input
-                id="del-ac"
-                className="input"
-                placeholder="Testable definition of done..."
-                value={acceptanceCriteria}
-                onChange={(e) => setAcceptanceCriteria(e.target.value)}
-              />
-            </div>
-            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 14 }}>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowAdd(false)}>
                 Cancel
               </button>
@@ -230,7 +837,7 @@ export function DeliverablesChecklistPage() {
         </div>
       )}
 
-      {project.deliverables.length === 0 ? (
+      {total === 0 ? (
         <EmptyState
           icon={CheckSquare}
           title="No deliverables yet"
@@ -242,77 +849,37 @@ export function DeliverablesChecklistPage() {
           }
         />
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {project.deliverables.map((d) => (
-            <div
-              key={d.id}
-              className="card card-compact"
-              style={{
-                display: "flex",
-                alignItems: "flex-start",
-                justifyContent: "space-between",
-                gap: 14,
-                background: d.is_completed ? "#F8FAFC" : "#FFFFFF",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "flex-start", gap: 12, flex: 1 }}>
-                <button
-                  type="button"
-                  onClick={() => handleToggle(d)}
-                  style={{
-                    background: "transparent",
-                    border: "none",
-                    padding: 2,
-                    cursor: "pointer",
-                    color: d.is_completed ? "#047857" : "var(--text-muted)",
-                    marginTop: 2,
-                  }}
-                  aria-label={`Mark ${d.title} as ${d.is_completed ? "incomplete" : "complete"}`}
-                >
-                  {d.is_completed ? <CheckSquare size={20} /> : <Square size={20} />}
-                </button>
-
-                <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <span
-                      style={{
-                        fontWeight: 600,
-                        fontSize: "0.95rem",
-                        textDecoration: d.is_completed ? "line-through" : "none",
-                        color: d.is_completed ? "var(--text-muted)" : "var(--text-primary)",
-                      }}
-                    >
-                      {d.title}
-                    </span>
-                    <PriorityBadge priority={d.priority} />
-                    <span className="badge badge-neutral">{d.phase}</span>
-                    <span className="mono" style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                      {d.due_label}
-                    </span>
-                  </div>
-                  {d.description && (
-                    <p style={{ margin: "4px 0 0", fontSize: "0.875rem", color: "var(--text-secondary)" }}>
-                      {d.description}
-                    </p>
-                  )}
-                  {d.acceptance_criteria && (
-                    <div style={{ marginTop: 4, fontSize: "0.8rem", color: "var(--text-muted)" }}>
-                      <strong>Acceptance:</strong> {d.acceptance_criteria}
-                    </div>
-                  )}
-                </div>
+        <div style={{ display: "grid", gap: 22 }}>
+          <div>
+            <h2 style={{ fontSize: "1.02rem", fontWeight: 700, marginBottom: 10 }}>
+              Approved Deliverables ({confirmedList.length})
+            </h2>
+            {confirmedList.length === 0 ? (
+              <div className="card card-compact" style={{ color: "var(--text-muted)", fontSize: "0.875rem" }}>
+                No deliverables explicitly approved yet. Use <strong>Confirm Deliverable</strong> on
+                proposed items below to approve them into committed scope.
               </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {confirmedList.map(renderDeliverableCard)}
+              </div>
+            )}
+          </div>
 
-              <button
-                type="button"
-                className="btn btn-danger btn-sm"
-                onClick={() => handleDelete(d)}
-                aria-label={`Delete ${d.title}`}
-              >
-                <Trash2 size={14} />
-              </button>
-            </div>
-          ))}
+          <div>
+            <h2 style={{ fontSize: "1.02rem", fontWeight: 700, marginBottom: 10 }}>
+              Proposed, Deferred &amp; Rejected Deliverables ({proposedList.length})
+            </h2>
+            {proposedList.length === 0 ? (
+              <div className="card card-compact" style={{ color: "var(--text-muted)", fontSize: "0.875rem" }}>
+                All deliverables have been reviewed and approved.
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {proposedList.map(renderDeliverableCard)}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

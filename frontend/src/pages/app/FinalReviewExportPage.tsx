@@ -1,0 +1,430 @@
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Copy,
+  FileCheck2,
+  FileDown,
+  HelpCircle,
+  Sparkles,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { api } from "../../api/client";
+import { IntelligenceScorePanel } from "../../components/CertaintyMeter";
+import { EmptyState } from "../../components/EmptyState";
+import { GuidedWorkflow } from "../../components/GuidedWorkflow";
+import { PriorityBadge, RequirementStatusBadge } from "../../components/StatusBadge";
+import { useProjectWorkspace } from "../../context/ProjectContext";
+import type { ProjectDetail } from "../../types";
+
+export function FinalReviewExportPage() {
+  const { projectId: routeId } = useParams();
+  const { activeProjectId, projects } = useProjectWorkspace();
+  const projectId = routeId || activeProjectId || projects[0]?.id || "";
+
+  const [project, setProject] = useState<ProjectDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!projectId) {
+      setLoading(false);
+      return;
+    }
+    let active = true;
+    setLoading(true);
+    setError("");
+    api
+      .getProjectDetail(projectId)
+      .then((res) => {
+        if (active) setProject(res);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : "Failed to load final review.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
+
+  if (!projectId) {
+    return (
+      <EmptyState
+        icon={FileCheck2}
+        title="No project selected"
+        description="Complete scoping stages for a project to view its final review and export."
+        action={
+          <Link to="/app/projects/new" className="btn btn-primary">
+            Create Project
+          </Link>
+        }
+      />
+    );
+  }
+
+  if (loading) return <div className="card">Loading final review &amp; export...</div>;
+  if (error && !project) return <div className="alert alert-error">{error}</div>;
+  if (!project) return null;
+
+  const confirmedReqs = project.requirements.filter(
+    (r) => r.status === "confirmed" || r.status === "client_selected"
+  );
+  const uncertainReqs = project.requirements.filter((r) =>
+    ["missing", "ambiguous", "conflicting", "unresolved"].includes(r.status)
+  );
+  const suggestedReqs = project.requirements.filter((r) => r.status === "suggested");
+  const unresolvedQuestions = project.clarifications.filter((q) => q.status !== "answered");
+
+  const activeDeliverables = project.deliverables.filter(
+    (d) => (d.approval_status || "proposed") !== "rejected"
+  );
+  const approvedDeliverables = activeDeliverables.filter(
+    (d) =>
+      ["approved", "implemented", "verified"].includes(d.approval_status || "") ||
+      (!d.approval_status && d.is_confirmed)
+  );
+  const unapprovedDeliverablesCount = activeDeliverables.length - approvedDeliverables.length;
+
+  const hasUnresolvedItems =
+    uncertainReqs.length > 0 ||
+    unresolvedQuestions.length > 0 ||
+    suggestedReqs.length > 0 ||
+    unapprovedDeliverablesCount > 0;
+  const isFullyApproved =
+    confirmedReqs.length > 0 &&
+    !hasUnresolvedItems &&
+    approvedDeliverables.length > 0 &&
+    project.deliverables_confirmed &&
+    project.brief_reviewed;
+
+  const brief = project.brief;
+  const briefSections = brief
+    ? [
+        { title: "1. Executive Summary", content: brief.executive_summary },
+        { title: "2. Project Context & Domain Signals", content: brief.project_context },
+        { title: "3. Confirmed & Client-Selected Scope", content: brief.confirmed_scope },
+        { title: "4. Open Clarification Questions", content: brief.open_questions_summary },
+        { title: "5. Risks, Conflicts & System Suggestions (Not Confirmed)", content: brief.risks_and_conflicts },
+        { title: "6. Deliverables Overview", content: brief.deliverables_summary },
+        { title: "7. Timeline & Budget Guardrails", content: brief.timeline_and_budget },
+        { title: "8. Recommended Next Steps", content: brief.next_steps },
+      ]
+    : [];
+
+  const handleCopy = async () => {
+    const markdown = [
+      `# ${project.title} — ClarityFlow Final Project Brief`,
+      `Domain: ${project.domain} | Posture: ${
+        isFullyApproved ? "Scoped & Approved" : "Conditional (Unresolved Items Remain)"
+      }`,
+      `Scope Certainty: ${project.certainty_score}% | Completeness: ${project.requirement_completeness}% | Clarification Status: ${project.clarification_progress}%`,
+      "",
+      ...briefSections.map((s) => `## ${s.title}\n${s.content}\n`),
+    ].join("\n");
+
+    try {
+      await navigator.clipboard.writeText(markdown);
+      setMessage("Complete Project Brief copied to clipboard.");
+    } catch {
+      setError("Clipboard access denied by browser.");
+    }
+  };
+
+  const handlePdfExport = async () => {
+    setError("");
+    setExporting(true);
+    try {
+      const safeName = project.title.replace(/[^a-zA-Z0-9_-]+/g, "_") || "ClarityFlow";
+      await api.downloadBriefPdf(project.id, `${safeName}_Brief.pdf`);
+      setMessage("PDF Project Brief exported and downloaded.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to export PDF.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  return (
+    <div>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Final Review &amp; Export</h1>
+          <p className="page-subtitle">
+            {project.title} · Brief v{brief?.version ?? 1} · {project.domain}
+          </p>
+        </div>
+
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button type="button" className="btn btn-secondary" onClick={() => void handleCopy()}>
+            <Copy size={15} />
+            <span>Copy Brief</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={exporting}
+            onClick={() => void handlePdfExport()}
+          >
+            <FileDown size={15} />
+            <span>{exporting ? "Generating PDF..." : "Export PDF"}</span>
+          </button>
+        </div>
+      </div>
+
+      <GuidedWorkflow
+        currentStage={7}
+        project={project}
+        customNeedsReview={
+          isFullyApproved
+            ? "All requirements are confirmed and open questions are resolved. Ready to copy or export PDF."
+            : "Unresolved items or unapproved suggestions remain. Review the explicit uncertainty audit below before sharing."
+        }
+      />
+
+      {error && <div className="alert alert-error">{error}</div>}
+      {message && <div className="alert alert-success">{message}</div>}
+
+      {/* Honest Readiness / Approval Posture Banner */}
+      {isFullyApproved ? (
+        <div className="alert alert-success" style={{ alignItems: "center" }}>
+          <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
+          <div>
+            <strong>Scoped &amp; Client-Approved:</strong> All requirements are confirmed, all
+            clarification questions are answered, and deliverables have been reviewed.
+          </div>
+        </div>
+      ) : (
+        <div className="alert alert-warning" style={{ alignItems: "flex-start" }}>
+          <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+          <div>
+            <strong>DRAFT // NOT APPROVED — Conditional Scope:</strong>{" "}
+            {uncertainReqs.length} requirement uncertainty item(s), {unresolvedQuestions.length}{" "}
+            unanswered/deferred question(s), {suggestedReqs.length} unapproved AI suggestion(s), and{" "}
+            {unapprovedDeliverablesCount} unapproved deliverable(s) remain open. Exported PDFs include a
+            DRAFT / NOT APPROVED posture banner until finalized.
+          </div>
+        </div>
+      )}
+
+      <div className="card card-compact" style={{ marginBottom: 20 }}>
+        <IntelligenceScorePanel
+          extractionConfidence={project.extraction_confidence}
+          requirementCompleteness={project.requirement_completeness}
+          conflictSeverity={project.conflict_severity}
+          conflictCount={project.conflict_count}
+          riskCount={project.risk_count}
+          riskSeverity={project.risk_severity}
+          clarificationProgress={project.clarification_progress}
+          deliverableApprovalProgress={project.deliverable_approval_progress}
+          certaintyScore={project.certainty_score}
+          certaintyExplanation={project.certainty_explanation}
+          metricsBreakdown={project.metrics_breakdown}
+          pendingQuestionsCount={project.pending_questions_count}
+          deferredQuestionsCount={project.deferred_questions_count}
+          answeredQuestionsCount={
+            project.clarifications.filter((q) => q.status === "answered").length
+          }
+        />
+      </div>
+
+      {/* Confirmed vs Uncertainties vs Unapproved Suggestions */}
+      <div className="two-col-grid" style={{ marginBottom: 20 }}>
+        <div className="card">
+          <div className="card-header">
+            <h2 className="card-title">
+              Confirmed &amp; Client-Selected Requirements ({confirmedReqs.length})
+            </h2>
+          </div>
+          {confirmedReqs.length === 0 ? (
+            <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--text-muted)" }}>
+              No requirements have been confirmed by the client yet.
+            </p>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {confirmedReqs.map((r) => (
+                <div
+                  key={r.id}
+                  style={{
+                    padding: 10,
+                    borderRadius: 8,
+                    background: "var(--bg-page)",
+                    border: "1px solid var(--border-subtle)",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+                    <span className="mono" style={{ fontSize: "0.75rem", fontWeight: 700 }}>
+                      {r.code}
+                    </span>
+                    <RequirementStatusBadge status={r.status} />
+                    <PriorityBadge priority={r.priority} />
+                  </div>
+                  <div style={{ fontWeight: 600, fontSize: "0.9rem" }}>{r.title}</div>
+                  <div style={{ fontSize: "0.83rem", color: "var(--text-secondary)", marginTop: 2 }}>
+                    {r.description}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <div className="card">
+            <div className="card-header">
+              <h2 className="card-title">
+                Outstanding Uncertainties ({uncertainReqs.length})
+              </h2>
+            </div>
+            {uncertainReqs.length === 0 ? (
+              <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--text-muted)" }}>
+                No missing, ambiguous, conflicting, or unresolved requirements remain.
+              </p>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {uncertainReqs.map((r) => (
+                  <div
+                    key={r.id}
+                    style={{
+                      padding: 10,
+                      borderRadius: 8,
+                      background: "#FFFBEB",
+                      border: "1px solid #FDE68A",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                      <span className="mono" style={{ fontSize: "0.75rem", fontWeight: 700 }}>
+                        {r.code}
+                      </span>
+                      <RequirementStatusBadge status={r.status} />
+                    </div>
+                    <div style={{ fontWeight: 600, fontSize: "0.88rem" }}>{r.title}</div>
+                    <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)", marginTop: 2 }}>
+                      {r.rationale || r.description}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <div className="card-header">
+              <h2 className="card-title" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <HelpCircle size={16} />
+                <span>Unresolved / Deferred Questions ({unresolvedQuestions.length})</span>
+              </h2>
+            </div>
+            {unresolvedQuestions.length === 0 ? (
+              <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--text-muted)" }}>
+                All clarification questions have been answered.
+              </p>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {unresolvedQuestions.map((q) => (
+                  <div
+                    key={q.id}
+                    style={{
+                      padding: 10,
+                      borderRadius: 8,
+                      background: "var(--bg-page)",
+                      border: "1px solid var(--border-subtle)",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 3 }}>
+                      <PriorityBadge priority={q.priority} />
+                      <span className="badge badge-unresolved">
+                        {q.status === "pending" ? "Pending" : "Deferred (Unresolved)"}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: "0.86rem", fontWeight: 600 }}>{q.question_text}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <div className="card-header">
+              <h2 className="card-title" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <Sparkles size={16} color="#5B21B6" />
+                <span>Unapproved System Suggestions ({suggestedReqs.length})</span>
+              </h2>
+            </div>
+            {suggestedReqs.length === 0 ? (
+              <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--text-muted)" }}>
+                No unapproved system suggestions pending.
+              </p>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {suggestedReqs.map((r) => (
+                  <div
+                    key={r.id}
+                    style={{
+                      padding: 10,
+                      borderRadius: 8,
+                      background: "#F5F3FF",
+                      border: "1px dashed #DDD6FE",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                      <span className="mono" style={{ fontSize: "0.75rem", fontWeight: 700 }}>
+                        {r.code}
+                      </span>
+                      <RequirementStatusBadge status="suggested" />
+                    </div>
+                    <div style={{ fontWeight: 600, fontSize: "0.88rem" }}>{r.title}</div>
+                    <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)", marginTop: 2 }}>
+                      Not client-confirmed: {r.description}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Complete 8-Section Project Brief Preview */}
+      <div className="card">
+        <div className="card-header">
+          <h2 className="card-title">Complete Project Brief Preview (v{brief?.version ?? 1})</h2>
+          <Link to={`/app/projects/${project.id}/brief`} className="btn btn-secondary btn-sm">
+            Edit Brief Sections
+          </Link>
+        </div>
+
+        <div style={{ display: "grid", gap: 16 }}>
+          {briefSections.map((sec) => (
+            <div
+              key={sec.title}
+              style={{
+                paddingBottom: 14,
+                borderBottom: "1px solid var(--border-subtle)",
+              }}
+            >
+              <h3 style={{ margin: "0 0 6px", fontSize: "0.95rem", fontWeight: 700, color: "var(--accent)" }}>
+                {sec.title}
+              </h3>
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: "0.9rem",
+                  color: "var(--text-primary)",
+                  whiteSpace: "pre-line",
+                  lineHeight: 1.6,
+                }}
+              >
+                {sec.content || "Not specified."}
+              </p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
