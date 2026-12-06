@@ -7,6 +7,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger("clarityflow.config")
 
+_DEV_DEFAULT_CORS = "http://localhost:5173,http://localhost:3000,http://localhost:8080"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -19,7 +21,9 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     DEBUG: bool = True
     FRONTEND_URL: str = "http://localhost:5173"
-    CORS_ORIGINS: str = "http://localhost:5173,http://localhost:3000,http://localhost:8080"
+    CORS_ORIGINS: str = _DEV_DEFAULT_CORS
+    RENDER_EXTERNAL_URL: str = ""
+    FRONTEND_DIST_DIR: str = ""
 
     JWT_SECRET_KEY: str = Field(default="dev-only-insecure-secret-change-in-production")
     JWT_ALGORITHM: str = "HS256"
@@ -60,9 +64,9 @@ class Settings(BaseSettings):
             return "postgresql+psycopg://" + url[len("postgresql://") :]
         return url
 
-    @field_validator("FRONTEND_URL", mode="before")
+    @field_validator("FRONTEND_URL", "RENDER_EXTERNAL_URL", mode="before")
     @classmethod
-    def normalize_frontend_url(cls, value: str) -> str:
+    def normalize_url_field(cls, value: str) -> str:
         raw = (value or "").strip().rstrip("/")
         if raw and not raw.startswith(("http://", "https://")):
             scheme = "http://" if raw.startswith(("localhost", "127.0.0.1")) else "https://"
@@ -78,6 +82,10 @@ class Settings(BaseSettings):
         if self.is_production:
             self.DEBUG = False
             self.EXPOSE_DEV_RESET_TOKEN = False
+            if self.RENDER_EXTERNAL_URL and (
+                not self.FRONTEND_URL or "localhost" in self.FRONTEND_URL
+            ):
+                self.FRONTEND_URL = self.RENDER_EXTERNAL_URL
             if self.JWT_SECRET_KEY in {
                 "dev-only-insecure-secret-change-in-production",
                 "replace-me-with-strong-secret-key",
@@ -91,17 +99,24 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> List[str]:
         origins: list[str] = []
-        for item in self.CORS_ORIGINS.split(","):
-            origin = item.strip().rstrip("/")
-            if not origin:
-                continue
-            if not origin.startswith(("http://", "https://")):
-                scheme = "http://" if origin.startswith(("localhost", "127.0.0.1")) else "https://"
-                origin = f"{scheme}{origin}"
-            if origin not in origins:
-                origins.append(origin)
-        if self.FRONTEND_URL and self.FRONTEND_URL not in origins:
-            origins.append(self.FRONTEND_URL)
+        include_cors_raw = not (
+            self.is_production
+            and self.CORS_ORIGINS.strip() == _DEV_DEFAULT_CORS
+            and (self.RENDER_EXTERNAL_URL or (self.FRONTEND_URL and "localhost" not in self.FRONTEND_URL))
+        )
+        if include_cors_raw:
+            for item in self.CORS_ORIGINS.split(","):
+                origin = item.strip().rstrip("/")
+                if not origin:
+                    continue
+                if not origin.startswith(("http://", "https://")):
+                    scheme = "http://" if origin.startswith(("localhost", "127.0.0.1")) else "https://"
+                    origin = f"{scheme}{origin}"
+                if origin not in origins:
+                    origins.append(origin)
+        for candidate in (self.FRONTEND_URL, self.RENDER_EXTERNAL_URL):
+            if candidate and candidate not in origins:
+                origins.append(candidate)
         return origins
 
 
