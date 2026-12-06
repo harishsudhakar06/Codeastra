@@ -18,7 +18,17 @@ import type {
   UserRole,
 } from "../types";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api/v1";
+function resolveApiBase(raw?: string): string {
+  const val = (raw || "").trim().replace(/\/+$/, "");
+  if (!val) return "/api/v1";
+  if (val.startsWith("/")) return val;
+  const withScheme = val.startsWith("http://") || val.startsWith("https://")
+    ? val
+    : `${val.startsWith("localhost") || val.startsWith("127.0.0.1") ? "http" : "https"}://${val}`;
+  return withScheme.endsWith("/api/v1") ? withScheme : `${withScheme}/api/v1`;
+}
+
+const API_BASE = resolveApiBase(import.meta.env.VITE_API_BASE_URL);
 const TOKEN_KEY = "clarityflow_token";
 
 export function getStoredToken(): string | null {

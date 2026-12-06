@@ -28,7 +28,7 @@ services:
         condition: service_healthy
     environment:
       APP_NAME: ClarityFlow
-      APP_ENV: ${APP_ENV:-production}
+      APP_ENV: ${APP_ENV:-development}
       DEBUG: ${DEBUG:-false}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://localhost:5173}
@@ -46,6 +46,7 @@ services:
       EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+      ALLOW_PRODUCTION_SEED: ${ALLOW_PRODUCTION_SEED:-false}
     ports:
       - "8000:8000"
     command: >

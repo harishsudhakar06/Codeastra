@@ -24,7 +24,10 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    if settings.SEED_DEMO_DATA:
+    should_seed = settings.SEED_DEMO_DATA and (
+        not settings.is_production or settings.ALLOW_PRODUCTION_SEED
+    )
+    if should_seed:
         db = SessionLocal()
         try:
             seed_demo_data(db)
@@ -47,8 +50,9 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
 )
 
 API_PREFIX = "/api/v1"

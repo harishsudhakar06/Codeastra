@@ -1,8 +1,11 @@
+import logging
 from functools import lru_cache
 from typing import List
 
-from pydantic import Field
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger("clarityflow.config")
 
 
 class Settings(BaseSettings):
@@ -44,10 +47,62 @@ class Settings(BaseSettings):
     SMTP_FROM_EMAIL: str = "noreply@clarityflow.example.com"
 
     SEED_DEMO_DATA: bool = True
+    ALLOW_PRODUCTION_SEED: bool = False
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def normalize_database_url(cls, value: str) -> str:
+        url = (value or "").strip()
+        # Render PostgreSQL supplies postgres:// or postgresql://; SQLAlchemy uses psycopg v3 here
+        if url.startswith("postgres://"):
+            return "postgresql+psycopg://" + url[len("postgres://") :]
+        if url.startswith("postgresql://"):
+            return "postgresql+psycopg://" + url[len("postgresql://") :]
+        return url
+
+    @field_validator("FRONTEND_URL", mode="before")
+    @classmethod
+    def normalize_frontend_url(cls, value: str) -> str:
+        raw = (value or "").strip().rstrip("/")
+        if raw and not raw.startswith(("http://", "https://")):
+            scheme = "http://" if raw.startswith(("localhost", "127.0.0.1")) else "https://"
+            return f"{scheme}{raw}"
+        return raw
+
+    @property
+    def is_production(self) -> bool:
+        return self.APP_ENV.strip().lower() == "production"
+
+    @model_validator(mode="after")
+    def enforce_production_safety(self) -> "Settings":
+        if self.is_production:
+            self.DEBUG = False
+            self.EXPOSE_DEV_RESET_TOKEN = False
+            if self.JWT_SECRET_KEY in {
+                "dev-only-insecure-secret-change-in-production",
+                "replace-me-with-strong-secret-key",
+                "change-this-to-a-secure-random-string-in-production",
+            }:
+                logger.warning(
+                    "JWT_SECRET_KEY is using a placeholder value in production; configure a strong secret."
+                )
+        return self
 
     @property
     def cors_origin_list(self) -> List[str]:
-        return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+        origins: list[str] = []
+        for item in self.CORS_ORIGINS.split(","):
+            origin = item.strip().rstrip("/")
+            if not origin:
+                continue
+            if not origin.startswith(("http://", "https://")):
+                scheme = "http://" if origin.startswith(("localhost", "127.0.0.1")) else "https://"
+                origin = f"{scheme}{origin}"
+            if origin not in origins:
+                origins.append(origin)
+        if self.FRONTEND_URL and self.FRONTEND_URL not in origins:
+            origins.append(self.FRONTEND_URL)
+        return origins
 
 
 @lru_cache

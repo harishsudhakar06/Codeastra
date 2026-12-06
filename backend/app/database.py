@@ -8,15 +8,17 @@ from app.config import get_settings
 settings = get_settings()
 
 connect_args = {}
+engine_kwargs: dict = {"pool_pre_ping": True}
 if settings.DATABASE_URL.startswith("sqlite"):
     connect_args["check_same_thread"] = False
 elif settings.DATABASE_URL.startswith("postgresql"):
-    connect_args["connect_timeout"] = 3
+    connect_args["connect_timeout"] = 5
+    engine_kwargs.update({"pool_size": 5, "max_overflow": 10, "pool_recycle": 300})
 
 engine = create_engine(
     settings.DATABASE_URL,
-    pool_pre_ping=True,
     connect_args=connect_args,
+    **engine_kwargs,
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, class_=Session)
