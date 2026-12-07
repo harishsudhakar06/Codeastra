@@ -14,6 +14,8 @@ import {
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type {
   AlternativeOption,
+  BulkActionResult,
+  DomainCatalogItem,
   ProjectDetail,
   PrototypeConcept,
   Requirement,
@@ -23,18 +25,42 @@ import type {
   RequirementStatus,
 } from "../../types";
 
-type AnalysisFilterGroup = "all" | "confirmed" | "needs_clarification" | "conflicting" | "suggested" | "unresolved";
+type AnalysisFilterGroup = "all" | "confirmed" | "inferred" | "needs_clarification" | "conflicting" | "suggested" | "unresolved";
+type AnalysisGroupBy = "none" | "status" | "module" | "priority";
 
 const STATUS_TABS: Array<{ key: AnalysisFilterGroup; label: string }> = [
   { key: "all", label: "All Findings" },
   { key: "confirmed", label: "Confirmed" },
+  { key: "inferred", label: "Inferred" },
   { key: "needs_clarification", label: "Needs Clarification" },
   { key: "conflicting", label: "Conflicts" },
-  { key: "suggested", label: "Assumptions & Suggested" },
+  { key: "suggested", label: "AI Suggestions" },
   { key: "unresolved", label: "Pending" },
 ];
 
+const FALLBACK_DOMAIN_NAMES = [
+  "Logistics and Supply Chain",
+  "Healthcare and Hospitals",
+  "Education, Schools and Colleges",
+  "Libraries and Information Management",
+  "Retail and E-commerce",
+  "Manufacturing and Industrial Operations",
+  "Banking and Financial Services",
+  "Agriculture and Farm Management",
+  "Construction and Infrastructure",
+  "Hospitality and Tourism",
+  "Human Resources and Workforce Management",
+  "Government and Public Services",
+  "Transportation and Fleet Management",
+  "Real Estate and Property Management",
+  "General Business Management",
+  "Custom Domain",
+];
+
 function getImpactNote(req: Requirement): string | null {
+  if (req.status === "inferred") {
+    return "Derived from stakeholder notes or indirect cues — not confirmed scope unless you explicitly authorize it.";
+  }
   if (req.status === "missing") {
     return "If left unspecified, engineering assumptions may mismatch budget or cause rework after kickoff.";
   }
@@ -60,11 +86,18 @@ export function RequirementAnalysisPage() {
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [statusFilter, setStatusFilter] = useState<AnalysisFilterGroup>("all");
+  const [priorityFilter, setPriorityFilter] = useState<string>("all");
+  const [groupBy, setGroupBy] = useState<AnalysisGroupBy>("none");
   const [search, setSearch] = useState("");
+  const [selectedBulkIds, setSelectedBulkIds] = useState<string[]>([]);
+  const [bulkPriority, setBulkPriority] = useState<RequirementPriority>("high");
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkResult, setBulkResult] = useState<BulkActionResult | null>(null);
   const [showStatusGuide, setShowStatusGuide] = useState(false);
   const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<"requirements" | "options">("requirements");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [domainCatalog, setDomainCatalog] = useState<DomainCatalogItem[]>([]);
 
   // Inline edit requirement state
   const [editingReqId, setEditingReqId] = useState<string | null>(null);
@@ -85,6 +118,7 @@ export function RequirementAnalysisPage() {
   // Domain correction state
   const [showDomainEdit, setShowDomainEdit] = useState(false);
   const [domainInput, setDomainInput] = useState("");
+  const [customDomainInput, setCustomDomainInput] = useState("");
   const [correctingDomain, setCorrectingDomain] = useState(false);
 
   // Round 2: Evidence highlighting, Alternatives & Prototype Studio state
@@ -120,6 +154,10 @@ export function RequirementAnalysisPage() {
     void loadProject();
   }, [projectId]);
 
+  useEffect(() => {
+    api.getSupportedDomains().then((items) => setDomainCatalog(items)).catch(() => {});
+  }, []);
+
   const matchesFilterGroup = (req: Requirement, group: AnalysisFilterGroup) => {
     if (group === "all") return true;
     if (group === "confirmed") return req.status === "confirmed" || req.status === "client_selected";
@@ -131,17 +169,38 @@ export function RequirementAnalysisPage() {
     if (!project) return [];
     return project.requirements.filter((req) => {
       if (!matchesFilterGroup(req, statusFilter)) return false;
+      if (priorityFilter !== "all" && req.priority !== priorityFilter) return false;
       if (search.trim()) {
         const q = search.toLowerCase();
         return (
           req.code.toLowerCase().includes(q) ||
           req.title.toLowerCase().includes(q) ||
-          req.description.toLowerCase().includes(q)
+          req.description.toLowerCase().includes(q) ||
+          (req.source_location || "").toLowerCase().includes(q)
         );
       }
       return true;
     });
-  }, [project, statusFilter, search]);
+  }, [project, statusFilter, priorityFilter, search]);
+
+  const groupedRequirements = useMemo(() => {
+    if (groupBy === "none") {
+      return [{ groupTitle: "", items: filteredRequirements }];
+    }
+    const buckets = new Map<string, Requirement[]>();
+    for (const req of filteredRequirements) {
+      const key =
+        groupBy === "module"
+          ? req.source_location || "General Scope"
+          : groupBy === "priority"
+          ? `Priority: ${req.priority.toUpperCase()}`
+          : `Classification: ${req.status.replace(/_/g, " ").toUpperCase()}`;
+      const list = buckets.get(key) || [];
+      list.push(req);
+      buckets.set(key, list);
+    }
+    return Array.from(buckets.entries()).map(([groupTitle, items]) => ({ groupTitle, items }));
+  }, [filteredRequirements, groupBy]);
 
   if (!projectId) {
     return (
@@ -272,7 +331,9 @@ export function RequirementAnalysisPage() {
     setCorrectingDomain(true);
     setError("");
     try {
-      await api.correctDomain(project.id, domainInput.trim(), true);
+      await api.correctDomain(project.id, domainInput.trim(), true, {
+        custom_domain: domainInput === "Custom Domain" ? customDomainInput.trim() : undefined,
+      });
       setShowDomainEdit(false);
       await loadProject({ silent: true });
       void refreshWorkspace({ silent: true });
@@ -280,6 +341,35 @@ export function RequirementAnalysisPage() {
       setError(err instanceof Error ? err.message : "Failed to update domain.");
     } finally {
       setCorrectingDomain(false);
+    }
+  };
+
+  const toggleBulkId = (id: string) => {
+    setSelectedBulkIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const runBulkAction = async (
+    action: "confirm_explicit" | "authorize_inferred" | "set_priority"
+  ) => {
+    if (selectedBulkIds.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    setError("");
+    setBulkResult(null);
+    try {
+      const res = await api.bulkRequirementAction(project.id, {
+        action,
+        requirement_ids: selectedBulkIds,
+        priority: action === "set_priority" ? bulkPriority : undefined,
+      });
+      setBulkResult(res);
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Bulk operation failed.");
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -478,21 +568,24 @@ export function RequirementAnalysisPage() {
                     value={domainInput}
                     onChange={(e) => setDomainInput(e.target.value)}
                   >
-                    <option value="Retail & Bookstore E-Commerce">Retail &amp; Bookstore E-Commerce</option>
-                    <option value="Education & Learning Management">Education &amp; Learning Management</option>
-                    <option value="Manufacturing & Operations Monitoring">Manufacturing &amp; Operations Monitoring</option>
-                    <option value="Creative & Design Services">Creative &amp; Design Services</option>
-                    <option value="Education Technology (EdTech) / College Event Management">
-                      Education Technology (EdTech) / College Event Management
-                    </option>
-                    <option value="Event Management Systems">Event Management Systems</option>
-                    <option value="Web Application Development">Web Application Development</option>
-                    <option value="Healthcare & Clinical Systems">Healthcare & Clinical Systems</option>
-                    <option value="FinTech & Payments">FinTech & Payments</option>
-                    <option value="E-Commerce & Marketplace">E-Commerce & Marketplace</option>
-                    <option value="B2B SaaS & Enterprise Workflow">B2B SaaS & Enterprise Workflow</option>
-                    <option value="Robotics & Embedded Systems">Robotics & Embedded Systems</option>
+                    {(domainCatalog.length > 0
+                      ? domainCatalog.map((d) => d.name).filter((n) => n !== "Auto-detect")
+                      : FALLBACK_DOMAIN_NAMES
+                    ).map((dName) => (
+                      <option key={dName} value={dName}>
+                        {dName}
+                      </option>
+                    ))}
                   </select>
+                  {domainInput === "Custom Domain" && (
+                    <input
+                      className="input"
+                      style={{ fontSize: "0.8rem", padding: "4px 8px", width: 190 }}
+                      placeholder="Custom domain name..."
+                      value={customDomainInput}
+                      onChange={(e) => setCustomDomainInput(e.target.value)}
+                    />
+                  )}
                   <button type="submit" className="btn btn-primary btn-sm" disabled={correctingDomain}>
                     {correctingDomain ? "Re-analyzing..." : "Apply"}
                   </button>
@@ -866,16 +959,13 @@ export function RequirementAnalysisPage() {
 
       {activeWorkspaceTab === "requirements" && (
       <>
-      {/* Filters */}
+      {/* Filters, Grouping & Search for large RFPs */}
       <div
         className="card card-compact"
         style={{
-          marginBottom: 16,
-          display: "flex",
-          flexWrap: "wrap",
+          marginBottom: 12,
+          display: "grid",
           gap: 10,
-          alignItems: "center",
-          justifyContent: "space-between",
         }}
       >
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
@@ -895,14 +985,132 @@ export function RequirementAnalysisPage() {
           })}
         </div>
 
-        <input
-          type="search"
-          className="input"
-          style={{ maxWidth: 250, padding: "7px 10px", fontSize: "0.875rem" }}
-          placeholder="Search findings..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+            <input
+              type="search"
+              className="input"
+              style={{ width: 220, padding: "6px 10px", fontSize: "0.85rem" }}
+              placeholder="Search code, title, module..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <select
+              className="select"
+              style={{ width: 145, padding: "6px 8px", fontSize: "0.84rem" }}
+              value={priorityFilter}
+              onChange={(e) => setPriorityFilter(e.target.value)}
+              aria-label="Filter by priority"
+            >
+              <option value="all">All Priorities</option>
+              <option value="critical">Critical</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+            <select
+              className="select"
+              style={{ width: 175, padding: "6px 8px", fontSize: "0.84rem" }}
+              value={groupBy}
+              onChange={(e) => setGroupBy(e.target.value as AnalysisGroupBy)}
+              aria-label="Group findings"
+            >
+              <option value="none">Group: Flat List</option>
+              <option value="module">Group by Functional Module</option>
+              <option value="status">Group by Classification</option>
+              <option value="priority">Group by Priority</option>
+            </select>
+          </div>
+
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setSelectedBulkIds(filteredRequirements.map((r) => r.id))}
+            >
+              Select Visible ({filteredRequirements.length})
+            </button>
+            {selectedBulkIds.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setSelectedBulkIds([])}
+              >
+                Clear ({selectedBulkIds.length})
+              </button>
+            )}
+          </div>
+        </div>
+
+        {selectedBulkIds.length > 0 && (
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 8,
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "8px 12px",
+              borderRadius: 8,
+              background: "var(--accent-soft)",
+              border: "1px solid #cbd5e1",
+            }}
+          >
+            <span style={{ fontSize: "0.84rem", fontWeight: 600 }}>
+              {selectedBulkIds.length} requirement(s) selected:
+            </span>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={bulkBusy}
+                onClick={() => void runBulkAction("confirm_explicit")}
+                title="Safely confirms only explicit requirements; inferred, conflicting, and AI-suggested items are protected and skipped."
+              >
+                Confirm Eligible Explicit
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={bulkBusy}
+                onClick={() => void runBulkAction("authorize_inferred")}
+                title="Explicitly confirm selected inferred assumptions."
+              >
+                Authorize Selected Inferred
+              </button>
+              <select
+                className="select"
+                style={{ width: 110, padding: "4px 6px", fontSize: "0.8rem" }}
+                value={bulkPriority}
+                onChange={(e) => setBulkPriority(e.target.value as RequirementPriority)}
+              >
+                <option value="critical">Critical</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={bulkBusy}
+                onClick={() => void runBulkAction("set_priority")}
+              >
+                Apply Priority
+              </button>
+            </div>
+          </div>
+        )}
+
+        {bulkResult && (
+          <div className="alert alert-info" style={{ margin: 0, flexDirection: "column", gap: 4 }}>
+            <strong>{bulkResult.message}</strong>
+            {bulkResult.skipped_reasons.length > 0 && (
+              <div style={{ fontSize: "0.78rem" }}>
+                Protected/Skipped: {bulkResult.skipped_reasons.slice(0, 3).map((s) => s.reason).join(" | ")}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {filteredRequirements.length === 0 ? (
@@ -917,10 +1125,18 @@ export function RequirementAnalysisPage() {
           }
         />
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {filteredRequirements.map((req) => {
+        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          {groupedRequirements.map((group) => (
+            <div key={group.groupTitle || "flat"} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {group.groupTitle && (
+                <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--accent)", textTransform: "uppercase", letterSpacing: "0.03em" }}>
+                  {group.groupTitle} ({group.items.length})
+                </div>
+              )}
+              {group.items.map((req) => {
             const isEditing = editingReqId === req.id;
             const impactNote = getImpactNote(req);
+            const checked = selectedBulkIds.includes(req.id);
             return (
             <div
               key={req.id}
@@ -931,6 +1147,8 @@ export function RequirementAnalysisPage() {
                     ? "4px solid var(--danger)"
                     : req.status === "suggested"
                     ? "4px dashed #6B7280"
+                    : req.status === "inferred"
+                    ? "4px dashed #CA8A04"
                     : req.status === "confirmed" || req.status === "client_selected"
                     ? "4px solid var(--success)"
                     : "4px solid var(--warning)",
@@ -1003,16 +1221,25 @@ export function RequirementAnalysisPage() {
               >
                 <div style={{ flex: 1, minWidth: 260 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleBulkId(req.id)}
+                      aria-label={`Select ${req.code}`}
+                    />
                     <span className="mono" style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--text-muted)" }}>
                       {req.code}
                     </span>
                     <RequirementStatusBadge status={req.status} />
                     <PriorityBadge priority={req.priority} />
+                    {req.source_location && (
+                      <span className="badge badge-neutral">Module: {req.source_location}</span>
+                    )}
                     {req.stakeholder_role && (
                       <span className="badge badge-neutral">Role: {req.stakeholder_role}</span>
                     )}
                     <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                      {req.category.replace("_", " ")}
+                      {req.category.replace("_", " ")} · {Math.round((req.confidence || 0) * 100)}% conf
                     </span>
                   </div>
 
@@ -1069,14 +1296,14 @@ export function RequirementAnalysisPage() {
                     </button>
                   )}
 
-                  {req.status === "suggested" && (
+                  {(req.status === "suggested" || req.status === "inferred") && (
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
-                      onClick={() => handleStatusChange(req, "client_selected")}
+                      onClick={() => handleStatusChange(req, req.status === "inferred" ? "confirmed" : "client_selected")}
                     >
                       <Check size={14} />
-                      <span>Confirm Suggestion</span>
+                      <span>{req.status === "inferred" ? "Confirm Inferred" : "Confirm Suggestion"}</span>
                     </button>
                   )}
 
@@ -1104,6 +1331,8 @@ export function RequirementAnalysisPage() {
             </div>
             );
           })}
+          </div>
+          ))}
         </div>
       )}
       </>

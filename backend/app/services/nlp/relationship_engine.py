@@ -490,32 +490,100 @@ class RelationshipEngine:
     def _detect_dependencies(
         self, reqs: list, relationships: list[RequirementRelationship]
     ) -> None:
-        nav_reqs = [r for r in reqs if any(k in r.description.lower() for k in ("navigate", "navigation", "localization", "indoor", "building"))]
-        hand_reqs = [r for r in reqs if any(k in r.description.lower() for k in ("deliver", "delivery", "handoff", "recipient"))]
-        mon_reqs = [r for r in reqs if any(k in r.description.lower() for k in ("monitor", "dashboard", "telemetry", "sync"))]
+        def _find_first(keywords: tuple[str, ...]):
+            return [
+                r
+                for r in reqs
+                if any(k in f"{r.title} {r.description}".lower() for k in keywords)
+            ]
 
-        if hand_reqs and nav_reqs and hand_reqs[0].temp_id != nav_reqs[0].temp_id:
-            relationships.append(
-                RequirementRelationship(
-                    relationship_type="dependency",
-                    source_temp_id=hand_reqs[0].temp_id,
-                    target_temp_id=nav_reqs[0].temp_id,
-                    severity="medium",
-                    explanation=f"'{hand_reqs[0].title}' depends on reliable localization & navigation in '{nav_reqs[0].title}'.",
-                )
-            )
-        if mon_reqs and len(reqs) >= 2:
-            offline_reqs = [r for r in reqs if "offline" in r.description.lower()]
-            if offline_reqs and mon_reqs[0].temp_id != offline_reqs[0].temp_id:
+        seen_pairs: set[tuple[str, str]] = set()
+
+        def _add_dep(src_list: list, tgt_list: list, rationale: str) -> None:
+            if not src_list or not tgt_list:
+                return
+            src = src_list[0]
+            for tgt in tgt_list:
+                if tgt.temp_id == src.temp_id:
+                    continue
+                pair = (src.temp_id, tgt.temp_id)
+                if pair in seen_pairs:
+                    continue
+                seen_pairs.add(pair)
                 relationships.append(
                     RequirementRelationship(
                         relationship_type="dependency",
-                        source_temp_id=mon_reqs[0].temp_id,
-                        target_temp_id=offline_reqs[0].temp_id,
+                        source_temp_id=src.temp_id,
+                        target_temp_id=tgt.temp_id,
                         severity="medium",
-                        explanation=f"'{mon_reqs[0].title}' telemetry freshness depends on connectivity rules in '{offline_reqs[0].title}'.",
+                        explanation=rationale.format(src=src.title, tgt=tgt.title),
                     )
                 )
+                break
+
+        # 1. Logistics & Transportation dependencies
+        _add_dep(
+            _find_first(("proof of delivery", "delivery verification", "signature", "handoff", "deliver")),
+            _find_first(("shipment", "dispatch", "route", "navigate", "localization")),
+            "'{src}' depends on upstream shipment assignment & route execution in '{tgt}'.",
+        )
+        # 2. Healthcare dependencies
+        _add_dep(
+            _find_first(("appointment", "schedule visit", "booking")),
+            _find_first(("patient registration", "intake", "register patient")),
+            "'{src}' depends on registered patient records in '{tgt}'.",
+        )
+        _add_dep(
+            _find_first(("appointment", "schedule visit")),
+            _find_first(("doctor schedule", "clinician schedule", "provider availability", "roster")),
+            "'{src}' depends on clinician availability schedules in '{tgt}'.",
+        )
+        _add_dep(
+            _find_first(("prescription", "pharmacy", "lab test", "billing", "insurance")),
+            _find_first(("medical record", "visit note", "patient registration", "intake")),
+            "'{src}' requires linked patient clinical context from '{tgt}'.",
+        )
+        # 3. Education dependencies
+        _add_dep(
+            _find_first(("exam", "examination", "quiz", "assessment", "gradebook")),
+            _find_first(("course registration", "course", "student registration", "enroll")),
+            "'{src}' depends on enrolled students & course records in '{tgt}'.",
+        )
+        # 4. Library dependencies
+        _add_dep(
+            _find_first(("reserve", "reservation", "borrow", "issue")),
+            _find_first(("catalog", "catalogue", "isbn", "book listing", "availability")),
+            "'{src}' depends on indexed book catalogue & stock status in '{tgt}'.",
+        )
+        _add_dep(
+            _find_first(("reserve", "reservation", "borrow", "issue", "renew", "overdue")),
+            _find_first(("member", "membership", "patron")),
+            "'{src}' depends on verified library membership status in '{tgt}'.",
+        )
+        # 5. Retail / Wholesale / E-commerce dependencies
+        _add_dep(
+            _find_first(("checkout", "order", "cart", "fulfillment", "dispatch")),
+            _find_first(("inventory", "stock", "sku", "catalog", "catalogue")),
+            "'{src}' depends on real-time product & inventory state in '{tgt}'.",
+        )
+        # 6. Manufacturing dependencies
+        _add_dep(
+            _find_first(("alert", "alarm", "escalat", "downtime report")),
+            _find_first(("sensor", "telemetry", "monitor", "threshold", "plc")),
+            "'{src}' depends on live equipment telemetry & threshold monitoring in '{tgt}'.",
+        )
+        # 7. Financial / Banking dependencies
+        _add_dep(
+            _find_first(("reconcil", "settlement", "payout")),
+            _find_first(("ledger", "transaction", "payment", "invoice")),
+            "'{src}' depends on captured financial transaction events in '{tgt}'.",
+        )
+        # 8. Telemetry offline sync dependency
+        _add_dep(
+            _find_first(("monitor", "dashboard", "telemetry", "sync")),
+            _find_first(("offline", "no internet", "disconnected")),
+            "'{src}' telemetry freshness depends on connectivity rules in '{tgt}'.",
+        )
 
     def _detect_missing_prerequisites(
         self, reqs: list, combined_lowered: str, relationships: list[RequirementRelationship]

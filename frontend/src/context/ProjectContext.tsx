@@ -45,6 +45,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     async (options?: { silent?: boolean }) => {
       if (!user) {
         setProjects([]);
+        setActiveProjectIdState(null);
+        localStorage.removeItem("clarityflow_active_project");
         setUnreadNotifications(0);
         return;
       }

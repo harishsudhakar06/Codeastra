@@ -101,6 +101,7 @@ export type RequirementPriority = "critical" | "high" | "medium" | "low";
 
 export type RequirementStatus =
   | "confirmed"
+  | "inferred"
   | "client_selected"
   | "missing"
   | "ambiguous"
@@ -110,6 +111,7 @@ export type RequirementStatus =
 
 export type RequirementSource =
   | "client_explicit"
+  | "system_inferred"
   | "client_clarification"
   | "system_suggested"
   | "team_refined";
@@ -122,10 +124,12 @@ export type QuestionStatus =
   | "deferred"
   | "unresolved"
   | "not_applicable"
+  | "cancelled"
   | "dismissed";
 
 export type ApprovalState =
   | "client_stated"
+  | "inferred"
   | "extracted"
   | "suggested"
   | "proposed"
@@ -135,6 +139,22 @@ export type ApprovalState =
   | "deferred"
   | "implemented"
   | "verified";
+
+export interface DomainCatalogItem {
+  name: string;
+  subdomains: string[];
+  modules: string[];
+  default_roles: string[];
+}
+
+export interface BulkActionResult {
+  action: string;
+  updated_count: number;
+  skipped_count: number;
+  updated_ids: string[];
+  skipped_reasons: Array<{ id?: string; code?: string; reason: string }>;
+  message: string;
+}
 
 export interface User {
   id: string;
@@ -218,12 +238,16 @@ export interface ProjectSummary {
   created_at: string;
   updated_at: string;
   confirmed_count: number;
+  inferred_count?: number;
   pending_questions_count: number;
   deferred_questions_count: number;
   open_issues_count: number;
   unapproved_suggestions_count: number;
   deliverables_completed: number;
   deliverables_confirmed_count: number;
+  deliverables_deferred_count?: number;
+  deliverables_rejected_count?: number;
+  deliverables_verified_count?: number;
   deliverables_total: number;
 }
 
@@ -391,6 +415,7 @@ export interface AnalysisRunResponse {
   request: ProjectRequestDoc;
   extracted_count: number;
   confirmed_count: number;
+  inferred_count?: number;
   suggested_count: number;
   missing_count: number;
   ambiguous_count: number;

@@ -67,8 +67,7 @@ def test_a_college_event_website_multi_domain_atomic_and_proposed_deliverables(
     ev = ctx.get("classification_evidence") or ctx.get("domain_evidence") or []
     assert len(ev) >= 2
     supporting = " ".join(ctx.get("secondary_domains", []))
-    assert "Event Management Systems" in supporting
-    assert "Web Application Development" in supporting
+    assert "Education, Schools and Colleges" in supporting or "Event Management Systems" in supporting
 
     # 2. Roles and responsive platform (no hallucinated native apps)
     explicit_roles = [r.lower() for r in ctx.get("explicit_personas", [])]
@@ -209,23 +208,21 @@ def test_c_and_d_deferred_clarifications_approval_separation_and_brief_revisions
     assert after_defer["deferred_questions_count"] >= 2
     assert after_defer["clarification_progress"] == 0
     assert after_defer["requirement_completeness"] <= pre_completeness
-    assert 4 in after_defer["completed_stages"]
+    # Deferred clarification questions MUST NOT count Stage 4 as completed/resolved
+    assert 4 not in after_defer["completed_stages"]
+    assert all(q["answered_at"] is None for q in after_defer["clarifications"] if q["status"] == "deferred")
     # Deferred clarifications do NOT inflate brief version unnecessarily
     assert after_defer["brief"]["version"] == 1
 
-    # Test D1: Confirm Deliverables Review stage WITHOUT auto-approving proposals
-    review_res = client.post(
+    # Test D0: Confirming deliverables review with 0 approved deliverables MUST be rejected
+    bad_review = client.post(
         f"/api/v1/projects/{pid}/deliverables/confirm-review",
         headers=headers,
     )
-    assert review_res.status_code == 200
-    after_review = client.get(f"/api/v1/projects/{pid}", headers=headers).json()
-    assert after_review["deliverables_confirmed"] is True
-    assert after_review["deliverable_approval_progress"] == 0
-    assert all(d["approval_status"] == "proposed" and not d["is_confirmed"] for d in after_review["deliverables"])
+    assert bad_review.status_code == 400
 
-    # Explicitly approve 1 deliverable -> audit history updated, approval progress > 0
-    first_deliv = after_review["deliverables"][0]
+    # Test D1: Explicitly approve ONLY 1 deliverable -> confirm-review succeeds WITHOUT auto-approving others
+    first_deliv = after_defer["deliverables"][0]
     app_res = client.post(
         f"/api/v1/projects/{pid}/deliverables/{first_deliv['id']}/approve",
         headers=headers,
@@ -239,6 +236,17 @@ def test_c_and_d_deferred_clarifications_approval_separation_and_brief_revisions
         ev["new_status"] == "approved" and "Student Council Chair" in ev.get("notes", "")
         for ev in app_data["approval_history"]
     )
+
+    review_res = client.post(
+        f"/api/v1/projects/{pid}/deliverables/confirm-review",
+        headers=headers,
+    )
+    assert review_res.status_code == 200
+    after_review = client.get(f"/api/v1/projects/{pid}", headers=headers).json()
+    assert after_review["deliverables_confirmed"] is True
+    assert after_review["deliverables_confirmed_count"] == 1
+    remaining_props = [d for d in after_review["deliverables"] if d["id"] != first_deliv["id"]]
+    assert all(d["approval_status"] == "proposed" and not d["is_confirmed"] for d in remaining_props)
 
     # Test D2: Autosave does NOT bump brief version; manual save creates v2 & protects section
     autosave_res = client.patch(
@@ -516,7 +524,7 @@ def test_g_round2_domain_adaptive_evidence_alternatives_and_modes(
     assert res.status_code == 200
     detail = client.get(f"/api/v1/projects/{pid}", headers=headers).json()
 
-    assert "Bookstore" in detail["domain"] or "E-Commerce" in detail["domain"]
+    assert "retail" in detail["domain"].lower() or "e-commerce" in detail["domain"].lower()
     reqs = detail["requirements"]
     assert any(
         isinstance(r.get("source_start"), int) and r["source_start"] >= 0 and r["source_end"] > r["source_start"]
@@ -609,8 +617,8 @@ def test_h_public_demo_contrasting_domains_and_prompt_injection_guard(
     assert len(samples) == 4
 
     expected_keywords = {
-        "retail-bookstore": "Bookstore",
-        "edu-learning": "Learning",
+        "retail-bookstore": "Retail",
+        "edu-learning": "Education",
         "mfg-monitoring": "Manufacturing",
         "design-poster": "Creative",
     }

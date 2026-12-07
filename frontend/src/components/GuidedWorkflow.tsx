@@ -46,6 +46,7 @@ export function GuidedWorkflow({
   const nextDef = getNextWorkflowStage(currentStage);
 
   const isStageCompleted = (stageNum: number) => completedStages.includes(stageNum);
+  const completedDisplayCount = WORKFLOW_STAGES.filter((s) => isStageCompleted(s.stage)).length;
   const isStageLocked = (stageNum: number) => {
     if (!project) return stageNum > 1;
     return stageNum > maxUnlocked && !isStageCompleted(stageNum);
@@ -113,12 +114,33 @@ export function GuidedWorkflow({
 
   return (
     <div className="card card-compact" style={{ marginBottom: 20 }}>
-      {/* Clean 6-Step Progress Stepper */}
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: 10,
+          fontSize: "0.78rem",
+          color: "var(--text-muted)",
+        }}
+      >
+        <span>
+          <strong style={{ color: "var(--text-primary)" }}>
+            Step {stageDef.displayStep} of {WORKFLOW_STAGES.length}
+          </strong>{" "}
+          — {stageDef.shortTitle}
+        </span>
+        <span className="mono">
+          {completedDisplayCount} / {WORKFLOW_STAGES.length} completed
+        </span>
+      </div>
+
+      {/* Clean 5-Stage Progress Stepper */}
       <div className="workflow-stepper" role="navigation" aria-label="Project scoping steps">
         {WORKFLOW_STAGES.map((item) => {
           const active =
             item.stage === currentStage ||
-            (currentStage === 5 && item.stage === 6);
+            ((currentStage === 5 || currentStage === 7) && item.stage === 6);
           const completed = isStageCompleted(item.stage);
           const locked = isStageLocked(item.stage);
 

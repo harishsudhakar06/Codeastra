@@ -74,11 +74,14 @@ export function FinalReviewExportPage() {
   const confirmedReqs = project.requirements.filter(
     (r) => r.status === "confirmed" || r.status === "client_selected"
   );
+  const inferredReqs = project.requirements.filter((r) => r.status === "inferred");
   const uncertainReqs = project.requirements.filter((r) =>
     ["missing", "ambiguous", "conflicting", "unresolved"].includes(r.status)
   );
   const suggestedReqs = project.requirements.filter((r) => r.status === "suggested");
-  const unresolvedQuestions = project.clarifications.filter((q) => q.status !== "answered");
+  const unresolvedQuestions = project.clarifications.filter(
+    (q) => !["answered", "approved", "not_applicable"].includes(q.status)
+  );
 
   const activeDeliverables = project.deliverables.filter(
     (d) => (d.approval_status || "proposed") !== "rejected"
@@ -91,6 +94,7 @@ export function FinalReviewExportPage() {
   const unapprovedDeliverablesCount = activeDeliverables.length - approvedDeliverables.length;
 
   const hasUnresolvedItems =
+    inferredReqs.length > 0 ||
     uncertainReqs.length > 0 ||
     unresolvedQuestions.length > 0 ||
     suggestedReqs.length > 0 ||
@@ -227,7 +231,8 @@ export function FinalReviewExportPage() {
           <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
           <div>
             <strong>DRAFT // NOT APPROVED — Conditional Scope:</strong>{" "}
-            {uncertainReqs.length} requirement uncertainty item(s), {unresolvedQuestions.length}{" "}
+            {inferredReqs.length} inferred assumption(s),{" "}
+            {uncertainReqs.length} gap/conflict item(s), {unresolvedQuestions.length}{" "}
             unanswered/deferred question(s), {suggestedReqs.length} unapproved AI suggestion(s), and{" "}
             {unapprovedDeliverablesCount} unapproved deliverable(s) remain open. Exported PDFs include a
             DRAFT / NOT APPROVED posture banner until finalized.

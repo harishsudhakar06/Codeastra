@@ -43,6 +43,8 @@ export function DeliverablesChecklistPage() {
   const [confirmOnCreate, setConfirmOnCreate] = useState(false);
   const [saving, setSaving] = useState(false);
   const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
+  const [groupByPhase, setGroupByPhase] = useState(true);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   // Inline edit state
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -354,13 +356,50 @@ export function DeliverablesChecklistPage() {
 
   const handleConfirmChecklistAndContinue = async (): Promise<boolean> => {
     if (project.deliverables.length === 0) {
-      setError("Add or generate at least one deliverable before confirming Stage 5.");
+      setError("Add or generate at least one deliverable before confirming deliverables.");
       return false;
+    }
+    if (approvedCount === 0) {
+      // Never block Draft Brief — simply navigate to brief without confirming 0-approved scope
+      return true;
     }
     const updatedSummary = await api.confirmDeliverablesReview(project.id);
     syncProjectSummary(updatedSummary);
     return true;
   };
+
+  const handleBulkDeliverable = async (
+    action: "approve" | "defer" | "mark_completed",
+    targetPhase?: string
+  ) => {
+    if (bulkBusy) return;
+    setBulkBusy(true);
+    setError("");
+    setFeedback("");
+    try {
+      const res = await api.bulkDeliverableAction(project.id, {
+        action,
+        phase: targetPhase,
+      });
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
+      setFeedback(res.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Bulk deliverable update failed.");
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const deliverablesByPhase = Array.from(
+    project.deliverables.reduce((map, d) => {
+      const key = d.phase || "Core Implementation";
+      const list = map.get(key) || [];
+      list.push(d);
+      map.set(key, list);
+      return map;
+    }, new Map<string, Deliverable[]>())
+  );
 
   const renderDeliverableCard = (d: Deliverable) => {
     const isEditing = editingId === d.id;
@@ -660,10 +699,65 @@ export function DeliverablesChecklistPage() {
         continueDisabledReason={
           total === 0 ? "Add at least one deliverable first." : undefined
         }
-        continueLabel="Continue to Project Brief"
+        continueLabel={approvedCount > 0 ? "Confirm Scope & Continue to Brief" : "Continue to Draft Brief"}
         onContinue={handleConfirmChecklistAndContinue}
-        customNeedsReview="Deliverable confirmation is optional—confirm items you commit to or move directly to the Project Brief."
+        customNeedsReview={
+          approvedCount === 0
+            ? "0 deliverables approved yet (Proposed/Completed items are NOT confirmed scope). Approve at least one or continue to Draft Brief."
+            : `${approvedCount} deliverable(s) explicitly approved; ${proposedCount} proposed.`
+        }
       />
+
+      {total > 0 && (
+        <div
+          className="card card-compact"
+          style={{
+            marginBottom: 14,
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 8,
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className={`btn btn-sm ${groupByPhase ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => setGroupByPhase(true)}
+            >
+              Group by Module / Phase ({deliverablesByPhase.length})
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${!groupByPhase ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => setGroupByPhase(false)}
+            >
+              Approved vs Proposed View
+            </button>
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {proposedCount > 0 && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={bulkBusy}
+                onClick={() => void handleBulkDeliverable("approve")}
+              >
+                Approve All ({total})
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={bulkBusy}
+              onClick={() => void handleBulkDeliverable("defer")}
+            >
+              Defer All Proposed
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Dynamic Status Counters */}
       <div
@@ -831,6 +925,57 @@ export function DeliverablesChecklistPage() {
             </Link>
           }
         />
+      ) : groupByPhase ? (
+        <div style={{ display: "grid", gap: 20 }}>
+          {deliverablesByPhase.map(([phaseName, items]) => {
+            const phaseApproved = items.filter(isApprovedState).length;
+            return (
+              <div key={phaseName} style={{ display: "grid", gap: 10 }}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    flexWrap: "wrap",
+                    gap: 8,
+                    paddingBottom: 6,
+                    borderBottom: "1px solid var(--border-subtle)",
+                  }}
+                >
+                  <div>
+                    <h2 style={{ fontSize: "1rem", fontWeight: 700, margin: 0 }}>
+                      {phaseName} ({items.length})
+                    </h2>
+                    <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                      {phaseApproved} approved · {items.length - phaseApproved} awaiting decision / deferred
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={bulkBusy}
+                      onClick={() => void handleBulkDeliverable("approve", phaseName)}
+                    >
+                      Approve Group
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={bulkBusy}
+                      onClick={() => void handleBulkDeliverable("defer", phaseName)}
+                    >
+                      Defer Group
+                    </button>
+                  </div>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {items.map(renderDeliverableCard)}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       ) : (
         <div style={{ display: "grid", gap: 22 }}>
           <div>

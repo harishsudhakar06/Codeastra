@@ -3,11 +3,13 @@ import type {
   AnalysisRunResponse,
   ApprovalState,
   AuthTokenResponse,
+  BulkActionResult,
   ClarificationMode,
   ClarificationQuestion,
   DashboardData,
   Deliverable,
   DemoSample,
+  DomainCatalogItem,
   ForgotPasswordResponse,
   NotificationItem,
   ProjectBrief,
@@ -17,6 +19,8 @@ import type {
   PublicDemoAnalysis,
   QuestionStatus,
   Requirement,
+  RequirementPriority,
+  RequirementStatus,
   User,
   UserRole,
 } from "../types";
@@ -162,6 +166,9 @@ export const api = {
     title: string;
     client_name?: string;
     domain?: string;
+    subdomain?: string;
+    secondary_domains?: string[];
+    custom_domain?: string;
     summary?: string;
   }) =>
     request<ProjectSummary>("/projects", {
@@ -169,7 +176,14 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   getProjectDetail: (projectId: string) => request<ProjectDetail>(`/projects/${projectId}`),
-  updateProject: (projectId: string, payload: Partial<ProjectSummary>) =>
+  updateProject: (
+    projectId: string,
+    payload: Partial<ProjectSummary> & {
+      subdomain?: string;
+      secondary_domains?: string[];
+      custom_domain?: string;
+    }
+  ) =>
     request<ProjectSummary>(`/projects/${projectId}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
@@ -198,10 +212,21 @@ export const api = {
       body: JSON.stringify({ target_stage: targetStage }),
     }),
 
-  correctDomain: (projectId: string, domain: string, reanalyze = true) =>
+  correctDomain: (
+    projectId: string,
+    domain: string,
+    reanalyze = true,
+    options?: { subdomain?: string; secondary_domains?: string[]; custom_domain?: string }
+  ) =>
     request<ProjectSummary>(`/projects/${projectId}/domain`, {
       method: "POST",
-      body: JSON.stringify({ domain, reanalyze }),
+      body: JSON.stringify({
+        domain,
+        reanalyze,
+        subdomain: options?.subdomain,
+        secondary_domains: options?.secondary_domains,
+        custom_domain: options?.custom_domain,
+      }),
     }),
 
   getProjectHistory: (projectId: string) =>
@@ -237,6 +262,21 @@ export const api = {
   deleteRequirement: (projectId: string, reqId: string) =>
     request<void>(`/projects/${projectId}/requirements/${reqId}`, { method: "DELETE" }),
 
+  bulkRequirementAction: (
+    projectId: string,
+    payload: {
+      action: "confirm_explicit" | "authorize_inferred" | "set_priority" | "set_status" | "delete_selected";
+      requirement_ids: string[];
+      priority?: RequirementPriority;
+      status?: RequirementStatus;
+      notes?: string;
+    }
+  ) =>
+    request<BulkActionResult>(`/projects/${projectId}/requirements/bulk-action`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   // Clarifications
   answerClarification: (
     projectId: string,
@@ -257,6 +297,19 @@ export const api = {
   deferRemainingClarifications: (projectId: string) =>
     request<ClarificationQuestion[]>(`/projects/${projectId}/clarifications/defer-remaining`, {
       method: "POST",
+    }),
+
+  bulkClarificationAction: (
+    projectId: string,
+    payload: {
+      action: "defer_optional" | "mark_not_applicable" | "cancel";
+      question_ids?: string[];
+      reason?: string;
+    }
+  ) =>
+    request<BulkActionResult>(`/projects/${projectId}/clarifications/bulk-action`, {
+      method: "POST",
+      body: JSON.stringify(payload),
     }),
 
   // Deliverables
@@ -320,6 +373,20 @@ export const api = {
       body: JSON.stringify({ approval_status, notes }),
     }),
 
+  bulkDeliverableAction: (
+    projectId: string,
+    payload: {
+      action: "approve" | "defer" | "reject" | "mark_completed" | "verify";
+      deliverable_ids?: string[];
+      phase?: string;
+      notes?: string;
+    }
+  ) =>
+    request<BulkActionResult>(`/projects/${projectId}/deliverables/bulk-action`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   // Brief
   updateBrief: (
     projectId: string,
@@ -378,6 +445,7 @@ export const api = {
 
   // Round 2: Adaptive Clarification, Alternatives, Prototypes & Live Demo
   getPublicSamples: () => request<DemoSample[]>("/public/samples"),
+  getSupportedDomains: () => request<DomainCatalogItem[]>("/public/domains"),
   publicDemoAnalyze: (payload: {
     project_title?: string;
     raw_text: string;

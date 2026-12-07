@@ -5,8 +5,10 @@ from app.core.security import get_current_user
 from app.database import get_db
 from app.models.user import User
 from app.schemas.project import (
+    BulkActionResultResponse,
     ClarificationAnswerRequest,
     ClarificationBatchRequest,
+    ClarificationBulkActionRequest,
     ClarificationResponse,
 )
 from app.services.project_service import ProjectService
@@ -58,3 +60,14 @@ def defer_remaining_clarifications(
     project = ProjectService.get_project_with_access(db, project_id, current_user)
     questions = ProjectService.defer_remaining_clarifications(db, project, current_user)
     return [ClarificationResponse.model_validate(q) for q in questions]
+
+
+@router.post("/bulk-action", response_model=BulkActionResultResponse)
+def bulk_clarification_action(
+    project_id: str,
+    payload: ClarificationBulkActionRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> BulkActionResultResponse:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    return ProjectService.bulk_clarification_action(db, project, current_user, payload)

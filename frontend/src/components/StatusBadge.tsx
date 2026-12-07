@@ -19,6 +19,11 @@ export const STATUS_EXPLANATIONS: Array<{
     meaning: "Explicitly stated by the client or answered and verified during clarification.",
   },
   {
+    status: "inferred",
+    label: "Inferred",
+    meaning: "Derived from stakeholder notes or indirect cues — requires explicit confirmation before locking scope.",
+  },
+  {
     status: "missing",
     label: "Needs Clarification",
     meaning: "Important specification is missing or wording is too vague to estimate reliably.",
@@ -48,6 +53,11 @@ const REQ_STATUS_META: Record<
     label: "Confirmed",
     title: "Explicitly stated or verified by the client.",
     icon: CheckCircle2,
+  },
+  inferred: {
+    label: "Inferred",
+    title: "Derived assumption from notes or indirect phrasing — confirm explicitly before locking scope.",
+    icon: AlertTriangle,
   },
   client_selected: {
     label: "Confirmed",
@@ -128,13 +138,15 @@ export function PriorityBadge({ priority }: { priority: string }) {
 
 const APPROVAL_META: Record<string, { label: string; className: string }> = {
   client_stated: { label: "Client Stated", className: "badge-client_selected" },
+  inferred: { label: "Inferred", className: "badge-inferred" },
   extracted: { label: "Extracted", className: "badge-client_selected" },
   suggested: { label: "Suggested", className: "badge-suggested" },
   proposed: { label: "Pending Approval", className: "badge-missing" },
   client_selected: { label: "Confirmed", className: "badge-client_selected" },
   approved: { label: "Confirmed", className: "badge-confirmed" },
   rejected: { label: "Rejected", className: "badge-conflicting" },
-  deferred: { label: "Pending", className: "badge-unresolved" },
+  deferred: { label: "Deferred (Open)", className: "badge-unresolved" },
+  cancelled: { label: "Cancelled", className: "badge-neutral" },
   implemented: { label: "Implemented", className: "badge-confirmed" },
   verified: { label: "Verified", className: "badge-confirmed" },
 };

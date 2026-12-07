@@ -13,7 +13,7 @@ def test_nlp_pipeline_detects_domain_ambiguity_conflicts_and_never_confirms_sugg
 
     output = pipeline.run(project_title="Clinic Intake", raw_text=raw_text, target_timeline="8 weeks")
 
-    assert output.domain == "Healthcare & Clinical Systems"
+    assert output.domain == "Healthcare and Hospitals"
     statuses = {req.status for req in output.requirements}
     assert "conflicting" in statuses
     assert "ambiguous" in statuses

@@ -47,6 +47,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refreshUser]);
 
   const login = useCallback(async (email: string, password: string) => {
+    localStorage.removeItem("clarityflow_active_project");
     const res = await api.login({ email, password });
     setStoredToken(res.access_token);
     setUser(res.user);
@@ -62,6 +63,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       organization?: string;
       job_title?: string;
     }) => {
+      localStorage.removeItem("clarityflow_active_project");
       const res = await api.register(payload);
       setStoredToken(res.access_token);
       setUser(res.user);
@@ -78,6 +80,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore network/revoked errors on logout
     } finally {
+      localStorage.removeItem("clarityflow_active_project");
       setStoredToken(null);
       setUser(null);
     }

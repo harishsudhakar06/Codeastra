@@ -48,7 +48,7 @@ def test_full_scoping_workflow_and_pdf_export(client: TestClient) -> None:
     )
     assert analysis_res.status_code == 200
     analysis_data = analysis_res.json()
-    assert analysis_data["project"]["domain"] == "E-Commerce & Marketplace"
+    assert analysis_data["project"]["domain"] == "Retail and E-commerce"
     assert analysis_data["project"]["workflow_stage"] == 3
     assert analysis_data["questions_generated"] >= 1
     assert analysis_data["certainty_score"] < 100
@@ -87,7 +87,8 @@ def test_full_scoping_workflow_and_pdf_export(client: TestClient) -> None:
 
     updated_detail = client.get(f"/api/v1/projects/{project_id}", headers=headers).json()
     assert updated_detail["pending_questions_count"] == 0
-    assert 4 in updated_detail["completed_stages"]
+    assert updated_detail["deferred_questions_count"] >= 1
+    assert 4 not in updated_detail["completed_stages"]
     assert updated_detail["max_unlocked_stage"] >= 5
 
     # 4. Stage 5: Toggle/confirm deliverable & confirm deliverables checklist review -> unlocks Stage 6

@@ -5,6 +5,8 @@ from app.services.nlp.domain_profiles import (
     DEFAULT_DOMAIN_PROFILE,
     DOMAIN_PROFILES,
     DomainProfile,
+    classify_module_for_text,
+    resolve_domain_profile,
 )
 from app.services.nlp.relationship_engine import (
     RelationshipEngine,
@@ -36,6 +38,7 @@ class ExtractedRequirement:
     priority_rationale: str = ""
     dependencies: list[str] = field(default_factory=list)
     gap_type: str = "required_missing"  # required_missing | optional_decision | technical_decision | system_suggestion
+    module_area: str = "Core Functional Workflow"
 
 
 @dataclass
@@ -208,6 +211,7 @@ class RuleEngine:
                     raw_cursor = span_end
 
             atomic_items = self._decompose_sentence(sentence_text, location_label)
+            is_stakeholder_note = location_label.startswith("Stakeholder Notes")
             for item in atomic_items:
                 temp_counter += 1
                 temp_id = f"tmp-{temp_counter}"
@@ -217,6 +221,13 @@ class RuleEngine:
                 category = item["category"]
                 priority, priority_rationale = self._infer_priority(desc, req_type, category)
                 ambiguous_hits = self._find_ambiguous_terms(desc)
+                module_area = classify_module_for_text(domain_profile, desc, category)
+                is_indirect_or_inferred = is_stakeholder_note or bool(
+                    re.search(
+                        r"\b(presumably|probably|ideally|usually|assumed|might|could also|would be helpful|likewise)\b",
+                        low_desc,
+                    )
+                )
 
                 if req_type == "unresolved_decision" or item.get("is_unresolved_decision"):
                     rules_triggered.append("unresolved_decision_detected")
@@ -243,6 +254,7 @@ class RuleEngine:
                             provenance="client_stated",
                             approval_status="extracted",
                             priority_rationale=priority_rationale,
+                            module_area=module_area,
                         )
                     )
                     if item.get("question_text"):
@@ -283,6 +295,7 @@ class RuleEngine:
                             provenance="client_stated",
                             approval_status="extracted",
                             priority_rationale=priority_rationale,
+                            module_area=module_area,
                         )
                     )
                     questions.append(
@@ -294,6 +307,34 @@ class RuleEngine:
                             options=self._options_for_ambiguity(ambiguous_hits[0], category),
                             linked_temp_id=temp_id,
                             linked_temp_ids=[temp_id],
+                        )
+                    )
+                elif is_indirect_or_inferred:
+                    rules_triggered.append("inferred_requirement_flagged")
+                    requirements.append(
+                        ExtractedRequirement(
+                            temp_id=temp_id,
+                            title=item["title"],
+                            description=desc,
+                            category=category,
+                            priority=priority,
+                            status="inferred",
+                            source="system_suggested",
+                            rationale=(
+                                "Inferred from stakeholder discovery notes or indirect phrasing; "
+                                "requires explicit client confirmation before joining committed scope."
+                            ),
+                            confidence=0.72,
+                            source_statement=sentence_text,
+                            source_location=location_label,
+                            source_start=span_start,
+                            source_end=span_end,
+                            stakeholder_role=item.get("stakeholder_role", ""),
+                            requirement_type=req_type,
+                            provenance="system_inferred",
+                            approval_status="inferred",
+                            priority_rationale=priority_rationale,
+                            module_area=module_area,
                         )
                     )
                 else:
@@ -320,6 +361,7 @@ class RuleEngine:
                             provenance="client_stated",
                             approval_status="client_stated",
                             priority_rationale=priority_rationale,
+                            module_area=module_area,
                         )
                     )
 
@@ -469,7 +511,13 @@ class RuleEngine:
         )
         for dim in missing_dimensions:
             rules_triggered.append(f"missing_dimension:{dim}")
-            m_req, m_q = self._build_missing_item(dim, domain_profile, len(requirements) + 1)
+            m_req, m_q = self._build_missing_item(
+                dim,
+                domain_profile,
+                len(requirements) + 1,
+                explicit_personas=detected_context.get("explicit_personas") or [],
+                project_title=project_title,
+            )
             requirements.append(m_req)
             questions.append(m_q)
 
@@ -549,15 +597,14 @@ class RuleEngine:
         scored.sort(key=lambda item: item[0], reverse=True)
 
         if explicit_domain and explicit_domain != "Auto-detect":
-            for profile in DOMAIN_PROFILES:
-                if profile.name.lower() == explicit_domain.lower():
-                    hits = [kw for kw in profile.keywords if kw in lowered_all]
-                    secondaries = [p for _, p, _ in scored if p is not profile][:3]
-                    evidence = [
-                        f"User explicitly selected domain '{profile.name}'.",
-                        f"Supporting keywords matched: {', '.join(hits[:8]) or 'none'}.",
-                    ]
-                    return profile, secondaries, 0.96, evidence
+            primary = resolve_domain_profile(explicit_domain)
+            hits = [kw for kw in primary.keywords if kw in lowered_all]
+            secondaries = [p for _, p, _ in scored if p.name != primary.name][:3]
+            evidence = [
+                f"User selected domain '{primary.name}'.",
+                f"Supporting keywords matched: {', '.join(hits[:8]) or 'explicit domain override'}.",
+            ]
+            return primary, secondaries, 0.96, evidence
 
         if not scored:
             return (
@@ -600,14 +647,25 @@ class RuleEngine:
             (r"\battendees?\b|\bparticipants?\b", "Attendees"),
             (r"\bfaculty\b|\bteachers?\b|\bprofessors?\b", "Faculty"),
             (r"\bclients?\b", "Clients"),
-            (r"\bcustomers?\b|\bbuyers?\b", "Customers"),
+            (r"\bcustomers?\b|\bbuyers?\b", "Customers / Buyers"),
+            (r"\bwholesalers?\b|\bretailers?\b|\bdealers?\b", "Wholesale Buyers / Dealers"),
+            (r"\bwarehouse\b|\bstock\s+staff\b", "Warehouse Staff"),
+            (r"\blibrarians?\b", "Librarians"),
+            (r"\bmembers?\b|\bpatrons?\b", "Members"),
             (r"\bpatients?\b", "Patients"),
             (r"\bdoctors?\b|\bclinicians?\b", "Clinicians / Doctors"),
-            (r"\bvendors?\b|\bmerchants?\b", "Vendors"),
-            (r"\bmanagers?\b", "Managers"),
+            (r"\bvendors?\b|\bsuppliers?\b|\bmerchants?\b", "Vendors / Suppliers"),
+            (r"\bmanagers?\b|\bsupervisors?\b", "Managers / Supervisors"),
             (r"\banalysts?\b", "Analysts"),
-            (r"\brobot operators?\b|\boperators?\b", "Robot / System Operators"),
-            (r"\bdelivery personnel\b|\bcouriers?\b", "Delivery Personnel"),
+            (r"\bdrivers?\b|\bcouriers?\b|\bdelivery\s+personnel\b", "Drivers / Couriers"),
+            (r"\bdispatchers?\b", "Dispatchers"),
+            (r"\bemployees?\b|\bstaff\b", "Staff / Employees"),
+            (r"\btenants?\b", "Tenants"),
+            (r"\bcitizens?\b|\bapplicants?\b", "Citizens / Applicants"),
+            (r"\bcontractors?\b|\bsubcontractors?\b", "Contractors"),
+            (r"\bguests?\b|\btravelers?\b", "Guests"),
+            (r"\bfarmers?\b|\bagronomists?\b", "Farmers / Agronomists"),
+            (r"\brobot operators?\b|\boperators?\b", "Operators"),
             (r"\bcampus security\b", "Campus Security"),
             (r"\bsafety department\b|\bsafety officers?\b", "Safety Officers"),
             (r"\bmaintenance\b", "Maintenance Personnel"),
@@ -738,7 +796,7 @@ class RuleEngine:
                 if len(p) >= 10:
                     sent_idx += 1
                     sentences.append((p, f"{source_label} · Sentence {sent_idx}"))
-        return sentences[:45]
+        return sentences[:250]
 
     def _decompose_sentence(self, sentence: str, location: str) -> list[dict]:
         low = sentence.lower()
@@ -1334,21 +1392,32 @@ class RuleEngine:
 
     @staticmethod
     def _build_missing_item(
-        dimension: str, profile: DomainProfile, index: int
+        dimension: str,
+        profile: DomainProfile,
+        index: int,
+        explicit_personas: list[str] | None = None,
+        project_title: str = "",
     ) -> tuple[ExtractedRequirement, GeneratedQuestion]:
+        roles_list = [r for r in (explicit_personas or []) if r and "unspecified" not in r.lower()]
+        if not roles_list:
+            roles_list = list(profile.default_roles or ("End Users", "Operations Staff", "Administrators"))
+        roles_str = ", ".join(roles_list[:4])
+        auth_primary_role = roles_list[0] if roles_list else "End Users"
+        auth_admin_roles = ", ".join(roles_list[1:3]) if len(roles_list) > 1 else "Staff & Administrators"
+
         # (title, desc, cat, prio, q_text, q_cat, options, gap_type)
         templates = {
             "auth_roles": (
-                "Missing Specification: Authentication & Account Model",
-                "User roles are named, but how users authenticate (e.g., college email login, SSO, or open browsing with email registration) is not specified.",
+                "Missing Specification: Authentication & Account Access Model",
+                f"User roles ({roles_str}) apply to this {profile.name} project, but how each role authenticates and receives permissions is not specified.",
                 "security_compliance",
                 "high",
-                "How should Students, Organizers, and Administrators authenticate on the platform?",
+                f"How should {roles_str} authenticate and access the {project_title or profile.name} platform?",
                 "users",
                 [
-                    "Email & password accounts with role assignment",
-                    "College Google / Microsoft SSO authentication",
-                    "Open event browsing for students; login required for organizers & admins",
+                    f"Email & password accounts with role-based permissions ({roles_str})",
+                    "Single Sign-On (SSO / OAuth) for organization staff + managed portal logins",
+                    f"Public / guest access for {auth_primary_role}; authenticated RBAC login for {auth_admin_roles}",
                 ],
                 "required_missing",
             ),
@@ -1779,12 +1848,17 @@ class RuleEngine:
             )
         )
         if has_relative_deadline and has_unspecified_date:
+            sched_req = next(
+                (r for r in requirements if r.requirement_type == "schedule_constraint" and r.status == "confirmed"),
+                None,
+            )
+            sched_quote = sched_req.source_statement or sched_req.description if sched_req else "relative delivery milestone"
             risks.append(
                 {
                     "title": "Schedule Estimation Uncertainty",
                     "risk_level": "potential",
                     "severity": "medium",
-                    "evidence": "Request references an upcoming event deadline ('before the next college fest') while exact launch date remains unfinalized.",
+                    "evidence": f"Request references a relative timeline ('{sched_quote[:110]}') while exact target launch date remains unfinalized.",
                 }
             )
 

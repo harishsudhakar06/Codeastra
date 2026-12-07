@@ -2,7 +2,6 @@ import {
   Bell,
   Briefcase,
   CheckSquare,
-  FileCheck2,
   FileEdit,
   FilePlus2,
   FileText,
@@ -122,12 +121,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="sidebar-section-label">Scoping Journey</div>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               {[
-                { stage: 1, label: "1. Start a Project", to: projectLink("setup", "/app/projects/new"), icon: FilePlus2 },
-                { stage: 2, label: "2. Analyze Request", to: projectLink("request", "/app/request-input"), icon: FileText },
-                { stage: 3, label: "3. Review Analysis", to: projectLink("analysis", "/app/analysis"), icon: ListChecks },
-                { stage: 4, label: "4. Clarify Requirements", to: projectLink("clarifications", "/app/clarifications"), icon: MessageSquareMore, badge: activeProject?.pending_questions_count },
-                { stage: 6, label: "5. Project Brief", to: projectLink("brief", "/app/brief"), icon: FileEdit },
-                { stage: 7, label: "6. Export & Track", to: projectLink("review", "/app/review"), icon: FileCheck2 },
+                { stage: 1, label: "1. Create Project", to: projectLink("setup", "/app/projects/new"), icon: FilePlus2 },
+                { stage: 2, label: "2. Add Client Request", to: projectLink("request", "/app/request-input"), icon: FileText },
+                { stage: 3, label: "3. AI Analysis", to: projectLink("analysis", "/app/analysis"), icon: ListChecks },
+                { stage: 4, label: "4. Important Decisions", to: projectLink("clarifications", "/app/clarifications"), icon: MessageSquareMore, badge: activeProject?.pending_questions_count },
+                { stage: 6, label: "5. Project Brief & Export", to: projectLink("brief", "/app/brief"), icon: FileEdit },
               ].map((item) => {
                 const Icon = item.icon;
                 const isLocked = Boolean(activeProject && item.stage > maxUnlocked);

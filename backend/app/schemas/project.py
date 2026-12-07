@@ -15,6 +15,7 @@ RequirementCategory = Literal[
 RequirementPriority = Literal["critical", "high", "medium", "low"]
 RequirementStatus = Literal[
     "confirmed",
+    "inferred",
     "client_selected",
     "missing",
     "ambiguous",
@@ -24,6 +25,7 @@ RequirementStatus = Literal[
 ]
 RequirementSource = Literal[
     "client_explicit",
+    "system_inferred",
     "client_clarification",
     "system_suggested",
     "team_refined",
@@ -36,10 +38,12 @@ QuestionStatus = Literal[
     "deferred",
     "unresolved",
     "not_applicable",
+    "cancelled",
     "dismissed",
 ]
 ApprovalState = Literal[
     "client_stated",
+    "inferred",
     "extracted",
     "suggested",
     "proposed",
@@ -88,6 +92,9 @@ class PublicDemoAnalyzeRequest(BaseModel):
 
 class DomainCorrectionRequest(BaseModel):
     domain: str = Field(..., min_length=2, max_length=120)
+    subdomain: str | None = Field(default=None, max_length=120)
+    secondary_domains: list[str] | None = None
+    custom_domain: str | None = Field(default=None, max_length=120)
     reanalyze: bool = True
 
 
@@ -95,6 +102,9 @@ class ProjectCreate(BaseModel):
     title: str = Field(..., min_length=3, max_length=200)
     client_name: str = Field(default="", max_length=150)
     domain: str = Field(default="Auto-detect", max_length=120)
+    subdomain: str = Field(default="", max_length=120)
+    secondary_domains: list[str] = Field(default_factory=list)
+    custom_domain: str = Field(default="", max_length=120)
     summary: str = Field(default="", max_length=2000)
 
 
@@ -102,13 +112,16 @@ class ProjectUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=3, max_length=200)
     client_name: str | None = Field(default=None, max_length=150)
     domain: str | None = Field(default=None, max_length=120)
+    subdomain: str | None = Field(default=None, max_length=120)
+    secondary_domains: list[str] | None = None
+    custom_domain: str | None = Field(default=None, max_length=120)
     summary: str | None = Field(default=None, max_length=2000)
     status: ProjectStatus | None = None
 
 
 class ProjectRequestCreate(BaseModel):
-    raw_text: str = Field(..., min_length=15, max_length=20000)
-    stakeholder_notes: str = Field(default="", max_length=5000)
+    raw_text: str = Field(..., min_length=15, max_length=80000)
+    stakeholder_notes: str = Field(default="", max_length=10000)
     target_timeline: str = Field(default="", max_length=120)
     budget_range: str = Field(default="", max_length=120)
     replace_existing: bool = Field(
@@ -329,6 +342,42 @@ class ProjectBriefResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class RequirementBulkActionRequest(BaseModel):
+    action: Literal[
+        "confirm_explicit",
+        "authorize_inferred",
+        "set_priority",
+        "set_status",
+        "delete_selected",
+    ]
+    requirement_ids: list[str] = Field(default_factory=list)
+    priority: RequirementPriority | None = None
+    status: RequirementStatus | None = None
+    notes: str = Field(default="", max_length=500)
+
+
+class ClarificationBulkActionRequest(BaseModel):
+    action: Literal["defer_optional", "mark_not_applicable", "cancel"]
+    question_ids: list[str] = Field(default_factory=list)
+    reason: str = Field(default="", max_length=500)
+
+
+class DeliverableBulkActionRequest(BaseModel):
+    action: Literal["approve", "defer", "reject", "mark_completed", "verify"]
+    deliverable_ids: list[str] = Field(default_factory=list)
+    phase: str | None = Field(default=None, max_length=80)
+    notes: str = Field(default="", max_length=500)
+
+
+class BulkActionResultResponse(BaseModel):
+    action: str
+    updated_count: int
+    skipped_count: int
+    updated_ids: list[str] = []
+    skipped_reasons: list[dict] = []
+    message: str
+
+
 class WorkflowUpdateRequest(BaseModel):
     target_stage: int = Field(..., ge=1, le=7)
 
@@ -394,12 +443,16 @@ class ProjectSummaryResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     confirmed_count: int = 0
+    inferred_count: int = 0
     pending_questions_count: int = 0
     deferred_questions_count: int = 0
     open_issues_count: int = 0
     unapproved_suggestions_count: int = 0
     deliverables_completed: int = 0
     deliverables_confirmed_count: int = 0
+    deliverables_deferred_count: int = 0
+    deliverables_rejected_count: int = 0
+    deliverables_verified_count: int = 0
     deliverables_total: int = 0
 
     model_config = {"from_attributes": True}
@@ -419,6 +472,7 @@ class AnalysisRunResponse(BaseModel):
     request: ProjectRequestResponse
     extracted_count: int
     confirmed_count: int
+    inferred_count: int = 0
     suggested_count: int
     missing_count: int
     ambiguous_count: int

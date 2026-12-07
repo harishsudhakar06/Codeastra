@@ -4,7 +4,13 @@ from sqlalchemy.orm import Session
 from app.core.security import get_current_user
 from app.database import get_db
 from app.models.user import User
-from app.schemas.project import RequirementCreate, RequirementResponse, RequirementUpdate
+from app.schemas.project import (
+    BulkActionResultResponse,
+    RequirementBulkActionRequest,
+    RequirementCreate,
+    RequirementResponse,
+    RequirementUpdate,
+)
 from app.services.project_service import ProjectService
 
 router = APIRouter(prefix="/projects/{project_id}/requirements", tags=["Requirements"])
@@ -30,6 +36,17 @@ def create_requirement(
     project = ProjectService.get_project_with_access(db, project_id, current_user)
     req = ProjectService.add_requirement(db, project, current_user, payload)
     return RequirementResponse.model_validate(req)
+
+
+@router.post("/bulk-action", response_model=BulkActionResultResponse)
+def bulk_requirement_action(
+    project_id: str,
+    payload: RequirementBulkActionRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> BulkActionResultResponse:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    return ProjectService.bulk_requirement_action(db, project, current_user, payload)
 
 
 @router.patch("/{requirement_id}", response_model=RequirementResponse)

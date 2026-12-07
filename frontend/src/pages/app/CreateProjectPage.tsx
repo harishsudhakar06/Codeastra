@@ -4,22 +4,26 @@ import { api } from "../../api/client";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
 import { useAuth } from "../../context/AuthContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
-import type { ProjectSummary } from "../../types";
+import type { DomainCatalogItem, ProjectSummary } from "../../types";
 
-const DOMAIN_OPTIONS = [
-  "Auto-detect",
-  "Retail & Bookstore E-Commerce",
-  "Education & Learning Management",
-  "Manufacturing & Operations Monitoring",
-  "Creative & Design Services",
-  "Education Technology (EdTech) / College Event Management",
-  "Event Management Systems",
-  "Healthcare & Clinical Systems",
-  "FinTech & Payments",
-  "E-Commerce & Marketplace",
-  "AI & Data Analytics Platform",
-  "B2B SaaS & Enterprise Workflow",
-  "General Web & Software Platform",
+const FALLBACK_DOMAINS: DomainCatalogItem[] = [
+  { name: "Auto-detect", subdomains: [], modules: [], default_roles: [] },
+  { name: "Logistics and Supply Chain", subdomains: ["Warehouse & Yard Ops", "Last-Mile Fulfillment", "Cold Chain Freight"], modules: [], default_roles: [] },
+  { name: "Healthcare and Hospitals", subdomains: ["Outpatient Clinic", "Hospital EMR & Bed Management", "Pharmacy & Lab"], modules: [], default_roles: [] },
+  { name: "Education, Schools and Colleges", subdomains: ["K-12 School ERP", "University LMS", "Campus Events & Fests"], modules: [], default_roles: [] },
+  { name: "Libraries and Information Management", subdomains: ["Public / University Library", "Digital Archives & Lending"], modules: [], default_roles: [] },
+  { name: "Retail and E-commerce", subdomains: ["B2B Wholesale Portal", "D2C Storefront", "Multi-Vendor Marketplace"], modules: [], default_roles: [] },
+  { name: "Manufacturing and Industrial Operations", subdomains: ["Production Line Telemetry", "Quality Control", "Predictive Maintenance"], modules: [], default_roles: [] },
+  { name: "Banking and Financial Services", subdomains: ["Commercial Lending", "Payments & Treasury", "Risk & Compliance"], modules: [], default_roles: [] },
+  { name: "Agriculture and Farm Management", subdomains: ["Crop & Field Ops", "Agri-Supply Traceability"], modules: [], default_roles: [] },
+  { name: "Construction and Infrastructure", subdomains: ["Site Execution & BOQ", "Subcontractor Billing"], modules: [], default_roles: [] },
+  { name: "Hospitality and Tourism", subdomains: ["Hotel PMS & Booking", "Tour & Itinerary Ops"], modules: [], default_roles: [] },
+  { name: "Human Resources and Workforce Management", subdomains: ["Payroll & Attendance", "Talent & Performance"], modules: [], default_roles: [] },
+  { name: "Government and Public Services", subdomains: ["Citizen Portal & Permits", "Case Management"], modules: [], default_roles: [] },
+  { name: "Transportation and Fleet Management", subdomains: ["Dispatch & Telematics", "Driver Scheduling"], modules: [], default_roles: [] },
+  { name: "Real Estate and Property Management", subdomains: ["Leasing & Tenant Portal", "Facility Maintenance"], modules: [], default_roles: [] },
+  { name: "General Business Management", subdomains: ["B2B SaaS Portal", "Internal Operations ERP"], modules: [], default_roles: [] },
+  { name: "Custom Domain", subdomains: [], modules: [], default_roles: [] },
 ];
 
 export function CreateProjectPage() {
@@ -35,6 +39,10 @@ export function CreateProjectPage() {
   const [title, setTitle] = useState("");
   const [clientName, setClientName] = useState(user?.organization || "");
   const [domain, setDomain] = useState("Auto-detect");
+  const [subdomain, setSubdomain] = useState("");
+  const [customDomain, setCustomDomain] = useState("");
+  const [secondaryDomains, setSecondaryDomains] = useState<string[]>([]);
+  const [domainCatalog, setDomainCatalog] = useState<DomainCatalogItem[]>(FALLBACK_DOMAINS);
   const [summary, setSummary] = useState("");
   const [loadingExisting, setLoadingExisting] = useState(Boolean(projectId));
   const [loadedProject, setLoadedProject] = useState<ProjectSummary | null>(existingProject);
@@ -43,11 +51,24 @@ export function CreateProjectPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
+    api.getSupportedDomains().then((items) => {
+      if (Array.isArray(items) && items.length > 0) {
+        setDomainCatalog(items);
+      }
+    }).catch(() => {
+      // Keep fallback domain catalog
+    });
+  }, []);
+
+  useEffect(() => {
     if (!projectId) {
       setLoadedProject(null);
       setTitle("");
       setClientName(user?.organization || "");
       setDomain("Auto-detect");
+      setSubdomain("");
+      setCustomDomain("");
+      setSecondaryDomains([]);
       setSummary("");
       setLoadingExisting(false);
       return;
@@ -62,7 +83,17 @@ export function CreateProjectPage() {
         setLoadedProject(res);
         setTitle(res.title);
         setClientName(res.client_name);
-        setDomain(res.domain || "Auto-detect");
+        const ctx = (res.detected_context || {}) as Record<string, unknown>;
+        const rawCustom = String(ctx.custom_domain || "");
+        if (rawCustom && res.domain === rawCustom) {
+          setDomain("Custom Domain");
+          setCustomDomain(rawCustom);
+        } else {
+          setDomain(res.domain || "Auto-detect");
+          setCustomDomain(rawCustom);
+        }
+        setSubdomain(String(ctx.subdomain || ""));
+        setSecondaryDomains(Array.isArray(ctx.secondary_domains) ? (ctx.secondary_domains as string[]) : []);
         setSummary(res.summary);
       })
       .catch((err) => {
@@ -85,11 +116,19 @@ export function CreateProjectPage() {
     }
     setSubmitting(true);
     try {
+      if (domain === "Custom Domain" && !customDomain.trim()) {
+        setError("Enter your custom domain name or choose one of the industry profiles.");
+        setSubmitting(false);
+        return false;
+      }
       if (loadedProject) {
         const updated = await api.updateProject(loadedProject.id, {
           title: title.trim(),
           client_name: clientName.trim(),
           domain,
+          subdomain: subdomain.trim(),
+          secondary_domains: secondaryDomains,
+          custom_domain: customDomain.trim(),
           summary: summary.trim(),
         });
         setLoadedProject(updated);
@@ -102,6 +141,9 @@ export function CreateProjectPage() {
         title: title.trim(),
         client_name: clientName.trim(),
         domain,
+        subdomain: subdomain.trim(),
+        secondary_domains: secondaryDomains,
+        custom_domain: customDomain.trim(),
         summary: summary.trim(),
       });
       setActiveProjectId(created.id);
@@ -193,19 +235,112 @@ export function CreateProjectPage() {
               </div>
 
               <div className="field">
-                <label htmlFor="proj-domain">Domain Profile</label>
+                <label htmlFor="proj-domain">Primary Domain Profile</label>
                 <select
                   id="proj-domain"
                   className="select"
                   value={domain}
-                  onChange={(e) => setDomain(e.target.value)}
+                  onChange={(e) => {
+                    setDomain(e.target.value);
+                    setSubdomain("");
+                  }}
                 >
-                  {DOMAIN_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
+                  {domainCatalog.map((opt) => (
+                    <option key={opt.name} value={opt.name}>
+                      {opt.name}
                     </option>
                   ))}
+                  {!domainCatalog.some((d) => d.name === domain) && domain && (
+                    <option value={domain}>{domain}</option>
+                  )}
                 </select>
+              </div>
+            </div>
+
+            {domain === "Custom Domain" && (
+              <div className="field">
+                <label htmlFor="proj-custom-domain">
+                  Custom Industry / Domain Name <span style={{ color: "var(--danger)" }}>*</span>
+                </label>
+                <input
+                  id="proj-custom-domain"
+                  className="input"
+                  type="text"
+                  placeholder="e.g. Maritime Port Operations, Veterinary Telemedicine, Legal Case AI"
+                  value={customDomain}
+                  onChange={(e) => setCustomDomain(e.target.value)}
+                />
+              </div>
+            )}
+
+            <div className="form-two-col">
+              <div className="field">
+                <label htmlFor="proj-subdomain">Subdomain / Focus Area (Optional)</label>
+                <input
+                  id="proj-subdomain"
+                  className="input"
+                  list="subdomain-suggestions"
+                  placeholder="e.g. B2B Wholesale Portal, Warehouse Ops, Outpatient Clinic"
+                  value={subdomain}
+                  onChange={(e) => setSubdomain(e.target.value)}
+                />
+                <datalist id="subdomain-suggestions">
+                  {(domainCatalog.find((d) => d.name === domain)?.subdomains || []).map((sd) => (
+                    <option key={sd} value={sd} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div className="field">
+                <label>Supporting / Cross-Domain Capabilities (Optional)</label>
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: 6,
+                    padding: "8px 10px",
+                    border: "1px solid var(--border-subtle)",
+                    borderRadius: 6,
+                    background: "var(--bg-page)",
+                    maxHeight: 96,
+                    overflowY: "auto",
+                  }}
+                >
+                  {domainCatalog
+                    .filter((d) => d.name !== "Auto-detect" && d.name !== "Custom Domain" && d.name !== domain)
+                    .map((d) => {
+                      const checked = secondaryDomains.includes(d.name);
+                      return (
+                        <label
+                          key={d.name}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            fontSize: "0.75rem",
+                            padding: "2px 6px",
+                            borderRadius: 4,
+                            background: checked ? "var(--accent-soft)" : "#ffffff",
+                            border: "1px solid var(--border-subtle)",
+                            cursor: "pointer",
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) =>
+                              setSecondaryDomains((prev) =>
+                                e.target.checked
+                                  ? [...prev, d.name]
+                                  : prev.filter((item) => item !== d.name)
+                              )
+                            }
+                          />
+                          <span>{d.name}</span>
+                        </label>
+                      );
+                    })}
+                </div>
               </div>
             </div>
 

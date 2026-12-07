@@ -16,6 +16,7 @@ const QUESTION_STATUS_LABEL: Record<string, { label: string; badgeClass: string 
   deferred: { label: "Deferred (Unresolved)", badgeClass: "badge-unresolved" },
   unresolved: { label: "Unresolved", badgeClass: "badge-unresolved" },
   not_applicable: { label: "Not Applicable", badgeClass: "badge-neutral" },
+  cancelled: { label: "Cancelled", badgeClass: "badge-neutral" },
   dismissed: { label: "Dismissed (Unresolved)", badgeClass: "badge-unresolved" },
 };
 
@@ -95,7 +96,7 @@ export function ClarificationCentrePage() {
     ["answered", "approved"].includes(q.status)
   );
   const deferred = project.clarifications.filter((q) =>
-    ["deferred", "unresolved", "rejected", "dismissed", "not_applicable"].includes(q.status)
+    ["deferred", "unresolved", "rejected", "dismissed", "cancelled", "not_applicable"].includes(q.status)
   );
   const unresolvedPendingCount = project.clarifications.filter(
     (q) => q.status === "pending"
@@ -286,6 +287,27 @@ export function ClarificationCentrePage() {
     : autonomousEssential.length > 0
     ? autonomousEssential
     : pending.slice(0, 2);
+
+  const handleDeferOptional = async () => {
+    if (deferringAll) return;
+    setError("");
+    setFeedback("");
+    setDeferringAll(true);
+    try {
+      const res = await api.bulkClarificationAction(project.id, {
+        action: "defer_optional",
+      });
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
+      setFeedback(
+        `${res.message} Deferred items stay tracked as open decisions and are never counted as answered.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to defer optional questions.");
+    } finally {
+      setDeferringAll(false);
+    }
+  };
 
   const handleDeferRemaining = async () => {
     if (deferringAll) return;
@@ -485,28 +507,40 @@ export function ClarificationCentrePage() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Clarify Requirements</h1>
+          <h1 className="page-title">Resolve Important Decisions</h1>
           <p className="page-subtitle">
-            {project.title} — Answer targeted questions or mark items Pending. Essential decisions
-            must be addressed before reliable kickoff; optional questions never block generating your
-            brief.
+            {project.title} — Essential decisions prevent premature brief sign-off; optional decisions
+            can be deferred without blocking while remaining transparently unresolved.
           </p>
         </div>
 
         {unresolvedPendingCount > 0 && (
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            disabled={deferringAll}
-            onClick={() => void handleDeferRemaining()}
-          >
-            <Clock size={14} />
-            <span>
-              {deferringAll
-                ? "Marking Pending..."
-                : `Mark All Pending (${unresolvedPendingCount})`}
-            </span>
-          </button>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {optionalPendingCount > 0 && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={deferringAll}
+                onClick={() => void handleDeferOptional()}
+              >
+                <Clock size={14} />
+                <span>Defer Optional ({optionalPendingCount})</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={deferringAll}
+              onClick={() => void handleDeferRemaining()}
+            >
+              <Clock size={14} />
+              <span>
+                {deferringAll
+                  ? "Deferring..."
+                  : `Defer All Pending (${unresolvedPendingCount})`}
+              </span>
+            </button>
+          </div>
         )}
       </div>
 

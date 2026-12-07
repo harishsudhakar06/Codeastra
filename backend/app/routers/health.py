@@ -14,6 +14,7 @@ from app.schemas.project import (
     PrototypeActionRequest,
     PublicDemoAnalyzeRequest,
 )
+from app.services.nlp.domain_profiles import ALL_SUPPORTED_DOMAIN_NAMES, resolve_domain_profile
 from app.services.nlp.intelligence_pipeline import IntelligencePipeline
 from app.services.project_service import ProjectService
 
@@ -68,6 +69,32 @@ def health_check(db: Session = Depends(get_db)) -> dict:
 @router.get("/public/samples")
 def list_demo_samples() -> list[dict]:
     return DEMO_SAMPLES
+
+
+@router.get("/public/domains")
+def list_supported_domains() -> list[dict]:
+    domains: list[dict] = []
+    for name in ALL_SUPPORTED_DOMAIN_NAMES:
+        if name in {"Auto-detect", "Custom Domain"}:
+            domains.append(
+                {
+                    "name": name,
+                    "subdomains": [],
+                    "modules": [],
+                    "default_roles": [],
+                }
+            )
+            continue
+        prof = resolve_domain_profile(name)
+        domains.append(
+            {
+                "name": name,
+                "subdomains": list(prof.subdomains),
+                "modules": [m[0] for m in prof.module_keywords],
+                "default_roles": list(prof.default_roles),
+            }
+        )
+    return domains
 
 
 @router.post("/public/demo-analyze")

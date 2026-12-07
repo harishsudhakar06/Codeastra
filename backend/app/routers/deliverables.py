@@ -5,7 +5,9 @@ from app.core.security import get_current_user
 from app.database import get_db
 from app.models.user import User
 from app.schemas.project import (
+    BulkActionResultResponse,
     DeliverableApprovalRequest,
+    DeliverableBulkActionRequest,
     DeliverableCreate,
     DeliverableResponse,
     DeliverableUpdate,
@@ -75,6 +77,17 @@ def approve_or_update_deliverable_status(
         db, project, deliverable_id, current_user, payload
     )
     return DeliverableResponse.model_validate(deliv)
+
+
+@router.post("/bulk-action", response_model=BulkActionResultResponse)
+def bulk_deliverable_action(
+    project_id: str,
+    payload: DeliverableBulkActionRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> BulkActionResultResponse:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    return ProjectService.bulk_deliverable_action(db, project, current_user, payload)
 
 
 @router.post("/confirm-review", response_model=ProjectSummaryResponse)

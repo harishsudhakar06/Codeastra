@@ -210,6 +210,23 @@ class IntelligencePipeline:
                     continue
                 sim = self.embeddings.cosine_similarity(vec, k_vec)
                 if sim >= 0.90:
+                    # Consolidate without losing source references from either statement
+                    if req.source_statement and req.source_statement not in k_req.source_statement:
+                        k_req.source_statement = (
+                            f"{k_req.source_statement} | {req.source_statement}"
+                            if k_req.source_statement
+                            else req.source_statement
+                        )
+                    if req.source_location and req.source_location not in k_req.source_location:
+                        k_req.source_location = (
+                            f"{k_req.source_location}; {req.source_location}"
+                            if k_req.source_location
+                            else req.source_location
+                        )
+                    if req.source_location and req.source_location not in k_req.rationale:
+                        k_req.rationale = (
+                            f"{k_req.rationale} [Consolidated duplicate from {req.source_location}]"
+                        )
                     is_dup = True
                     break
             if not is_dup:
@@ -279,6 +296,7 @@ class IntelligencePipeline:
         counts = {
             "confirmed": 0,
             "client_selected": 0,
+            "inferred": 0,
             "missing": 0,
             "ambiguous": 0,
             "conflicting": 0,
@@ -336,6 +354,7 @@ class IntelligencePipeline:
             + 1.6 * counts["missing"]
             + 1.2 * counts["ambiguous"]
             + 1.3 * counts["unresolved"]
+            + 0.8 * counts["inferred"]
             + 0.4 * counts["suggested"]
             + 0.5 * deferred_qs
         )
@@ -560,25 +579,29 @@ class IntelligencePipeline:
             low = f"{req.title} {req.description}".lower()
             if "auth" in low or "login" in low or "role" in low or "access" in low:
                 return f"Role-based access controls enforce permissions for {req.stakeholder_role or 'stated user roles'}; unauthorized endpoints return HTTP 403 and pass automated integration tests."
+            if "patient" in low and ("registr" in low or "intake" in low):
+                return "Patients can complete intake & registration records with validated identity fields and persistent storage."
             if "registr" in low or "signup" in low or "enroll" in low:
-                return "Students can register for eligible events, duplicate/full-capacity registrations are rejected cleanly, and confirmation records persist in PostgreSQL."
+                return f"Eligible {req.stakeholder_role or 'users'} can complete registration cleanly with duplicate/capacity validation persisted in PostgreSQL."
+            if "inventory" in low or "stock" in low or "warehouse" in low:
+                return "Inventory counts update atomically across transactions with low-stock threshold tracking and audit trail."
             if "schedule" in low or "calendar" in low or "timetable" in low or "slot" in low:
-                return "Published event schedule renders accurately across desktop and mobile viewports with conflict/overlap checks and real-time updates after organizer edits."
-            if "event" in low and ("create" in low or "manage" in low or "publish" in low):
-                return "Authorized organizers can create, edit, publish, and close events with validated dates, venues, capacities, and audit persistence."
+                return "Schedules render accurately with overlap/availability validation and persist updates immediately."
             if "dashboard" in low or "admin" in low or "report" in low or "analytics" in low:
-                return "Authorized administrators can view accurate live event metrics and participant counts and manage operational statuses with automated test coverage."
+                return f"Authorized {req.stakeholder_role or 'administrators'} view real-time domain metrics and manage workflows with integration test coverage."
             if "responsive" in low or "mobile" in low or "desktop" in low or req.requirement_type == "platform":
-                return "All core workflows render cleanly across desktop (>=1280px) and mobile (~375px) breakpoints without horizontal overflow or blocked controls."
-            if "payment" in low or "fee" in low or "ticket" in low:
-                return "Payment/registration state transitions are atomic and idempotent, recording confirmed receipts without orphaned enrollments."
-            return f"Functional behavior for '{req.title}' verified end-to-end via automated API/UI tests matching client acceptance rules."
+                return "Core workflows render cleanly across desktop (>=1280px) and mobile (~375px) viewports without horizontal overflow."
+            if "payment" in low or "fee" in low or "invoice" in low or "billing" in low:
+                return "Financial/billing state transitions are atomic and idempotent, recording confirmed receipts cleanly."
+            return f"Functional behavior for '{req.title}' verified end-to-end via automated API/UI tests matching client acceptance criteria."
 
         def _phase_for(req: ExtractedRequirement) -> str:
             if req.requirement_type == "security" or req.category == "security_compliance":
                 return "Security & Access Control"
             if req.requirement_type == "platform" or req.category == "non_functional":
                 return "Platform & Responsive UX"
+            if getattr(req, "module_area", "") and req.module_area != "Core Functional Workflow":
+                return req.module_area[:75]
             return "Core Functional Delivery"
 
         # Identify foundational deliverables so downstream ones can declare genuine dependencies (not fake universal ones)
@@ -679,6 +702,7 @@ class IntelligencePipeline:
             if get_attr(r, "status") in {"confirmed", "client_selected"}
             and get_attr(r, "approval_status", "extracted") != "rejected"
         ]
+        inferred_items = [r for r in requirements if get_attr(r, "status") == "inferred"]
         conflict_items = [r for r in requirements if get_attr(r, "status") == "conflicting"]
         missing_items = [r for r in requirements if get_attr(r, "status") == "missing"]
         ambiguous_items = [r for r in requirements if get_attr(r, "status") == "ambiguous"]
@@ -699,10 +723,12 @@ class IntelligencePipeline:
         domain_conf = round(raw_conf * 100) if isinstance(raw_conf, float) and raw_conf <= 1.0 else round(raw_conf)
         ev_list = detected_context.get("classification_evidence") or detected_context.get("domain_evidence") or []
         domain_evidence = ", ".join(str(x) for x in ev_list[:5]) or "Client prompt context"
+        subdomain_label = str(detected_context.get("subdomain") or "").strip()
         exec_summary = llm_summary or (
-            f"{project_title} is classified under {domain} ({domain_conf}% confidence based on: {domain_evidence}). "
-            f"Analysis captured {len(confirmed_items)} client-stated requirement(s), {len(conflict_items)} conflict(s), "
-            f"{len(missing_items)} missing specification(s), {len(ambiguous_items)} ambiguous statement(s), "
+            f"{project_title} is classified under {domain}"
+            f"{f' ({subdomain_label})' if subdomain_label else ''} ({domain_conf}% confidence based on: {domain_evidence}). "
+            f"Analysis captured {len(confirmed_items)} client-confirmed requirement(s), {len(inferred_items)} inferred/assumption item(s) awaiting confirmation, "
+            f"{len(conflict_items)} conflict(s), {len(missing_items)} missing specification(s), {len(ambiguous_items)} ambiguous statement(s), "
             f"{len(unresolved_items)} unresolved decision(s), and {len(suggested_items)} unapproved system suggestion(s)."
         )
 
@@ -721,6 +747,7 @@ class IntelligencePipeline:
         )
         context_text = (
             f"Primary Domain: {domain} ({domain_conf}% confidence)\n"
+            f"Subdomain / Specialization: {subdomain_label or 'General'}\n"
             f"Classification Evidence: {domain_evidence}\n"
             f"Supporting Domains: {secondary_domains}\n"
             f"Client-Stated Roles / Personas: {explicit_personas}\n"
@@ -755,7 +782,7 @@ class IntelligencePipeline:
         ]
 
         scope_blocks: list[str] = []
-        scope_blocks.append("PROJECT SCOPE — FUNCTIONAL REQUIREMENTS:")
+        scope_blocks.append("PROJECT SCOPE — CLIENT-CONFIRMED FUNCTIONAL REQUIREMENTS:")
         scope_blocks.append("\n".join(functional_lines) if functional_lines else "- None confirmed yet.")
         scope_blocks.append("\nNON-FUNCTIONAL & SECURITY REQUIREMENTS:")
         scope_blocks.append("\n".join(non_functional_lines) if non_functional_lines else "- None confirmed yet.")
@@ -763,11 +790,15 @@ class IntelligencePipeline:
         scope_blocks.append("\n".join(constraint_lines) if constraint_lines else "- None explicitly stated.")
         scope_blocks.append("\nMODULE DEPENDENCIES & RELATIONSHIPS:")
         scope_blocks.append("\n".join(dep_lines) if dep_lines else "- No cross-module dependencies flagged yet.")
+        if inferred_items:
+            scope_blocks.append("\nINFERRED REQUIREMENTS & ANALYST ASSUMPTIONS (NOT CONFIRMED UNTIL APPROVED):")
+            for r in inferred_items:
+                scope_blocks.append(f"- [{get_attr(r, 'code', 'REQ')} | INFERRED] {get_attr(r, 'title')}: {get_attr(r, 'description')}")
         if suggested_items:
-            scope_blocks.append("\nOUT-OF-SCOPE / UNAPPROVED ASSUMPTIONS & SUGGESTIONS (NOT CONFIRMED):")
+            scope_blocks.append("\nOUT-OF-SCOPE / UNAPPROVED SYSTEM SUGGESTIONS (EXCLUDED UNTIL CONFIRMED):")
             for r in suggested_items:
                 scope_blocks.append(f"- [SUGGESTED — Excluded until confirmed] {get_attr(r, 'title')}: {get_attr(r, 'description')}")
-        confirmed_text = "\n".join(scope_blocks) if (confirmed_items or suggested_items or dep_lines) else "No requirements have been formally confirmed yet. Resolve pending clarifications first."
+        confirmed_text = "\n".join(scope_blocks) if (confirmed_items or inferred_items or suggested_items or dep_lines) else "No requirements have been formally confirmed yet. Resolve pending clarifications first."
 
         essential_pending = [q for q in pending_qs if get_attr(q, "priority", "medium") == "critical"]
         optional_pending = [q for q in pending_qs if get_attr(q, "priority", "medium") != "critical"]
@@ -779,7 +810,7 @@ class IntelligencePipeline:
         if optional_pending or deferred_qs:
             if q_lines:
                 q_lines.append("")
-            q_lines.append("OUTSTANDING UNRESOLVED QUESTIONS (NON-BLOCKING / PENDING):")
+            q_lines.append("OUTSTANDING UNRESOLVED QUESTIONS (PENDING / DEFERRED):")
             for q in optional_pending:
                 q_lines.append(f"- [PENDING | {str(get_attr(q, 'priority', 'medium')).upper()}] {get_attr(q, 'question_text')}")
             for q in deferred_qs:
@@ -790,7 +821,7 @@ class IntelligencePipeline:
                 q_lines.append(f"- [ANSWERED] {get_attr(q, 'question_text')} -> {get_attr(q, 'answer_text', '')}")
         open_q_text = "\n".join(q_lines) if q_lines else "No clarification questions remain open."
 
-        # Canonical separation inside Section 5: Risks, Conflicts, Unresolved Decisions, Missing Specs, System Suggestions
+        # Canonical separation inside Section 5: Risks, Conflicts, Inferred Assumptions, Missing Specs, System Suggestions
         sec5_parts: list[str] = []
         identified_risks = detected_context.get("identified_risks") or []
         sec5_parts.append("1. IDENTIFIED RISKS (Potential vs. Confirmed):")
@@ -810,8 +841,10 @@ class IntelligencePipeline:
         else:
             sec5_parts.append("- No direct contradictions detected.")
 
-        sec5_parts.append("\n3. UNRESOLVED DECISIONS & DEFERRED QUESTIONS:")
-        if unresolved_items or deferred_qs:
+        sec5_parts.append("\n3. INFERRED REQUIREMENTS & UNRESOLVED DECISIONS:")
+        if inferred_items or unresolved_items or deferred_qs:
+            for r in inferred_items:
+                sec5_parts.append(f"- [INFERRED — Awaiting Confirmation] {get_attr(r, 'title')}: {get_attr(r, 'description')}")
             for r in unresolved_items:
                 sec5_parts.append(f"- [UNRESOLVED] {get_attr(r, 'title')} — {get_attr(r, 'description')}")
             for q in deferred_qs:
@@ -847,7 +880,15 @@ class IntelligencePipeline:
             if get_attr(d, "approval_status", None) in {"approved", "implemented", "verified"}
             or (get_attr(d, "approval_status", None) is None and bool(get_attr(d, "is_confirmed", False)))
         ]
-        proposed_delivs = [d for d in deliverables if d not in approved_delivs and get_attr(d, "approval_status", "proposed") != "rejected"]
+        deferred_delivs = [
+            d for d in deliverables if get_attr(d, "approval_status", "proposed") == "deferred"
+        ]
+        proposed_delivs = [
+            d
+            for d in deliverables
+            if d not in approved_delivs
+            and get_attr(d, "approval_status", "proposed") not in {"rejected", "deferred"}
+        ]
 
         deliv_lines: list[str] = []
         if approved_delivs:
@@ -872,6 +913,12 @@ class IntelligencePipeline:
                 deliv_lines.append(
                     f"- [{prefix}PROPOSED | {get_attr(d, 'phase')}] {get_attr(d, 'title')} ({get_attr(d, 'due_label', 'Unscheduled')}){ac_note}"
                 )
+        if deferred_delivs:
+            deliv_lines.append("\nDEFERRED DELIVERABLES (OUT OF CURRENT PHASE):")
+            for d in deferred_delivs:
+                d_code = get_attr(d, "code", "")
+                prefix = f"{d_code} | " if d_code else ""
+                deliv_lines.append(f"- [{prefix}DEFERRED | {get_attr(d, 'phase')}] {get_attr(d, 'title')}")
         deliverables_text = "\n".join(deliv_lines) if deliv_lines else "No deliverables generated yet."
 
         tl_val = target_timeline or detected_context.get("target_timeline", "Unspecified")
@@ -886,6 +933,8 @@ class IntelligencePipeline:
         blockers: list[str] = []
         if conflict_items:
             blockers.append(f"{len(conflict_items)} conflicting requirement(s) must be reconciled")
+        if inferred_items:
+            blockers.append(f"{len(inferred_items)} inferred requirement(s) require explicit confirmation")
         if pending_qs:
             blockers.append(f"{len(pending_qs)} pending clarification question(s) await answers")
         if deferred_qs or unresolved_items:
@@ -897,14 +946,14 @@ class IntelligencePipeline:
             next_steps = (
                 "BRIEF STATUS: DRAFT / NOT READY FOR FINAL SIGN-OFF.\n"
                 f"Blocking items: {'; '.join(blockers)}.\n"
-                "1. Resolve or explicitly document unresolved conflicts, budget, and schedule decisions in the Clarification Centre.\n"
-                "2. Review and explicitly approve or reject proposed deliverables in Deliverables Review.\n"
-                "3. Re-export the Project Brief once required approvals and clarifications are finalized."
+                "1. Resolve critical clarification decisions and reconcile conflicting requirements.\n"
+                "2. Confirm inferred assumptions and approve scoped deliverables by module/phase.\n"
+                "3. Re-export the 12-Section Project Brief once open decisions are finalized."
             )
         else:
             next_steps = (
                 "BRIEF STATUS: READY FOR FINAL STAKEHOLDER SIGN-OFF.\n"
-                "1. Perform final review of all 8 canonical sections.\n"
+                "1. Perform final review of all 12 Project Brief sections.\n"
                 "2. Export signed Project Brief PDF for execution kickoff."
             )
 
@@ -918,6 +967,129 @@ class IntelligencePipeline:
             "timeline_and_budget": timeline_text,
             "next_steps": next_steps,
         }
+
+    @staticmethod
+    def build_12_section_brief(
+        project_title: str,
+        domain: str,
+        detected_context: dict,
+        requirements: list,
+        questions: list,
+        deliverables: list,
+        brief_fields: dict[str, str] | None = None,
+    ) -> list[tuple[str, str]]:
+        """Build the 12 canonical Project Brief sections strictly separating Confirmed, Inferred, and AI Suggestions."""
+        def get_attr(obj, key, default=""):
+            return obj[key] if isinstance(obj, dict) else getattr(obj, key, default)
+
+        brief_fields = brief_fields or {}
+        confirmed_items = [
+            r for r in requirements if get_attr(r, "status") in {"confirmed", "client_selected"}
+        ]
+        inferred_items = [r for r in requirements if get_attr(r, "status") == "inferred"]
+        suggested_items = [r for r in requirements if get_attr(r, "status") == "suggested"]
+        conflict_items = [r for r in requirements if get_attr(r, "status") == "conflicting"]
+        missing_items = [r for r in requirements if get_attr(r, "status") == "missing"]
+        ambiguous_items = [r for r in requirements if get_attr(r, "status") == "ambiguous"]
+        constraint_items = [
+            r for r in requirements if get_attr(r, "category") == "constraint"
+        ]
+        func_items = [
+            r
+            for r in confirmed_items
+            if get_attr(r, "category") not in {"non_functional", "security_compliance", "constraint"}
+        ]
+        nfr_items = [
+            r
+            for r in confirmed_items
+            if get_attr(r, "category") in {"non_functional", "security_compliance"}
+        ]
+
+        sec1 = brief_fields.get("executive_summary") or (
+            f"{project_title} ({domain}) — {len(confirmed_items)} confirmed requirement(s), "
+            f"{len(inferred_items)} inferred assumption(s), {len(conflict_items)} conflict(s)."
+        )
+        sec2 = brief_fields.get("project_context") or f"Domain: {domain}"
+
+        sec3 = "\n".join(
+            f"- [{get_attr(r, 'code')}] ({str(get_attr(r, 'priority', 'medium')).upper()}) {get_attr(r, 'title')}: {get_attr(r, 'description')}"
+            for r in confirmed_items
+        ) or "No client-confirmed requirements finalized yet."
+
+        sec4 = "\n".join(
+            f"- [{get_attr(r, 'code')} | INFERRED] {get_attr(r, 'title')}: {get_attr(r, 'description')} "
+            f"(Source note: {get_attr(r, 'source_statement') or 'Implicitly derived'})"
+            for r in inferred_items
+        ) or "No unconfirmed inferred assumptions remain."
+
+        sec5 = brief_fields.get("open_questions_summary") or "No open clarification questions."
+
+        fn_lines = [
+            f"- [{get_attr(r, 'code')} | {get_attr(r, 'source_location') or 'Core'}] {get_attr(r, 'title')}: {get_attr(r, 'description')}"
+            for r in func_items
+        ]
+        nfr_lines = [
+            f"- [{get_attr(r, 'code')} | {str(get_attr(r, 'category')).upper()}] {get_attr(r, 'title')}: {get_attr(r, 'description')}"
+            for r in nfr_items
+        ]
+        sec6 = (
+            "FUNCTIONAL REQUIREMENTS (BY MODULE):\n"
+            + ("\n".join(fn_lines) if fn_lines else "- None confirmed yet.")
+            + "\n\nNON-FUNCTIONAL & SECURITY REQUIREMENTS:\n"
+            + ("\n".join(nfr_lines) if nfr_lines else "- None confirmed yet.")
+        )
+
+        rels = detected_context.get("relationships") or []
+        dep_lines = [
+            f"- {rel.get('source_code', '')} -> {rel.get('target_code', '')} ({rel.get('relationship_type', 'depends_on')}): {rel.get('explanation', '')}"
+            for rel in rels
+        ]
+        platforms = ", ".join(detected_context.get("target_platforms", [])) or "Web Application"
+        sec7 = (
+            f"Target Architecture / Platforms: {platforms}\n"
+            "Mapped Dependencies:\n"
+            + ("\n".join(dep_lines) if dep_lines else "- No inter-requirement dependencies mapped yet.")
+        )
+
+        rejected_delivs = [d for d in deliverables if get_attr(d, "approval_status", "") == "rejected"]
+        deferred_delivs = [d for d in deliverables if get_attr(d, "approval_status", "") == "deferred"]
+        sec8_parts = [f"In-Scope Confirmed Requirements: {len(confirmed_items)} item(s)."]
+        if suggested_items:
+            sec8_parts.append("AI-Suggested (Excluded Unless Approved):")
+            sec8_parts.extend(f"- [SUGGESTED] {get_attr(r, 'title')}" for r in suggested_items)
+        if deferred_delivs or rejected_delivs:
+            sec8_parts.append("Deferred / Out-of-Scope Deliverables:")
+            sec8_parts.extend(f"- [{str(get_attr(d, 'approval_status')).upper()}] {get_attr(d, 'title')}" for d in (deferred_delivs + rejected_delivs))
+        sec8 = "\n".join(sec8_parts)
+
+        sec9 = brief_fields.get("deliverables_summary") or "No deliverables defined yet."
+
+        c_lines = [f"- [CONSTRAINT] {get_attr(r, 'title')}: {get_attr(r, 'description')}" for r in constraint_items]
+        g_lines = [f"- [{str(get_attr(r, 'status')).upper()}] {get_attr(r, 'title')}: {get_attr(r, 'description')}" for r in (conflict_items + missing_items + ambiguous_items)]
+        r_text = brief_fields.get("risks_and_conflicts") or ""
+        sec10 = (
+            "CONSTRAINTS:\n" + ("\n".join(c_lines) if c_lines else "- None explicitly stated.")
+            + "\n\nCONFLICTS & MISSING SPECS:\n" + ("\n".join(g_lines) if g_lines else "- None.")
+            + (f"\n\nADDITIONAL RISK ANALYSIS:\n{r_text}" if r_text else "")
+        )
+
+        sec11 = brief_fields.get("timeline_and_budget") or "Timeline and budget unspecified."
+        sec12 = brief_fields.get("next_steps") or "Review open decisions and approve deliverables."
+
+        return [
+            ("1. Executive Summary", sec1),
+            ("2. Project Context & Objectives", sec2),
+            ("3. Confirmed Requirements", sec3),
+            ("4. Inferred Requirements & Assumptions", sec4),
+            ("5. Open Clarification Questions", sec5),
+            ("6. Functional & Non-Functional Requirements", sec6),
+            ("7. Dependencies & Architecture Considerations", sec7),
+            ("8. Scope & Out-of-Scope Items", sec8),
+            ("9. Deliverables & Acceptance Criteria", sec9),
+            ("10. Constraints, Risks & Conflicts", sec10),
+            ("11. Timeline & Budget", sec11),
+            ("12. Recommended Next Steps", sec12),
+        ]
 
     @staticmethod
     def _safe_category(val: str) -> str:

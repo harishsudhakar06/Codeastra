@@ -26,51 +26,60 @@ const SAMPLE_PRESETS: Array<{
   budget_range: string;
 }> = [
   {
-    id: "retail-bookstore",
-    label: "Retail Bookstore",
+    id: "wholesale-portal",
+    label: "B2B Wholesale & Inventory",
     raw_text:
-      "I need a modern website for my bookstore.\nStudents should be able to buy books online.\nIt should be ready quickly.",
-    stakeholder_notes: "Small campus academic bookshop looking for a practical launch.",
-    target_timeline: "Fast / urgent turnaround",
-    budget_range: "Lean starter budget",
+      "We need a B2B Wholesale & Inventory Portal for verified trade buyers and retail dealers.\nWholesale buyers should browse tiered bulk pricing, upload CSV purchase orders, and check real-time warehouse stock levels.\nWarehouse staff must scan barcode shipments, manage low-stock reorder thresholds, and generate GST invoices.\nCredit accounts need Net-30 credit limits approved by finance managers.\nThe portal must support desktop and tablet browsers cleanly.",
+    stakeholder_notes: "Buyers currently place repeat wholesale orders by phone and email.",
+    target_timeline: "10 weeks",
+    budget_range: "$45,000",
   },
   {
-    id: "edu-learning",
-    label: "EdTech Learning",
+    id: "logistics-fleet",
+    label: "Logistics & Fleet",
     raw_text:
-      "Build an application for students to learn, attend tests and check their performance.",
-    stakeholder_notes: "Students should review quiz scores; faculty curriculum details TBD.",
-    target_timeline: "Before next semester",
-    budget_range: "Mid-tier MVP",
+      "Build a multi-warehouse Logistics & Fleet Dispatch Portal.\nDispatchers must assign routes, track GPS shipments in real time, and log proof of delivery signatures.\nDrivers need a mobile-friendly manifest checklist and automated delay alerts when dock windows slip.",
+    stakeholder_notes: "Dispatch managers want automated SLA alerts; cold-chain temperature sensors under evaluation.",
+    target_timeline: "12 weeks",
+    budget_range: "$55,000",
+  },
+  {
+    id: "hospital-clinic",
+    label: "Healthcare & Clinic",
+    raw_text:
+      "Build a HIPAA patient clinic and outpatient portal where doctors review EHR records, manage e-prescriptions, and coordinate lab results.\nPatients should book appointments online and receive discharge instructions.\nBilling staff need insurance claim tracking and co-pay invoicing.",
+    stakeholder_notes: "HL7 FHIR integration with external lab partners should be phased if needed.",
+    target_timeline: "14 weeks",
+    budget_range: "$65,000",
+  },
+  {
+    id: "library-catalog",
+    label: "Public Library System",
+    raw_text:
+      "We need a modern library management portal where patrons search the MARC/ISBN catalog, place holds, renew borrowed items, and access digital e-books.\nLibrarians must manage acquisitions, issue member cards, track overdue fines, and run circulation reports.",
+    stakeholder_notes: "Self-checkout kiosk RFID integration may be included.",
+    target_timeline: "8 weeks",
+    budget_range: "$28,000",
   },
   {
     id: "mfg-monitoring",
-    label: "Manufacturing Monitor",
+    label: "Manufacturing Ops",
     raw_text:
-      "We need a system to monitor production and alert us when something goes wrong.",
-    stakeholder_notes: "Plant supervisors work across 3 rotating assembly line shifts.",
+      "We need a system to monitor production lines across 3 shifts, log OEE downtime alerts, track batch QA inspections, and trigger predictive maintenance tickets when machine telemetry exceeds thresholds.",
+    stakeholder_notes: "Plant supervisors want immediate downtime escalation via SMS or dashboard.",
     target_timeline: "8 weeks pilot",
     budget_range: "Industrial pilot",
   },
   {
-    id: "design-poster",
-    label: "Festival Poster",
-    raw_text: "Create a professional festival poster urgently.",
-    stakeholder_notes: "Needs both print standee and Instagram square formats.",
-    target_timeline: "Urgent (this week)",
-    budget_range: "Fixed creative brief",
-  },
-  {
     id: "b2b-saas",
-    label: "B2B SaaS (Complex)",
+    label: "Complex SaaS (With Conflicts)",
     raw_text: `We need a B2B SaaS procurement and invoice approval portal for our finance teams.
 Vendors must upload invoices and track payout status in real time.
 Managers need a role-based admin dashboard to approve invoices above $5,000.
 Make the application fast, modern, scalable, and user-friendly.
 External vendors should submit invoices with no login required, even though they need role-based vendor dashboards.
 We also want native iOS and Android apps alongside our web-only portal within 2 weeks on a very low budget.`,
-    stakeholder_notes:
-      "Finance currently tracks vendor approvals across email threads and shared spreadsheets.",
+    stakeholder_notes: "Finance currently tracks vendor approvals across email threads and shared spreadsheets.",
     target_timeline: "2 weeks (negotiable)",
     budget_range: "Limited MVP budget",
   },
@@ -310,12 +319,13 @@ export function ProjectRequestInputPage() {
             {result.certainty_score}%
           </div>
           <div style={{ fontSize: "0.875rem", lineHeight: 1.5 }}>
-            Found <strong>{result.confirmed_count}</strong> confirmed requirement(s),{" "}
-            <strong>{result.missing_count + result.ambiguous_count}</strong> item(s) needing
+            Found <strong>{result.confirmed_count}</strong> explicit confirmed requirement(s),{" "}
+            <strong>{result.inferred_count ?? 0}</strong> inferred assumption(s),{" "}
+            <strong>{result.missing_count + result.ambiguous_count}</strong> gap(s) needing
             clarification, <strong>{result.conflicting_count}</strong> conflict(s), and{" "}
-            <strong>{result.suggested_count}</strong> system suggestion(s). Prepared{" "}
+            <strong>{result.suggested_count}</strong> unapproved suggestion(s). Prepared{" "}
             <strong>{result.questions_generated}</strong> targeted clarification question(s) and
-            an initial project brief.
+            an initial 12-section project brief.
           </div>
           <div>
             <button

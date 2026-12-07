@@ -398,22 +398,26 @@ export function EditableProjectBriefPage() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Project Brief</h1>
+          <h1 className="page-title">Project Brief &amp; Export</h1>
           <p className="page-subtitle">
             {project.title} · Revision v{project.brief?.version ?? 1} ·{" "}
+            {project.confirmed_count} confirmed · {project.inferred_count ?? 0} inferred ·{" "}
             {autosaving
               ? "Saving draft..."
               : isDirty
               ? "Unsaved edits"
               : autosavedAt
               ? `Saved ${new Date(autosavedAt).toLocaleTimeString()}`
-              : "Structured brief ready"}
+              : "12-section PDF ready"}
           </p>
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <Link to={`/app/projects/${project.id}/deliverables`} className="btn btn-secondary btn-sm">
             Manage Deliverables
+          </Link>
+          <Link to={`/app/projects/${project.id}/review`} className="btn btn-secondary btn-sm">
+            Sign-Off &amp; Diff View
           </Link>
           <button
             type="button"
@@ -439,7 +443,7 @@ export function EditableProjectBriefPage() {
             disabled={exporting}
           >
             <FileDown size={14} />
-            <span>{exporting ? "Generating PDF..." : "Download PDF"}</span>
+            <span>{exporting ? "Generating 12-Section PDF..." : "Download PDF"}</span>
           </button>
         </div>
       </div>
@@ -447,10 +451,10 @@ export function EditableProjectBriefPage() {
       <GuidedWorkflow
         currentStage={6}
         project={project}
-        continueLabel="Continue: Export & Track"
+        continueLabel="Open Sign-Off & Full Export View"
         onContinue={handleContinueToFinalReview}
         onBack={handleBackSave}
-        customNeedsReview="Edit any section below or proceed straight to Export & Track to download the formatted PDF."
+        customNeedsReview="Review or edit brief groups below, download the full 12-section PDF anytime, or inspect the Sign-Off summary."
       />
 
       <div className="card card-compact" style={{ marginBottom: 20 }}>

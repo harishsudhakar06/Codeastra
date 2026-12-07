@@ -122,7 +122,7 @@ export function IntelligenceScorePanel({
         >
           <CertaintyMeter score={extractionConfidence} compact label="Extraction Confidence" />
           <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: 4 }}>
-            Confidence in parsing statements (not completeness).
+            {metricsBreakdown?.extraction_confidence?.formula || "Confidence in parsing explicit statements (not completeness)."}
           </div>
         </div>
 
@@ -136,7 +136,7 @@ export function IntelligenceScorePanel({
         >
           <CertaintyMeter score={requirementCompleteness} compact label="Requirement Completeness" />
           <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: 4 }}>
-            Confirmed scope vs missing specs, risks &amp; unresolved items.
+            {metricsBreakdown?.requirement_completeness?.formula || "Confirmed scope vs missing specs, inferred items & risks."}
           </div>
         </div>
 
@@ -188,7 +188,8 @@ export function IntelligenceScorePanel({
             />
           </div>
           <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: 4 }}>
-            Identified Risks: <strong>{riskDisplay}</strong> · Separate from parser confidence.
+            Identified Risks: <strong>{riskDisplay}</strong>
+            {metricsBreakdown?.conflict_severity?.formula ? ` · ${metricsBreakdown.conflict_severity.formula}` : " · Separate from parser confidence."}
           </div>
         </div>
 

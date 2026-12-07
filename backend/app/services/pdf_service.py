@@ -16,6 +16,7 @@ from reportlab.platypus import (
 )
 
 from app.models.project import Project
+from app.services.nlp.intelligence_pipeline import IntelligencePipeline
 
 
 def _safe(text: str | None) -> str:
@@ -106,6 +107,7 @@ def generate_project_brief_pdf(project: Project) -> bytes:
     confirmed_reqs = [
         r for r in project.requirements if r.status in {"confirmed", "client_selected"}
     ]
+    inferred_reqs = [r for r in project.requirements if r.status == "inferred"]
     open_issues = [
         r
         for r in project.requirements
@@ -127,6 +129,7 @@ def generate_project_brief_pdf(project: Project) -> bytes:
     all_delivs_approved = len(active_delivs) > 0 and len(approved_delivs) == len(active_delivs)
     is_fully_approved = (
         len(confirmed_reqs) > 0
+        and len(inferred_reqs) == 0
         and len(open_issues) == 0
         and len(open_qs) == 0
         and len(suggested_reqs) == 0
@@ -136,7 +139,7 @@ def generate_project_brief_pdf(project: Project) -> bytes:
     readiness_label = (
         "APPROVED PROJECT BRIEF (Ready for Delivery Kickoff)"
         if is_fully_approved
-        else "DRAFT // NOT APPROVED (Open Unresolved Decisions, Conflicts, or Unapproved Deliverables Remain)"
+        else "DRAFT // NOT APPROVED (Open Decisions, Inferred Items, Conflicts, or Unapproved Deliverables Remain)"
     )
 
     banner_bg = colors.HexColor("#ECFDF5") if is_fully_approved else colors.HexColor("#FFF7ED")
@@ -156,14 +159,14 @@ def generate_project_brief_pdf(project: Project) -> bytes:
     metrics_data = [
         [
             "Scope Certainty",
-            "Confirmed Reqs",
+            "Confirmed / Inferred",
             "Open Gaps / Risks",
             "Approved Deliverables",
             "Open / Deferred Qs",
         ],
         [
             f"{project.certainty_score}%",
-            str(len(confirmed_reqs)),
+            f"{len(confirmed_reqs)} / {len(inferred_reqs)}",
             str(len(open_issues)),
             f"{len(approved_delivs)}/{len(active_delivs)} ({deliv_pct})",
             str(len(open_qs)),
@@ -194,39 +197,53 @@ def generate_project_brief_pdf(project: Project) -> bytes:
     story.append(HRFlowable(width="100%", thickness=0.75, color=border_gray))
 
     brief = project.brief
-    if brief:
-        sections = [
-            ("1. Project Overview & Objectives", brief.executive_summary),
-            ("2. Project Context, Stakeholders & Domain Profile", brief.project_context),
-            ("3. Confirmed Scope, Functional & Non-Functional Requirements, Constraints & Dependencies", brief.confirmed_scope),
-            ("4. Unresolved Questions & Outstanding Decisions", brief.open_questions_summary),
-            ("5. Assumptions, Risks, Conflicts & Unapproved Suggestions", brief.risks_and_conflicts),
-            ("6. Deliverables & Acceptance Criteria", brief.deliverables_summary),
-            ("7. Timeline & Budget Information", brief.timeline_and_budget),
-            ("8. Recommended Next Steps", brief.next_steps),
-        ]
-        for heading, content in sections:
-            story.append(Paragraph(heading, section_style))
-            story.append(Paragraph(_safe(content or "Not specified."), body_style))
+    brief_fields = (
+        {
+            "executive_summary": brief.executive_summary,
+            "project_context": brief.project_context,
+            "confirmed_scope": brief.confirmed_scope,
+            "open_questions_summary": brief.open_questions_summary,
+            "risks_and_conflicts": brief.risks_and_conflicts,
+            "deliverables_summary": brief.deliverables_summary,
+            "timeline_and_budget": brief.timeline_and_budget,
+            "next_steps": brief.next_steps,
+        }
+        if brief
+        else {}
+    )
+    sections_12 = IntelligencePipeline.build_12_section_brief(
+        project_title=project.title,
+        domain=project.domain,
+        detected_context=project.detected_context or {},
+        requirements=project.requirements,
+        questions=project.clarifications,
+        deliverables=project.deliverables,
+        brief_fields=brief_fields,
+    )
+    for heading, content in sections_12:
+        story.append(Paragraph(heading, section_style))
+        story.append(Paragraph(_safe(content or "Not specified."), body_style))
 
-    # Structured Requirements Provenance Table
+    # Structured Requirements Provenance Ledger
     if project.requirements:
         story.append(Spacer(1, 8))
-        story.append(Paragraph("9. Requirements Provenance Ledger", section_style))
+        story.append(Paragraph("13. Requirements Provenance Ledger", section_style))
         story.append(
             Paragraph(
-                "Note: Items marked 'Suggested' are system-generated recommendations and are NOT "
-                "client-confirmed scope.",
+                "Note: Items marked 'INFERRED' or 'SUGGESTED' are NOT client-confirmed scope until explicitly confirmed.",
                 subtitle_style,
             )
         )
-        req_rows = [["Code", "Requirement", "Category", "Status"]]
+        req_rows = [["Code", "Requirement & Source Quote", "Module / Priority", "Status"]]
         for req in project.requirements:
+            quote = getattr(req, "source_statement", "") or ""
+            loc = getattr(req, "source_location", "") or ""
+            quote_html = f"<br/><i>Source: {_safe(quote[:180])}</i>" if quote else ""
             req_rows.append(
                 [
                     Paragraph(_safe(req.code), body_style),
-                    Paragraph(f"<b>{_safe(req.title)}</b><br/>{_safe(req.description)}", body_style),
-                    Paragraph(_safe(req.category.replace("_", " ").title()), body_style),
+                    Paragraph(f"<b>{_safe(req.title)}</b><br/>{_safe(req.description)}{quote_html}", body_style),
+                    Paragraph(_safe(f"{loc or req.category.replace('_', ' ').title()}\n({req.priority.upper()})"), body_style),
                     Paragraph(_safe(req.status.replace("_", " ").upper()), body_style),
                 ]
             )
@@ -256,12 +273,14 @@ def generate_project_brief_pdf(project: Project) -> bytes:
     # Deliverables Table
     if project.deliverables:
         story.append(Spacer(1, 10))
-        story.append(Paragraph("10. Deliverables Checklist", section_style))
-        del_rows = [["Done", "Deliverable", "Phase", "Target"]]
+        story.append(Paragraph("14. Deliverables Checklist", section_style))
+        del_rows = [["Approval / Done", "Deliverable & Acceptance Criteria", "Module / Phase", "Target"]]
         for d in project.deliverables:
+            ap_status = str(getattr(d, "approval_status", "proposed")).upper()
+            done_tag = "DONE" if d.is_completed else "OPEN"
             del_rows.append(
                 [
-                    Paragraph("YES" if d.is_completed else "NO", body_style),
+                    Paragraph(f"<b>{_safe(ap_status)}</b><br/>({done_tag})", body_style),
                     Paragraph(f"<b>{_safe(d.title)}</b><br/>{_safe(d.acceptance_criteria)}", body_style),
                     Paragraph(_safe(d.phase), body_style),
                     Paragraph(_safe(d.due_label), body_style),
@@ -269,7 +288,7 @@ def generate_project_brief_pdf(project: Project) -> bytes:
             )
         del_table = Table(
             del_rows,
-            colWidths=[0.55 * inch, 4.15 * inch, 1.35 * inch, 1.0 * inch],
+            colWidths=[0.95 * inch, 3.75 * inch, 1.35 * inch, 1.0 * inch],
             repeatRows=1,
         )
         del_table.setStyle(

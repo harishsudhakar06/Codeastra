@@ -19,11 +19,14 @@ from app.schemas.project import (
     AlternativeActionRequest,
     AnalysisRunResponse,
     BriefSyncResolveRequest,
+    BulkActionResultResponse,
     ClarificationAnswerRequest,
     ClarificationBatchRequest,
+    ClarificationBulkActionRequest,
     ClarificationModeUpdate,
     DashboardResponse,
     DeliverableApprovalRequest,
+    DeliverableBulkActionRequest,
     DeliverableCreate,
     DeliverableUpdate,
     DomainCorrectionRequest,
@@ -34,6 +37,7 @@ from app.schemas.project import (
     ProjectSummaryResponse,
     ProjectUpdate,
     PrototypeActionRequest,
+    RequirementBulkActionRequest,
     RequirementCreate,
     RequirementUpdate,
 )
@@ -66,24 +70,38 @@ class ProjectService:
         reqs = project.requirements or []
         questions = project.clarifications or []
         requests = project.requests or []
+        deliverables = project.deliverables or []
 
         s1 = bool(project.title and len(project.title.strip()) >= 3)
         s2 = s1 and len(requests) > 0 and any(bool(r.raw_text.strip()) for r in requests)
         s3 = s2 and len(reqs) > 0
         pending_qs = sum(1 for q in questions if q.status == "pending")
+        deferred_qs = sum(1 for q in questions if q.status in {"deferred", "dismissed"})
         critical_pending_qs = sum(
             1 for q in questions if q.status == "pending" and q.priority == "critical"
         )
-        s4 = s3 and pending_qs == 0
-        s5 = s4 and bool(project.deliverables_confirmed)
+        # Deferred or dismissed clarification questions MUST NOT count as resolved!
+        s4 = s3 and pending_qs == 0 and deferred_qs == 0
+        approved_delivs = sum(
+            1
+            for d in deliverables
+            if getattr(d, "approval_status", None) in {"approved", "implemented", "verified"}
+            or (getattr(d, "approval_status", None) is None and d.is_confirmed)
+        )
+        s5 = (
+            s3
+            and critical_pending_qs == 0
+            and bool(project.deliverables_confirmed)
+            and (len(deliverables) == 0 or approved_delivs >= 1)
+        )
         s6 = s5 and project.brief is not None and bool(project.brief_reviewed)
         s7 = s6 and (project.workflow_stage or 1) >= 7
 
         flags = [s1, s2, s3, s4, s5, s6, s7]
         completed_stages = [idx for idx, done in enumerate(flags, start=1) if done]
 
-        # Unlock smoothly without mandatory review-checkbox gates; only block Stage 5+ when
-        # genuinely essential (critical) clarification questions remain unanswered.
+        # Unlock smoothly without mandatory checkbox walls; only block Stage 5+ when
+        # genuinely essential (critical) clarification questions remain open.
         if not s1:
             max_unlocked = 1
         elif not s2:
@@ -110,6 +128,7 @@ class ProjectService:
         deliverables = project.deliverables or []
 
         confirmed_count = sum(1 for r in reqs if r.status in {"confirmed", "client_selected"})
+        inferred_count = sum(1 for r in reqs if r.status == "inferred")
         open_issues_count = sum(
             1 for r in reqs if r.status in {"missing", "ambiguous", "conflicting", "unresolved"}
         )
@@ -124,6 +143,15 @@ class ProjectService:
             for d in deliverables
             if getattr(d, "approval_status", None) in {"approved", "implemented", "verified"}
             or (getattr(d, "approval_status", None) is None and d.is_confirmed)
+        )
+        deliv_deferred = sum(
+            1 for d in deliverables if getattr(d, "approval_status", "proposed") == "deferred"
+        )
+        deliv_rejected = sum(
+            1 for d in deliverables if getattr(d, "approval_status", "proposed") == "rejected"
+        )
+        deliv_verified = sum(
+            1 for d in deliverables if getattr(d, "approval_status", "proposed") == "verified"
         )
 
         metrics = cls.pipeline.compute_intelligence_metrics(
@@ -168,29 +196,50 @@ class ProjectService:
             created_at=project.created_at,
             updated_at=project.updated_at,
             confirmed_count=confirmed_count,
+            inferred_count=inferred_count,
             pending_questions_count=pending_q_count,
             deferred_questions_count=deferred_q_count,
             open_issues_count=open_issues_count,
             unapproved_suggestions_count=unapproved_suggestions_count,
             deliverables_completed=deliv_done,
             deliverables_confirmed_count=deliv_confirmed,
+            deliverables_deferred_count=deliv_deferred,
+            deliverables_rejected_count=deliv_rejected,
+            deliverables_verified_count=deliv_verified,
             deliverables_total=len(deliverables),
         )
 
     @staticmethod
     def create_project(db: Session, user: User, payload: ProjectCreate) -> Project:
         team_user = db.query(User).filter(User.role == "team").first()
+        requested_domain = (payload.domain or "Auto-detect").strip() or "Auto-detect"
+        custom_dom = (payload.custom_domain or "").strip()
+        effective_domain = (
+            custom_dom
+            if requested_domain.lower() in {"custom", "custom domain"} and custom_dom
+            else requested_domain
+        )
+        initial_ctx: dict = {}
+        if payload.subdomain and payload.subdomain.strip():
+            initial_ctx["subdomain"] = payload.subdomain.strip()
+        if payload.secondary_domains:
+            initial_ctx["secondary_domains"] = [
+                d.strip() for d in payload.secondary_domains if d and d.strip()
+            ]
+        if custom_dom:
+            initial_ctx["custom_domain"] = custom_dom
+
         project = Project(
             title=payload.title.strip(),
             client_name=payload.client_name.strip() or user.organization or user.full_name,
-            domain=payload.domain.strip() or "Auto-detect",
+            domain=effective_domain,
             summary=payload.summary.strip(),
             status="draft",
             certainty_score=0,
             workflow_stage=2,
             deliverables_confirmed=False,
             brief_reviewed=False,
-            detected_context={},
+            detected_context=initial_ctx,
             owner_id=user.id,
             assigned_team_id=team_user.id if team_user else None,
         )
@@ -231,11 +280,28 @@ class ProjectService:
         if payload.client_name is not None:
             project.client_name = payload.client_name.strip()
         if payload.domain is not None:
-            project.domain = payload.domain.strip()
+            dom = payload.domain.strip()
+            custom_dom = (payload.custom_domain or "").strip() if payload.custom_domain else ""
+            project.domain = (
+                custom_dom
+                if dom.lower() in {"custom", "custom domain"} and custom_dom
+                else dom
+            )
+        elif payload.custom_domain is not None and payload.custom_domain.strip():
+            project.domain = payload.custom_domain.strip()
         if payload.summary is not None:
             project.summary = payload.summary.strip()
         if payload.status is not None:
             project.status = payload.status
+        if payload.subdomain is not None or payload.secondary_domains is not None or payload.custom_domain is not None:
+            ctx = dict(project.detected_context or {})
+            if payload.subdomain is not None:
+                ctx["subdomain"] = payload.subdomain.strip()
+            if payload.secondary_domains is not None:
+                ctx["secondary_domains"] = [d.strip() for d in payload.secondary_domains if d and d.strip()]
+            if payload.custom_domain is not None:
+                ctx["custom_domain"] = payload.custom_domain.strip()
+            project.detected_context = ctx
 
         ProjectService._log_activity(
             db,
@@ -312,8 +378,22 @@ class ProjectService:
         payload: DomainCorrectionRequest,
     ) -> Project:
         old_domain = project.domain
-        new_domain = payload.domain.strip()
+        raw_dom = payload.domain.strip()
+        custom_dom = (payload.custom_domain or "").strip() if payload.custom_domain else ""
+        new_domain = (
+            custom_dom
+            if raw_dom.lower() in {"custom", "custom domain"} and custom_dom
+            else raw_dom
+        )
         project.domain = new_domain
+        ctx_existing = dict(project.detected_context or {})
+        if payload.subdomain is not None:
+            ctx_existing["subdomain"] = payload.subdomain.strip()
+        if payload.secondary_domains is not None:
+            ctx_existing["secondary_domains"] = [d.strip() for d in payload.secondary_domains if d and d.strip()]
+        if custom_dom:
+            ctx_existing["custom_domain"] = custom_dom
+        project.detected_context = ctx_existing
 
         cls._log_activity(
             db,
@@ -358,7 +438,18 @@ class ProjectService:
             db.flush()
             db.refresh(project)
 
-            project.detected_context = result.detected_context
+            merged_ctx = dict(result.detected_context or {})
+            if ctx_existing.get("subdomain"):
+                merged_ctx["subdomain"] = ctx_existing["subdomain"]
+            if ctx_existing.get("secondary_domains"):
+                sec_list = list(merged_ctx.get("secondary_domains") or [])
+                for sd in ctx_existing["secondary_domains"]:
+                    if sd not in sec_list and sd != new_domain:
+                        sec_list.append(sd)
+                merged_ctx["secondary_domains"] = sec_list
+            if ctx_existing.get("custom_domain"):
+                merged_ctx["custom_domain"] = ctx_existing["custom_domain"]
+            project.detected_context = merged_ctx
             project.alternatives = result.alternatives
             project.prototype_concepts = result.prototype_concepts
             existing_titles_lower = {r.title.lower() for r in project.requirements}
@@ -528,8 +619,20 @@ class ProjectService:
         db.add(req_record)
         db.flush()
 
+        prior_ctx = dict(project.detected_context or {})
         project.domain = result.domain
-        project.detected_context = result.detected_context
+        merged_req_ctx = dict(result.detected_context or {})
+        if prior_ctx.get("subdomain") and not merged_req_ctx.get("subdomain"):
+            merged_req_ctx["subdomain"] = prior_ctx["subdomain"]
+        if prior_ctx.get("secondary_domains"):
+            sec_list = list(merged_req_ctx.get("secondary_domains") or [])
+            for sd in prior_ctx["secondary_domains"]:
+                if sd not in sec_list and sd != result.domain:
+                    sec_list.append(sd)
+            merged_req_ctx["secondary_domains"] = sec_list
+        if prior_ctx.get("custom_domain"):
+            merged_req_ctx["custom_domain"] = prior_ctx["custom_domain"]
+        project.detected_context = merged_req_ctx
         project.alternatives = result.alternatives
         project.prototype_concepts = result.prototype_concepts
         if not project.summary:
@@ -761,6 +864,7 @@ class ProjectService:
             request=ProjectRequestResponse.model_validate(req_record),
             extracted_count=len(created_reqs),
             confirmed_count=sum(1 for r in created_reqs if r.status in {"confirmed", "client_selected"}),
+            inferred_count=sum(1 for r in created_reqs if r.status == "inferred"),
             suggested_count=sum(1 for r in created_reqs if r.status == "suggested"),
             missing_count=sum(1 for r in created_reqs if r.status == "missing"),
             ambiguous_count=sum(1 for r in created_reqs if r.status == "ambiguous"),
@@ -795,7 +899,7 @@ class ProjectService:
         is_defer_or_dismiss = (
             payload.defer
             or payload.dismiss
-            or requested_status in {"deferred", "dismissed", "rejected", "unresolved", "not_applicable"}
+            or requested_status in {"deferred", "dismissed", "rejected", "unresolved", "not_applicable", "cancelled"}
         )
 
         if is_defer_or_dismiss:
@@ -807,8 +911,13 @@ class ProjectService:
                 next_q_status = requested_status or "deferred"
 
             question.status = next_q_status
-            question.answered_by_id = user.id
-            question.answered_at = utcnow()
+            if next_q_status == "not_applicable":
+                question.answered_by_id = user.id
+                question.answered_at = utcnow()
+            else:
+                # Deferred/dismissed/cancelled items remain unresolved — NEVER stamp answered_at!
+                question.answered_by_id = user.id
+                question.answered_at = None
             prefs = dict(getattr(project, "interaction_preferences", None) or {})
             prefs["skip_count"] = int(prefs.get("skip_count", 0) or 0) + 1
             project.interaction_preferences = prefs
@@ -1254,11 +1363,10 @@ class ProjectService:
             )
             .all()
         )
-        now = utcnow()
         for q in pending_qs:
             q.status = "deferred"
             q.answered_by_id = user.id
-            q.answered_at = now
+            q.answered_at = None
             if q.requirement_id:
                 req = db.query(Requirement).filter(Requirement.id == q.requirement_id).first()
                 if req and req.status in {"missing", "ambiguous", "conflicting"}:
@@ -1464,7 +1572,18 @@ class ProjectService:
         wf = cls.compute_workflow_state(project)
         if wf.get("critical_pending_count", 0) > 0:
             raise BadRequestError(
-                "Answer or explicitly mark as pending all essential (critical) clarification questions before finalizing deliverables."
+                "Answer or explicitly resolve all essential (critical) clarification questions before finalizing deliverables."
+            )
+
+        approved_count = sum(
+            1
+            for d in (project.deliverables or [])
+            if getattr(d, "approval_status", None) in {"approved", "implemented", "verified"}
+            or (getattr(d, "approval_status", None) is None and d.is_confirmed)
+        )
+        if project.deliverables and approved_count == 0:
+            raise BadRequestError(
+                "Approve at least one deliverable before confirming deliverables scope. Items marked 'Proposed' or 'Deferred' cannot be confirmed with 0 approved items."
             )
 
         # IMPORTANT: Do NOT auto-promote `proposed` deliverables to `approved`!
@@ -1474,9 +1593,6 @@ class ProjectService:
 
         cls._recalculate_project_state(db, project)
         cls._sync_project_brief(db, project, user)
-        approved_count = sum(
-            1 for d in project.deliverables if d.approval_status in {"approved", "implemented", "verified"}
-        )
         cls._log_activity(
             db,
             project_id=project.id,
@@ -1490,6 +1606,246 @@ class ProjectService:
         db.commit()
         db.refresh(project)
         return project
+
+    @classmethod
+    def bulk_requirement_action(
+        cls,
+        db: Session,
+        project: Project,
+        user: User,
+        payload: RequirementBulkActionRequest,
+    ) -> BulkActionResultResponse:
+        target_ids = set(payload.requirement_ids or [])
+        candidates = [
+            r
+            for r in (project.requirements or [])
+            if (not target_ids or r.id in target_ids)
+        ]
+        updated_ids: list[str] = []
+        skipped_reasons: list[dict] = []
+
+        for req in candidates:
+            if payload.action == "confirm_explicit":
+                if req.status in {"inferred", "suggested", "conflicting", "missing", "ambiguous", "unresolved"} or req.source in {"system_inferred", "system_suggested"}:
+                    skipped_reasons.append(
+                        {
+                            "id": req.id,
+                            "code": req.code,
+                            "reason": f"Skipped {req.code} ({req.status}): inferred, conflicting, missing, or AI-suggested items require explicit individual review or 'Authorize Inferred'.",
+                        }
+                    )
+                    continue
+                req.status = "confirmed"
+                req.approval_status = "approved"
+                req.rationale = payload.notes.strip() or f"Bulk-confirmed explicit requirement by {user.full_name}."
+                updated_ids.append(req.id)
+            elif payload.action == "authorize_inferred":
+                if req.status != "inferred":
+                    skipped_reasons.append(
+                        {"id": req.id, "code": req.code, "reason": f"Skipped {req.code}: status is '{req.status}', not 'inferred'."}
+                    )
+                    continue
+                req.status = "confirmed"
+                req.approval_status = "approved"
+                req.provenance = "client_clarification"
+                req.rationale = payload.notes.strip() or f"Inferred assumption explicitly authorized by {user.full_name}."
+                updated_ids.append(req.id)
+            elif payload.action == "set_priority":
+                if not payload.priority:
+                    raise BadRequestError("Priority is required for set_priority bulk action.")
+                req.priority = payload.priority
+                updated_ids.append(req.id)
+            elif payload.action == "set_status":
+                if not payload.status:
+                    raise BadRequestError("Status is required for set_status bulk action.")
+                if payload.status in {"confirmed", "client_selected"} and req.status in {"conflicting", "suggested"}:
+                    skipped_reasons.append(
+                        {"id": req.id, "code": req.code, "reason": f"Skipped {req.code}: conflicting or AI-suggested items cannot be bulk-confirmed directly."}
+                    )
+                    continue
+                req.status = payload.status
+                if payload.status in {"confirmed", "client_selected"}:
+                    req.approval_status = "approved"
+                updated_ids.append(req.id)
+            elif payload.action == "delete_selected":
+                if not target_ids:
+                    raise BadRequestError("Select specific requirement IDs before bulk delete.")
+                db.delete(req)
+                updated_ids.append(req.id)
+
+        if updated_ids:
+            db.flush()
+            db.refresh(project)
+            cls._recalculate_project_state(db, project)
+            cls._sync_project_brief(db, project, user)
+            cls._log_activity(
+                db,
+                project_id=project.id,
+                actor=user,
+                action_type=f"bulk_requirement_{payload.action}",
+                summary=f"Bulk requirement action '{payload.action}': {len(updated_ids)} updated, {len(skipped_reasons)} skipped.",
+            )
+            db.commit()
+
+        return BulkActionResultResponse(
+            action=payload.action,
+            updated_count=len(updated_ids),
+            skipped_count=len(skipped_reasons),
+            updated_ids=updated_ids,
+            skipped_reasons=skipped_reasons[:20],
+            message=(
+                f"Updated {len(updated_ids)} requirement(s)"
+                + (f" ({len(skipped_reasons)} protected/skipped)." if skipped_reasons else ".")
+            ),
+        )
+
+    @classmethod
+    def bulk_clarification_action(
+        cls,
+        db: Session,
+        project: Project,
+        user: User,
+        payload: ClarificationBulkActionRequest,
+    ) -> BulkActionResultResponse:
+        target_ids = set(payload.question_ids or [])
+        candidates = [
+            q
+            for q in (project.clarifications or [])
+            if (not target_ids or q.id in target_ids) and q.status == "pending"
+        ]
+        updated_ids: list[str] = []
+        skipped_reasons: list[dict] = []
+
+        for q in candidates:
+            if payload.action == "defer_optional":
+                if q.priority == "critical":
+                    skipped_reasons.append(
+                        {"id": q.id, "reason": f"Skipped essential critical question: {q.question_text[:80]}"}
+                    )
+                    continue
+                q.status = "deferred"
+                q.answered_by_id = user.id
+                q.answered_at = None
+                if q.requirement_id:
+                    req = db.query(Requirement).filter(Requirement.id == q.requirement_id).first()
+                    if req and req.status in {"missing", "ambiguous", "conflicting"}:
+                        req.status = "unresolved"
+                        req.approval_status = "deferred"
+                updated_ids.append(q.id)
+            elif payload.action == "mark_not_applicable":
+                q.status = "not_applicable"
+                q.answered_by_id = user.id
+                q.answered_at = utcnow()
+                if payload.reason.strip():
+                    q.answer_text = payload.reason.strip()
+                updated_ids.append(q.id)
+            elif payload.action == "cancel":
+                q.status = "cancelled"
+                q.answered_by_id = user.id
+                q.answered_at = None
+                if payload.reason.strip():
+                    q.answer_text = payload.reason.strip()
+                updated_ids.append(q.id)
+
+        if updated_ids:
+            db.flush()
+            db.refresh(project)
+            cls._recalculate_project_state(db, project)
+            cls._sync_project_brief(db, project, user)
+            cls._log_activity(
+                db,
+                project_id=project.id,
+                actor=user,
+                action_type=f"bulk_clarification_{payload.action}",
+                summary=f"Bulk clarification action '{payload.action}': {len(updated_ids)} updated, {len(skipped_reasons)} skipped.",
+            )
+            db.commit()
+
+        return BulkActionResultResponse(
+            action=payload.action,
+            updated_count=len(updated_ids),
+            skipped_count=len(skipped_reasons),
+            updated_ids=updated_ids,
+            skipped_reasons=skipped_reasons[:20],
+            message=f"Updated {len(updated_ids)} clarification question(s)" + (f" ({len(skipped_reasons)} essential skipped)." if skipped_reasons else "."),
+        )
+
+    @classmethod
+    def bulk_deliverable_action(
+        cls,
+        db: Session,
+        project: Project,
+        user: User,
+        payload: DeliverableBulkActionRequest,
+    ) -> BulkActionResultResponse:
+        target_ids = set(payload.deliverable_ids or [])
+        phase_filter = (payload.phase or "").strip().lower()
+        candidates = [
+            d
+            for d in (project.deliverables or [])
+            if (not target_ids or d.id in target_ids)
+            and (not phase_filter or (d.phase or "").strip().lower() == phase_filter)
+        ]
+        updated_ids: list[str] = []
+        skipped_reasons: list[dict] = []
+        brief_ver = project.brief.version if project.brief else 1
+
+        for deliv in candidates:
+            prev_status = deliv.approval_status or ("approved" if deliv.is_confirmed else "proposed")
+            if payload.action in {"approve", "defer", "reject", "verify"}:
+                next_status = (
+                    "approved"
+                    if payload.action == "approve"
+                    else "deferred"
+                    if payload.action == "defer"
+                    else "rejected"
+                    if payload.action == "reject"
+                    else "verified"
+                )
+                if payload.action == "verify" and prev_status == "proposed":
+                    skipped_reasons.append(
+                        {"id": deliv.id, "code": deliv.code, "reason": f"Skipped {deliv.code}: must be approved before verification."}
+                    )
+                    continue
+                deliv.approval_status = next_status
+                deliv.is_confirmed = next_status in {"approved", "implemented", "verified"}
+                deliv.source = "confirmed_scope" if deliv.is_confirmed else "proposed_checklist"
+                deliv.approval_history = cls._append_approval_history(
+                    deliv.approval_history,
+                    "bulk_approval_decision",
+                    user,
+                    prev_status,
+                    next_status,
+                    brief_ver,
+                    payload.notes or f"Bulk action '{payload.action}' ({prev_status} -> {next_status}).",
+                )
+                updated_ids.append(deliv.id)
+            elif payload.action == "mark_completed":
+                deliv.is_completed = True
+                updated_ids.append(deliv.id)
+
+        if updated_ids:
+            db.flush()
+            db.refresh(project)
+            cls._recalculate_project_state(db, project)
+            cls._sync_project_brief(db, project, user)
+            cls._log_activity(
+                db,
+                project_id=project.id,
+                actor=user,
+                action_type=f"bulk_deliverable_{payload.action}",
+                summary=f"Bulk deliverable action '{payload.action}': {len(updated_ids)} updated.",
+            )
+            db.commit()
+
+        return BulkActionResultResponse(
+            action=payload.action,
+            updated_count=len(updated_ids),
+            skipped_count=len(skipped_reasons),
+            updated_ids=updated_ids,
+            skipped_reasons=skipped_reasons[:20],
+            message=f"Updated {len(updated_ids)} deliverable(s).",
+        )
 
     @classmethod
     def delete_deliverable(
@@ -1738,6 +2094,7 @@ class ProjectService:
 
         status_breakdown = {
             "confirmed": 0,
+            "inferred": 0,
             "client_selected": 0,
             "missing": 0,
             "ambiguous": 0,
