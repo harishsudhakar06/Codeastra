@@ -63,6 +63,7 @@ export function DeliverablesChecklistPage() {
         return;
       }
       if (!options?.silent) {
+        setProject(null);
         setLoading(true);
         setError("");
       }

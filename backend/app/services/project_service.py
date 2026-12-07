@@ -104,10 +104,8 @@ class ProjectService:
         # genuinely essential (critical) clarification questions remain open.
         if not s1:
             max_unlocked = 1
-        elif not s2:
+        elif not s2 or not s3:
             max_unlocked = 2
-        elif not s3:
-            max_unlocked = 3
         elif critical_pending_qs > 0:
             max_unlocked = 4
         else:

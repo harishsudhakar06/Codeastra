@@ -16,8 +16,8 @@ import {
   Users,
   X,
 } from "lucide-react";
-import React, { useState } from "react";
-import { Link, NavLink, useNavigate, useParams } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { Link, NavLink, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useProjectWorkspace } from "../context/ProjectContext";
 import { getResumeStagePath } from "../utils/workflow";
@@ -28,12 +28,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { projects, activeProjectId, setActiveProjectId, unreadNotifications } =
     useProjectWorkspace();
   const { projectId: routeProjectId } = useParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  const currentProjectId = routeProjectId || activeProjectId || projects[0]?.id || "";
-  const activeProject = projects.find((p) => p.id === currentProjectId);
+  const isCreatingNew = location.pathname === "/app/projects/new";
+  const currentProjectId = isCreatingNew
+    ? ""
+    : routeProjectId || activeProjectId || projects[0]?.id || "";
+  const activeProject = isCreatingNew
+    ? undefined
+    : projects.find((p) => p.id === currentProjectId);
   const maxUnlocked = activeProject?.max_unlocked_stage ?? 1;
+
+  useEffect(() => {
+    if (routeProjectId && routeProjectId !== activeProjectId) {
+      setActiveProjectId(routeProjectId);
+    }
+  }, [routeProjectId, activeProjectId, setActiveProjectId]);
 
   const projectLink = (subpath: string, fallback: string) =>
     currentProjectId ? `/app/projects/${currentProjectId}/${subpath}` : fallback;
@@ -128,7 +140,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 { stage: 6, label: "5. Project Brief & Export", to: projectLink("brief", "/app/brief"), icon: FileEdit },
               ].map((item) => {
                 const Icon = item.icon;
-                const isLocked = Boolean(activeProject && item.stage > maxUnlocked);
+                const isLocked =
+                  item.stage === 1
+                    ? false
+                    : !activeProject || item.stage > maxUnlocked;
                 if (isLocked) {
                   return (
                     <span
@@ -163,27 +178,56 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 );
               })}
 
-              <NavLink
-                to={projectLink("deliverables", "/app/deliverables")}
-                className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
-                onClick={closeMobile}
-              >
-                <span className="sidebar-link-main">
-                  <CheckSquare size={17} />
-                  <span>Deliverables &amp; Criteria</span>
-                </span>
-              </NavLink>
+              {!activeProject || maxUnlocked < 3 ? (
+                <>
+                  <span
+                    className="sidebar-link"
+                    style={{ opacity: 0.45, cursor: "not-allowed" }}
+                    title="Complete Step 2 (Analyze Request) first"
+                  >
+                    <span className="sidebar-link-main">
+                      <CheckSquare size={17} />
+                      <span>Deliverables &amp; Criteria</span>
+                    </span>
+                    <Lock size={13} aria-hidden="true" />
+                  </span>
+                  <span
+                    className="sidebar-link"
+                    style={{ opacity: 0.45, cursor: "not-allowed" }}
+                    title="Create a project and run analysis first"
+                  >
+                    <span className="sidebar-link-main">
+                      <History size={17} />
+                      <span>Version History</span>
+                    </span>
+                    <Lock size={13} aria-hidden="true" />
+                  </span>
+                </>
+              ) : (
+                <>
+                  <NavLink
+                    to={projectLink("deliverables", "/app/deliverables")}
+                    className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
+                    onClick={closeMobile}
+                  >
+                    <span className="sidebar-link-main">
+                      <CheckSquare size={17} />
+                      <span>Deliverables &amp; Criteria</span>
+                    </span>
+                  </NavLink>
 
-              <NavLink
-                to={projectLink("history", "/app/history")}
-                className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
-                onClick={closeMobile}
-              >
-                <span className="sidebar-link-main">
-                  <History size={17} />
-                  <span>Version History</span>
-                </span>
-              </NavLink>
+                  <NavLink
+                    to={projectLink("history", "/app/history")}
+                    className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
+                    onClick={closeMobile}
+                  >
+                    <span className="sidebar-link-main">
+                      <History size={17} />
+                      <span>Version History</span>
+                    </span>
+                  </NavLink>
+                </>
+              )}
             </div>
           </div>
 

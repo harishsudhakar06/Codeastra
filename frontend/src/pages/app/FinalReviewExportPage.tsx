@@ -34,6 +34,7 @@ export function FinalReviewExportPage() {
       return;
     }
     let active = true;
+    setProject(null);
     setLoading(true);
     setError("");
     api

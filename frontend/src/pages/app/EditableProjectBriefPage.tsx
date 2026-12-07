@@ -142,6 +142,7 @@ export function EditableProjectBriefPage() {
       return;
     }
     let active = true;
+    setProject(null);
     setLoading(true);
     setError("");
     setMessage("");

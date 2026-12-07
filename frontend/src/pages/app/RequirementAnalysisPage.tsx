@@ -130,10 +130,12 @@ export function RequirementAnalysisPage() {
 
   const loadProject = async (options?: { silent?: boolean }) => {
     if (!projectId) {
+      setProject(null);
       setLoading(false);
       return;
     }
     if (!options?.silent) {
+      setProject(null);
       setLoading(true);
     }
     setError("");
@@ -219,6 +221,20 @@ export function RequirementAnalysisPage() {
 
   if (loading) return <div className="card">Loading requirement analysis...</div>;
   if (error || !project) return <div className="alert alert-error">{error || "Project unavailable."}</div>;
+  if (project.requests.length === 0 || project.requirements.length === 0) {
+    return (
+      <EmptyState
+        icon={ListChecks}
+        title="Complete Step 2 (Add Client Request) first"
+        description="Step 3 analyzes the output from Step 2. Submit and analyze a client request before inspecting requirements."
+        action={
+          <Link to={`/app/projects/${project.id}/request`} className="btn btn-primary">
+            Go to Step 2: Add Client Request
+          </Link>
+        }
+      />
+    );
+  }
 
   const handleStatusChange = async (req: Requirement, nextStatus: RequirementStatus) => {
     try {

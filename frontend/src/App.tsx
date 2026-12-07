@@ -38,11 +38,25 @@ function RoleDashboardRedirect() {
 function StageGuard({ stage, children }: { stage: number; children: React.ReactNode }) {
   const { projectId: routeId } = useParams();
   const { projects, activeProjectId, loadingProjects } = useProjectWorkspace();
-  if (loadingProjects) return <>{children}</>;
+  if (loadingProjects) {
+    return <div className="card">Verifying project workflow step...</div>;
+  }
 
   const targetId = routeId || activeProjectId || projects[0]?.id;
+  if (!targetId) {
+    return <Navigate to="/app/projects/new" replace />;
+  }
   const project = projects.find((p) => p.id === targetId);
-  if (project && stage > project.max_unlocked_stage && !project.completed_stages.includes(stage)) {
+  if (!project) {
+    return <Navigate to="/app/client-dashboard" replace />;
+  }
+  if (stage >= 3 && !project.completed_stages.includes(2)) {
+    return <Navigate to={getStagePath(2, project.id)} replace />;
+  }
+  if (stage >= 4 && !project.completed_stages.includes(3)) {
+    return <Navigate to={getStagePath(3, project.id)} replace />;
+  }
+  if (stage > project.max_unlocked_stage && !project.completed_stages.includes(stage)) {
     return <Navigate to={getStagePath(project.max_unlocked_stage, project.id)} replace />;
   }
   return <>{children}</>;

@@ -46,6 +46,7 @@ export function ClarificationCentrePage() {
         return;
       }
       if (!options?.silent) {
+        setProject(null);
         setLoading(true);
       }
       if (!options?.silent) {

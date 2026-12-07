@@ -123,6 +123,11 @@ export function ProjectRequestInputPage() {
     if (!projectId) return;
     let active = true;
     setLoading(true);
+    setProject(null);
+    setRawText("");
+    setStakeholderNotes("");
+    setTargetTimeline("");
+    setBudgetRange("");
     setError("");
     setResult(null);
     setSampleNotice("");
@@ -227,8 +232,14 @@ export function ProjectRequestInputPage() {
     }
   };
 
+  const latestAnalyzedText = project?.requests?.[0]?.raw_text?.trim() || "";
+  const isEditedUnanalyzed = Boolean(
+    rawText.trim() && (!latestAnalyzedText || rawText.trim() !== latestAnalyzedText)
+  );
+  const effectiveAssessmentReady = assessmentReady && !isEditedUnanalyzed && !analyzing;
+
   const handleReviewAssessment = async () => {
-    if (!assessmentReady || analyzing || loading) return;
+    if (!effectiveAssessmentReady || loading) return;
     try {
       await api.updateWorkflowStage(projectId, 3);
       await refreshWorkspace();
@@ -279,17 +290,19 @@ export function ProjectRequestInputPage() {
       <GuidedWorkflow
         currentStage={2}
         project={project}
-        continueDisabled={!assessmentReady || analyzing}
+        continueDisabled={!effectiveAssessmentReady}
         continueDisabledReason={
           analyzing
             ? "Analyzing your request — please wait a moment."
-            : !assessmentReady
+            : isEditedUnanalyzed
+            ? "You edited the request text — click 'Analyze Request' below so your updated output feeds Step 3."
+            : !effectiveAssessmentReady
             ? "Paste or load a sample request and click Analyze Request below."
             : undefined
         }
         continueLabel="Review Analysis"
         customNeedsReview={
-          assessmentReady && project
+          effectiveAssessmentReady && project
             ? `${project.requests.length} request version(s) analyzed. Click Review Analysis to inspect findings.`
             : "Paste a client email, RFP, or rough idea and click Analyze Request."
         }
@@ -331,7 +344,7 @@ export function ProjectRequestInputPage() {
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              disabled={!assessmentReady || analyzing}
+              disabled={!effectiveAssessmentReady}
               onClick={() => void handleReviewAssessment()}
             >
               <span>Review Analysis</span>
@@ -505,7 +518,7 @@ export function ProjectRequestInputPage() {
                 <span>{analyzing ? "Analyzing Request..." : "Analyze Request"}</span>
               </button>
 
-              {assessmentReady && (
+              {effectiveAssessmentReady && (
                 <button
                   type="button"
                   className="btn btn-secondary"

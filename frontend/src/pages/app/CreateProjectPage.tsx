@@ -29,7 +29,7 @@ const FALLBACK_DOMAINS: DomainCatalogItem[] = [
 export function CreateProjectPage() {
   const { projectId } = useParams();
   const { user } = useAuth();
-  const { projects, refreshWorkspace, setActiveProjectId } = useProjectWorkspace();
+  const { projects, refreshWorkspace, setActiveProjectId, syncProjectSummary } = useProjectWorkspace();
   const navigate = useNavigate();
 
   const existingProject: ProjectSummary | null = projectId
@@ -146,8 +146,9 @@ export function CreateProjectPage() {
         custom_domain: customDomain.trim(),
         summary: summary.trim(),
       });
+      syncProjectSummary(created);
       setActiveProjectId(created.id);
-      await refreshWorkspace();
+      void refreshWorkspace({ silent: true });
       navigate(`/app/projects/${created.id}/request`);
       return false;
     } catch (err) {
