@@ -126,44 +126,44 @@ export function LandingPage() {
           <div className="container">
             <div className="two-col-grid" style={{ alignItems: "center", gap: 40 }}>
               <div>
-                <span className="badge badge-client_selected" style={{ marginBottom: 14 }}>
-                  Domain-Adaptive Requirements Intelligence
+                <span className="badge badge-neutral" style={{ marginBottom: 12 }}>
+                  Requirements Intelligence &amp; Scoping Platform
                 </span>
                 <h1
                   style={{
                     margin: "0 0 16px",
-                    fontSize: "clamp(2rem, 3.6vw, 2.75rem)",
+                    fontSize: "clamp(1.9rem, 3.3vw, 2.55rem)",
                     lineHeight: 1.15,
-                    letterSpacing: "-0.03em",
+                    letterSpacing: "-0.025em",
                     color: "var(--text-primary)",
                   }}
                 >
-                  Turn ambiguous project requests into verified, exportable briefs.
+                  Turn messy client requests into verified, unambiguous project briefs.
                 </h1>
                 <p
                   style={{
-                    margin: "0 0 28px",
-                    fontSize: "1.0625rem",
+                    margin: "0 0 26px",
+                    fontSize: "1.02rem",
                     color: "var(--text-secondary)",
                     maxWidth: 560,
                   }}
                 >
-                  ClarityFlow analyzes incoming client briefs, separates confirmed scope from
-                  system-generated suggestions, surfaces contradictions and missing specifications,
-                  and guides stakeholders through adaptive clarification until deliverables are ready.
+                  ClarityFlow reads incoming emails, meeting notes, and RFPs to separate confirmed
+                  client requirements from AI assumptions, missing details, and conflicts—then
+                  guides teams to a clean, exportable project brief without unnecessary friction.
                 </p>
 
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
                   <Link to="/register" className="btn btn-primary">
-                    <span>Start Scoping a Project</span>
+                    <span>Start a Project</span>
                     <ArrowRight size={16} />
                   </Link>
                   <Link to="/login" className="btn btn-secondary">
-                    Sign In to Demo Workspace
+                    Sign In
                   </Link>
-                  <Link to="/how-it-works" className="btn btn-ghost">
-                    See the 10-Step Workflow
-                  </Link>
+                  <a href="#live-demo" className="btn btn-ghost">
+                    Try Live Sample Analyzer
+                  </a>
                 </div>
               </div>
 
@@ -318,38 +318,21 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* Live Interactive Round 2 Requirements Intelligence Sandbox */}
-        <section style={{ padding: "52px 0", background: "#FFFFFF", borderTop: "1px solid var(--border-subtle)" }}>
+        {/* Interactive Sample Request Analyzer */}
+        <section id="live-demo" style={{ padding: "52px 0", background: "#FFFFFF", borderTop: "1px solid var(--border-subtle)" }}>
           <div className="container">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 16, marginBottom: 20 }}>
-              <div>
-                <span className="badge badge-client_selected" style={{ marginBottom: 8 }}>
-                  LIVE INTERACTIVE SANDBOX
-                </span>
-                <h2 style={{ margin: 0, fontSize: "1.65rem" }}>
-                  Test ClarityFlow on Real Ambiguous Client Requests
-                </h2>
-                <p style={{ margin: "6px 0 0", color: "var(--text-secondary)", maxWidth: 680 }}>
-                  Switch across domains or edit any prompt below. ClarityFlow separates client-confirmed facts,
-                  highlights ambiguous wording directly in the source text, proposes ordering/workflow alternatives,
-                  and generates wireframe concepts tagged with strict provenance.
-                </p>
-              </div>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {(["guided", "quick", "autonomous"] as ClarificationMode[]).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    className={`btn btn-sm ${demoMode === m ? "btn-primary" : "btn-secondary"}`}
-                    onClick={() => {
-                      setDemoMode(m);
-                      void runLiveDemo(demoTitle, demoText, m);
-                    }}
-                  >
-                    {m === "guided" ? "Guided Mode" : m === "quick" ? "Quick Batch" : "Autonomous Draft-First"}
-                  </button>
-                ))}
-              </div>
+            <div style={{ marginBottom: 20 }}>
+              <span className="badge badge-neutral" style={{ marginBottom: 8 }}>
+                Interactive Sample Analyzer
+              </span>
+              <h2 style={{ margin: 0, fontSize: "1.55rem" }}>
+                See How ClarityFlow Surfaces Gaps &amp; Conflicts Before Build Starts
+              </h2>
+              <p style={{ margin: "6px 0 0", color: "var(--text-secondary)", maxWidth: 680 }}>
+                Load a sample client request or edit the text below, then click{" "}
+                <strong>Analyze Request</strong>. Select any finding on the right to trace its exact
+                source wording.
+              </p>
             </div>
 
             {samples.length > 0 && (
@@ -414,7 +397,7 @@ export function LandingPage() {
                   onClick={() => void runLiveDemo(demoTitle, demoText, demoMode)}
                 >
                   <Play size={15} />
-                  <span>{demoLoading ? "Analyzing..." : "Run Live Intelligence Demo"}</span>
+                  <span>{demoLoading ? "Analyzing Request..." : "Analyze Request"}</span>
                 </button>
                 {demoError && <div className="alert alert-error" style={{ marginTop: 10 }}>{demoError}</div>}
               </div>

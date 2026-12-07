@@ -41,57 +41,57 @@ const BRIEF_SECTIONS: BriefSectionMeta[] = [
   {
     key: "executive_summary",
     number: 1,
-    label: "Executive Summary",
-    helper: "High-level project purpose, domain posture, and scoping overview.",
+    label: "Project Overview & Objectives",
+    helper: "High-level project summary, business objectives, and scope posture.",
     rows: 6,
   },
   {
     key: "project_context",
     number: 2,
-    label: "Project Context & Domain Signals",
-    helper: "Detected domain, target personas, platforms, and compliance standards.",
+    label: "Stakeholders & Domain Context",
+    helper: "Identified domain, stakeholder roles, platforms, and compliance notes.",
     rows: 6,
   },
   {
     key: "confirmed_scope",
     number: 3,
-    label: "Confirmed & Client-Selected Scope",
-    helper: "Requirements explicitly confirmed by the client or selected during clarification.",
-    rows: 8,
+    label: "Scope, Requirements & Dependencies",
+    helper: "Confirmed functional & non-functional requirements, constraints, dependencies, and excluded AI suggestions.",
+    rows: 10,
   },
   {
     key: "open_questions_summary",
     number: 4,
-    label: "Open Clarification Questions",
-    helper: "Unanswered or explicitly deferred questions still awaiting client resolution.",
+    label: "Unresolved Questions & Decisions",
+    helper: "Answered clarifications plus pending or unresolved decisions carried transparently.",
     rows: 7,
   },
   {
     key: "risks_and_conflicts",
     number: 5,
-    label: "Risks, Conflicts & System Suggestions (Not Confirmed)",
-    helper: "Contradictions, ambiguities, missing specs, and unapproved AI recommendations.",
+    label: "Assumptions, Risks & Conflicts",
+    helper: "Assumptions, constraints, identified risks, and contradictions requiring resolution.",
     rows: 8,
   },
   {
     key: "deliverables_summary",
     number: 6,
-    label: "Deliverables Overview",
-    helper: "Phased delivery milestones distinguishing confirmed vs proposed deliverables.",
+    label: "Deliverables & Acceptance Criteria",
+    helper: "Phased delivery milestones and testable acceptance criteria.",
     rows: 7,
   },
   {
     key: "timeline_and_budget",
     number: 7,
-    label: "Timeline & Budget Guardrails",
-    helper: "Target schedule and budget boundaries provided by the client.",
+    label: "Timeline & Budget Information",
+    helper: "Schedule expectations and budget guardrails when provided by the client.",
     rows: 5,
   },
   {
     key: "next_steps",
     number: 8,
     label: "Recommended Next Steps",
-    helper: "Immediate action items before engineering kickoff or brief sign-off.",
+    helper: "Clear next actions and outstanding decisions before kickoff.",
     rows: 6,
   },
 ];
@@ -398,29 +398,30 @@ export function EditableProjectBriefPage() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Editable Project Brief</h1>
+          <h1 className="page-title">Project Brief</h1>
           <p className="page-subtitle">
             {project.title} · Revision v{project.brief?.version ?? 1} ·{" "}
             {autosaving
-              ? "Autosaving draft (version unchanged)..."
+              ? "Saving draft..."
               : isDirty
-              ? "Unsaved edits (autosave pending)"
+              ? "Unsaved edits"
               : autosavedAt
-              ? `Autosaved ${new Date(autosavedAt).toLocaleTimeString()}${lastSavedAt ? ` · Published ${new Date(lastSavedAt).toLocaleDateString()}` : ""}`
-              : lastSavedAt
-              ? `Published ${new Date(lastSavedAt).toLocaleString()}`
-              : "Draft ready for review"}
+              ? `Saved ${new Date(autosavedAt).toLocaleTimeString()}`
+              : "Structured brief ready"}
           </p>
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <Link to={`/app/projects/${project.id}/deliverables`} className="btn btn-secondary btn-sm">
+            Manage Deliverables
+          </Link>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
             onClick={() => setShowRevisions((prev) => !prev)}
           >
             <History size={14} />
-            <span>Revisions ({revisions.length || project.brief?.revisions?.length || 1})</span>
+            <span>Versions ({revisions.length || project.brief?.revisions?.length || 1})</span>
           </button>
           <button
             type="button"
@@ -429,20 +430,16 @@ export function EditableProjectBriefPage() {
             disabled={syncing}
           >
             <RefreshCw size={14} />
-            <span>{syncing ? "Syncing..." : "Sync from Requirements"}</span>
-          </button>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleCopy()}>
-            <Copy size={14} />
-            <span>Copy Brief</span>
+            <span>{syncing ? "Refreshing..." : "Sync Latest Analysis"}</span>
           </button>
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
+            className="btn btn-primary btn-sm"
             onClick={() => void handlePdfExport()}
             disabled={exporting}
           >
             <FileDown size={14} />
-            <span>{exporting ? "Generating PDF..." : "Export PDF"}</span>
+            <span>{exporting ? "Generating PDF..." : "Download PDF"}</span>
           </button>
         </div>
       </div>
@@ -450,10 +447,10 @@ export function EditableProjectBriefPage() {
       <GuidedWorkflow
         currentStage={6}
         project={project}
-        continueLabel="Continue to Stage 7: Final Review & Export"
+        continueLabel="Continue: Export & Track"
         onContinue={handleContinueToFinalReview}
         onBack={handleBackSave}
-        customNeedsReview={`${reviewedSections.length} of 8 sections marked reviewed. Edits autosave automatically and never get lost when switching sections.`}
+        customNeedsReview="Edit any section below or proceed straight to Export & Track to download the formatted PDF."
       />
 
       <div className="card card-compact" style={{ marginBottom: 20 }}>
@@ -531,13 +528,12 @@ export function EditableProjectBriefPage() {
               padding: "0 4px",
             }}
           >
-            8 Brief Sections ({reviewedSections.length}/8 Reviewed)
+            Structured Brief Sections
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             {BRIEF_SECTIONS.map((sec, idx) => {
               const active = idx === activeIndex;
-              const reviewed = isSectionReviewed(sec.key);
               const edited = isSectionEdited(sec.key);
 
               return (
@@ -553,15 +549,9 @@ export function EditableProjectBriefPage() {
                     </span>
                     {sec.label}
                   </span>
-                  {edited ? (
+                  {edited && (
                     <span className="badge badge-ambiguous" style={{ fontSize: "0.68rem" }}>
                       Edited
-                    </span>
-                  ) : reviewed ? (
-                    <CheckCircle2 size={15} color={active ? "var(--accent)" : "#047857"} />
-                  ) : (
-                    <span className="badge badge-neutral" style={{ fontSize: "0.68rem" }}>
-                      Review
                     </span>
                   )}
                 </button>
@@ -599,15 +589,8 @@ export function EditableProjectBriefPage() {
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
               {project.brief?.manual_edited_sections?.includes(activeSection.key) && (
                 <span className="badge badge-client_selected" title="Protected against background overwrite">
-                  <Lock size={12} /> Manual Edit Protected
+                  <Lock size={12} /> Manual Edit Saved
                 </span>
-              )}
-              {isSectionReviewed(activeSection.key) ? (
-                <span className="badge badge-confirmed">
-                  <CheckCircle2 size={12} /> Reviewed
-                </span>
-              ) : (
-                <span className="badge badge-missing">Needs Review</span>
               )}
             </div>
           </div>
@@ -687,18 +670,13 @@ export function EditableProjectBriefPage() {
             </div>
 
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={saving}
-                onClick={() => void handleMarkSectionReviewed()}
-              >
-                <CheckCircle2 size={14} />
-                <span>Mark Section Reviewed</span>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleCopy()}>
+                <Copy size={14} />
+                <span>Copy Brief</span>
               </button>
               <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
                 <Save size={14} />
-                <span>{saving ? "Saving..." : "Save Brief"}</span>
+                <span>{saving ? "Saving..." : "Save Revision"}</span>
               </button>
             </div>
           </div>

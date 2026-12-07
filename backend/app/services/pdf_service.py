@@ -38,7 +38,7 @@ def generate_project_brief_pdf(project: Project) -> bytes:
 
     styles = getSampleStyleSheet()
     brand_navy = colors.HexColor("#0F172A")
-    brand_indigo = colors.HexColor("#4F46E5")
+    brand_slate = colors.HexColor("#1E3A5F")
     slate_muted = colors.HexColor("#475569")
     border_gray = colors.HexColor("#CBD5E1")
     bg_tint = colors.HexColor("#F8FAFC")
@@ -64,7 +64,7 @@ def generate_project_brief_pdf(project: Project) -> bytes:
         parent=styles["Heading2"],
         fontName="Helvetica-Bold",
         fontSize=12.5,
-        textColor=brand_indigo,
+        textColor=brand_slate,
         spaceBefore=12,
         spaceAfter=5,
     )
@@ -196,13 +196,13 @@ def generate_project_brief_pdf(project: Project) -> bytes:
     brief = project.brief
     if brief:
         sections = [
-            ("1. Executive Summary", brief.executive_summary),
-            ("2. Project Context & Domain Signals", brief.project_context),
-            ("3. Confirmed & Client-Selected Scope", brief.confirmed_scope),
-            ("4. Open Clarification Questions", brief.open_questions_summary),
-            ("5. Risks, Ambiguities, Conflicts & Suggestions", brief.risks_and_conflicts),
-            ("6. Deliverables Overview", brief.deliverables_summary),
-            ("7. Timeline & Budget Guardrails", brief.timeline_and_budget),
+            ("1. Project Overview & Objectives", brief.executive_summary),
+            ("2. Project Context, Stakeholders & Domain Profile", brief.project_context),
+            ("3. Confirmed Scope, Functional & Non-Functional Requirements, Constraints & Dependencies", brief.confirmed_scope),
+            ("4. Unresolved Questions & Outstanding Decisions", brief.open_questions_summary),
+            ("5. Assumptions, Risks, Conflicts & Unapproved Suggestions", brief.risks_and_conflicts),
+            ("6. Deliverables & Acceptance Criteria", brief.deliverables_summary),
+            ("7. Timeline & Budget Information", brief.timeline_and_budget),
             ("8. Recommended Next Steps", brief.next_steps),
         ]
         for heading, content in sections:
@@ -275,7 +275,7 @@ def generate_project_brief_pdf(project: Project) -> bytes:
         del_table.setStyle(
             TableStyle(
                 [
-                    ("BACKGROUND", (0, 0), (-1, 0), brand_indigo),
+                    ("BACKGROUND", (0, 0), (-1, 0), brand_slate),
                     ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                     ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
                     ("FONTSIZE", (0, 0), (-1, 0), 8.5),

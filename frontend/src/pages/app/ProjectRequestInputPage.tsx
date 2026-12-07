@@ -273,16 +273,16 @@ export function ProjectRequestInputPage() {
         continueDisabled={!assessmentReady || analyzing}
         continueDisabledReason={
           analyzing
-            ? "Analysis in progress — wait for completion before reviewing."
+            ? "Analyzing your request — please wait a moment."
             : !assessmentReady
-            ? "Run Requirements Intelligence below to unlock Review Assessment."
+            ? "Paste or load a sample request and click Analyze Request below."
             : undefined
         }
-        continueLabel="Review Assessment (Stage 3)"
+        continueLabel="Review Analysis"
         customNeedsReview={
           assessmentReady && project
-            ? `${project.requests.length} request version(s) recorded. Click Review Assessment beside Run Requirements Intelligence to inspect results.`
-            : "Paste or load a sample client request and click Run Requirements Intelligence."
+            ? `${project.requests.length} request version(s) analyzed. Click Review Analysis to inspect findings.`
+            : "Paste a client email, RFP, or rough idea and click Analyze Request."
         }
       />
 
@@ -303,31 +303,28 @@ export function ProjectRequestInputPage() {
         <div
           className="alert alert-success"
           role="status"
-          style={{ flexDirection: "column", gap: 12, padding: "16px 18px" }}
+          style={{ flexDirection: "column", gap: 10, padding: "16px 18px" }}
         >
           <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>
-            Analysis Complete ({result.nlp_pipeline_mode}) — Detected Domain:{" "}
-            {result.project.domain} · Requirement Certainty: {result.certainty_score}%
+            Request Analyzed — Domain: {result.project.domain} · Scope Certainty:{" "}
+            {result.certainty_score}%
           </div>
           <div style={{ fontSize: "0.875rem", lineHeight: 1.5 }}>
-            Extracted <strong>{result.extracted_count}</strong> requirement items:{" "}
-            <strong>{result.confirmed_count}</strong> confirmed,{" "}
-            <strong>{result.ambiguous_count}</strong> ambiguous,{" "}
-            <strong>{result.conflicting_count}</strong> conflicting,{" "}
-            <strong>{result.missing_count}</strong> missing, and{" "}
-            <strong>{result.suggested_count}</strong> system-suggested. Generated{" "}
-            <strong>{result.questions_generated}</strong> clarification questions and{" "}
-            <strong>{result.deliverables_generated}</strong> deliverables, and updated the draft
-            project brief.
+            Found <strong>{result.confirmed_count}</strong> confirmed requirement(s),{" "}
+            <strong>{result.missing_count + result.ambiguous_count}</strong> item(s) needing
+            clarification, <strong>{result.conflicting_count}</strong> conflict(s), and{" "}
+            <strong>{result.suggested_count}</strong> system suggestion(s). Prepared{" "}
+            <strong>{result.questions_generated}</strong> targeted clarification question(s) and
+            an initial project brief.
           </div>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <div>
             <button
               type="button"
               className="btn btn-primary btn-sm"
               disabled={!assessmentReady || analyzing}
               onClick={() => void handleReviewAssessment()}
             >
-              <span>Review Assessment</span>
+              <span>Review Analysis</span>
               <ArrowRight size={14} />
             </button>
           </div>
@@ -335,17 +332,11 @@ export function ProjectRequestInputPage() {
       )}
 
       <div className="two-col-grid" style={{ alignItems: "start" }}>
-        {/* Left Column: Structured 3-Step Request Analysis Form */}
+        {/* Left Column: Clean Request Input Form */}
         <form onSubmit={handleAnalyze} noValidate>
-          {/* Step 1 */}
-          <section className="step-section" aria-labelledby="step-1-heading">
-            <div className="step-header">
-              <div className="step-title-group">
-                <span className="step-number">STEP 1</span>
-                <h2 id="step-1-heading" className="step-heading">
-                  Original Client Request
-                </h2>
-              </div>
+          <section className="card" style={{ marginBottom: 16 }}>
+            <div className="card-header" style={{ flexWrap: "wrap", gap: 8 }}>
+              <h2 className="card-title">Client Request or Project Idea</h2>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 {SAMPLE_PRESETS.map((preset) => (
                   <button
@@ -354,10 +345,9 @@ export function ProjectRequestInputPage() {
                     className="btn btn-secondary btn-sm"
                     onClick={() => handleLoadSample(preset.id)}
                     disabled={analyzing}
-                    title={`Load ${preset.label} demo prompt`}
+                    title={`Load ${preset.label} sample request`}
                   >
-                    <Sparkles size={13} />
-                    <span>{preset.label}</span>
+                    <span>Sample: {preset.label}</span>
                   </button>
                 ))}
               </div>
@@ -365,16 +355,17 @@ export function ProjectRequestInputPage() {
 
             <div className="field" style={{ marginBottom: 8 }}>
               <label htmlFor="req-raw">
-                Client Request Text <span style={{ color: "var(--danger)" }}>*</span>
+                Paste email, meeting notes, RFP, or rough idea{" "}
+                <span style={{ color: "var(--danger)" }}>*</span>
               </label>
               <textarea
                 id="req-raw"
                 className="textarea"
-                rows={10}
+                rows={9}
                 required
                 minLength={15}
                 aria-describedby="req-raw-hint"
-                placeholder="Paste the client's email, RFP excerpt, Slack thread, or meeting notes exactly as received..."
+                placeholder="Paste the client's email, RFP excerpt, meeting notes, or rough product idea..."
                 value={rawText}
                 onChange={(e) => setRawText(e.target.value)}
               />
@@ -391,202 +382,131 @@ export function ProjectRequestInputPage() {
               >
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
                   <Lock size={12} aria-hidden="true" />
-                  Your original client wording is stored verbatim and never silently rewritten.
+                  Stored verbatim as received so team and client always share the same source text.
                 </span>
                 <span className="mono">{rawText.length} chars (min 15)</span>
               </div>
             </div>
           </section>
 
-          {/* Step 2 */}
-          <section className="step-section" aria-labelledby="step-2-heading">
-            <div className="step-header">
-              <div className="step-title-group">
-                <span className="step-number">STEP 2</span>
-                <h2 id="step-2-heading" className="step-heading">
-                  Additional Stakeholder Context (Optional)
-                </h2>
-              </div>
+          <section className="card" style={{ marginBottom: 16 }}>
+            <div className="card-header">
+              <h2 className="card-title">Optional Context (Helpful, Never Required)</h2>
             </div>
 
-            <div className="field" style={{ marginBottom: 0 }}>
-              <label htmlFor="req-notes">Stakeholder Notes & Discovery Context</label>
+            <div className="field">
+              <label htmlFor="req-notes">Stakeholder &amp; Background Notes</label>
               <textarea
                 id="req-notes"
                 className="textarea"
-                rows={3}
+                rows={2}
                 aria-describedby="req-notes-hint"
-                placeholder="e.g. Client currently tracks approvals in Excel; legal requires EU data residency; legacy ERP cannot change until Q4."
+                placeholder="Optional: current manual workflow, key decision-makers, or legacy system notes..."
                 value={stakeholderNotes}
                 onChange={(e) => setStakeholderNotes(e.target.value)}
               />
               <span id="req-notes-hint" className="field-hint">
-                Add background facts from discovery calls, legacy system limits, or compliance
-                expectations that were not written in the original client message.
+                Optional background facts help ClarityFlow spot hidden assumptions and role gaps.
               </span>
-            </div>
-          </section>
-
-          {/* Step 3 */}
-          <section className="step-section" aria-labelledby="step-3-heading">
-            <div className="step-header">
-              <div className="step-title-group">
-                <span className="step-number">STEP 3</span>
-                <h2 id="step-3-heading" className="step-heading">
-                  Project Constraints (Optional)
-                </h2>
-              </div>
             </div>
 
             <div className="form-two-col">
-              <div className="field">
-                <label htmlFor="req-timeline">Target Delivery Timeline</label>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label htmlFor="req-timeline">Target Timeline (Optional)</label>
                 <input
                   id="req-timeline"
                   className="input"
                   type="text"
                   aria-describedby="req-timeline-hint"
-                  placeholder="e.g. 8–10 weeks, or Launch by Q3"
+                  placeholder="e.g. 8 weeks, or Q3 Launch"
                   value={targetTimeline}
                   onChange={(e) => setTargetTimeline(e.target.value)}
                 />
                 <span id="req-timeline-hint" className="field-hint">
-                  Helps ClarityFlow detect unrealistic deadlines relative to requested features.
+                  Used to flag unrealistic deadlines relative to requested features.
                 </span>
               </div>
 
-              <div className="field">
-                <label htmlFor="req-budget">Budget Guardrail</label>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label htmlFor="req-budget">Budget Range (Optional)</label>
                 <input
                   id="req-budget"
                   className="input"
                   type="text"
                   aria-describedby="req-budget-hint"
-                  placeholder="e.g. $40,000 - $60,000 or Lean MVP"
+                  placeholder="e.g. $25,000 - $40,000 or Lean MVP"
                   value={budgetRange}
                   onChange={(e) => setBudgetRange(e.target.value)}
                 />
                 <span id="req-budget-hint" className="field-hint">
-                  Used to flag scope-versus-budget mismatches and phase recommendations.
+                  Used to highlight scope-versus-budget risks in the brief.
                 </span>
               </div>
             </div>
 
-            <div className="field" style={{ marginTop: 6 }}>
-              <label htmlFor="req-clarification-mode">
-                Adaptive Clarification Style (Optional)
-              </label>
-              <select
-                id="req-clarification-mode"
-                className="select"
-                value={preferredMode}
-                onChange={(e) => setPreferredMode(e.target.value as ClarificationMode)}
-              >
-                <option value="guided">Guided Questioning (Recommended — 1 question at a time, plain language)</option>
-                <option value="quick">Quick Clarification (Batched cards — fastest review)</option>
-                <option value="autonomous">Autonomous Draft-First (Minimal blockers + AI alternatives upfront)</option>
-              </select>
-              <span className="field-hint">
-                Adapts Stage 4 Clarification Resolution to how your client prefers to respond; can be switched anytime.
-              </span>
-            </div>
-
-            <div
-              style={{
-                marginTop: 4,
-                padding: "12px 14px",
-                borderRadius: 8,
-                background: "var(--bg-page)",
-                border: "1px solid var(--border-subtle)",
-              }}
-            >
-              <label
-                htmlFor="replace-existing-checkbox"
+            {project && project.requests.length > 0 && (
+              <div
                 style={{
-                  display: "flex",
-                  alignItems: "flex-start",
-                  gap: 10,
-                  cursor: "pointer",
-                  fontSize: "0.875rem",
-                  fontWeight: 600,
-                  color: "var(--text-primary)",
+                  marginTop: 14,
+                  padding: "10px 12px",
+                  borderRadius: 6,
+                  background: "var(--bg-page)",
+                  border: "1px solid var(--border-subtle)",
+                  fontSize: "0.84rem",
                 }}
               >
-                <input
-                  id="replace-existing-checkbox"
-                  type="checkbox"
-                  checked={replaceExisting}
-                  onChange={(e) => setReplaceExisting(e.target.checked)}
-                  style={{ marginTop: 3 }}
-                />
-                <span>
-                  Replace previous unconfirmed items before re-analyzing
-                  <span
-                    style={{
-                      display: "block",
-                      fontWeight: 400,
-                      fontSize: "0.8rem",
-                      color: "var(--text-secondary)",
-                      marginTop: 3,
-                    }}
-                  >
-                    Recommended when revising an earlier draft. Confirmed and client-selected
-                    requirements stay untouched; only older unconfirmed items and pending
-                    questions are cleared before running the new analysis.
-                  </span>
-                </span>
-              </label>
-            </div>
+                <div style={{ fontWeight: 600, marginBottom: 6 }}>
+                  Re-analysis Mode (Project already has {project.requests.length} analyzed version)
+                </div>
+                <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                    <input
+                      type="radio"
+                      name="reanalysis-mode"
+                      checked={!replaceExisting}
+                      onChange={() => setReplaceExisting(false)}
+                    />
+                    <span>Compare new request against prior version (track impact)</span>
+                  </label>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                    <input
+                      type="radio"
+                      name="reanalysis-mode"
+                      checked={replaceExisting}
+                      onChange={() => setReplaceExisting(true)}
+                    />
+                    <span>Replace unconfirmed draft items cleanly</span>
+                  </label>
+                </div>
+              </div>
+            )}
           </section>
 
-          {/* Primary Submit Action, Review Assessment Button & Expected Outputs */}
+          {/* Primary Action */}
           <div className="card">
-            <div className="form-two-col" style={{ alignItems: "stretch" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
               <button
                 type="submit"
                 className="btn btn-primary"
-                style={{ width: "100%", padding: "12px 18px", fontSize: "0.95rem" }}
+                style={{ padding: "11px 22px", fontSize: "0.95rem" }}
                 disabled={analyzing || loading}
               >
-                <Sparkles size={17} />
-                <span>
-                  {analyzing
-                    ? "Running Requirements Intelligence..."
-                    : "Run Requirements Intelligence"}
-                </span>
+                <Sparkles size={16} />
+                <span>{analyzing ? "Analyzing Request..." : "Analyze Request"}</span>
               </button>
 
-              <button
-                type="button"
-                className={`btn ${assessmentReady && !analyzing ? "btn-primary" : "btn-secondary"}`}
-                style={{
-                  width: "100%",
-                  padding: "12px 18px",
-                  fontSize: "0.95rem",
-                  background:
-                    assessmentReady && !analyzing ? "#047857" : undefined,
-                  borderColor:
-                    assessmentReady && !analyzing ? "#047857" : undefined,
-                }}
-                disabled={!assessmentReady || analyzing || loading}
-                onClick={() => void handleReviewAssessment()}
-                title={
-                  !assessmentReady
-                    ? "Run Requirements Intelligence first to generate a valid assessment"
-                    : "Open Requirement Analysis for the latest completed run"
-                }
-              >
-                <span>Review Assessment</span>
-                <ArrowRight size={17} />
-              </button>
+              {assessmentReady && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={analyzing || loading}
+                  onClick={() => void handleReviewAssessment()}
+                >
+                  <span>Continue to Review Analysis</span>
+                  <ArrowRight size={16} />
+                </button>
+              )}
             </div>
-
-            {!assessmentReady && !analyzing && (
-              <p style={{ margin: "10px 0 0", fontSize: "0.8rem", color: "var(--text-muted)" }}>
-                <strong>Review Assessment</strong> activates once Requirements Intelligence
-                completes without errors.
-              </p>
-            )}
 
             <div
               style={{

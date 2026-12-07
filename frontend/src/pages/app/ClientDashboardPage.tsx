@@ -53,14 +53,15 @@ export function ClientDashboardPage() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Client Dashboard</h1>
+          <h1 className="page-title">Project Workspace</h1>
           <p className="page-subtitle">
-            Track project requests, answer clarification questions, and verify scoped deliverables.
+            ClarityFlow converts client emails, meeting notes, and RFPs into validated requirements
+            and clear project briefs—catching gaps and conflicts early.
           </p>
         </div>
         <Link to="/app/projects/new" className="btn btn-primary">
           <FilePlus2 size={16} />
-          <span>Create Project</span>
+          <span>Start a Project</span>
         </Link>
       </div>
 
@@ -146,7 +147,7 @@ export function ClientDashboardPage() {
                         </Link>
                         <ProjectStatusBadge status={proj.status} />
                         <span className="badge badge-neutral mono">
-                          Stage {proj.workflow_stage}/7
+                          Step {proj.workflow_stage >= 6 ? proj.workflow_stage - 1 : proj.workflow_stage}/6
                         </span>
                       </div>
                       <div style={{ fontSize: "0.8125rem", color: "var(--text-muted)", marginTop: 2 }}>
@@ -161,7 +162,7 @@ export function ClientDashboardPage() {
                         onClick={() => setActiveProjectId(proj.id)}
                         className="btn btn-primary btn-sm"
                       >
-                        Resume Stage {proj.workflow_stage}
+                        Continue Project
                       </Link>
                       {proj.pending_questions_count > 0 && (
                         <Link
@@ -178,7 +179,7 @@ export function ClientDashboardPage() {
                           onClick={() => setActiveProjectId(proj.id)}
                           className="btn btn-secondary btn-sm"
                         >
-                          Brief
+                          Project Brief
                         </Link>
                       )}
                     </div>

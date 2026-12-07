@@ -119,16 +119,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div>
-            <div className="sidebar-section-label">Guided Workflow (7 Stages)</div>
+            <div className="sidebar-section-label">Scoping Journey</div>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               {[
-                { stage: 1, label: "1. Project Setup", to: projectLink("setup", "/app/projects/new"), icon: FilePlus2 },
-                { stage: 2, label: "2. Request Input", to: projectLink("request", "/app/request-input"), icon: FileText },
-                { stage: 3, label: "3. Analysis", to: projectLink("analysis", "/app/analysis"), icon: ListChecks },
-                { stage: 4, label: "4. Clarifications", to: projectLink("clarifications", "/app/clarifications"), icon: MessageSquareMore, badge: activeProject?.pending_questions_count },
-                { stage: 5, label: "5. Deliverables", to: projectLink("deliverables", "/app/deliverables"), icon: CheckSquare },
-                { stage: 6, label: "6. Project Brief", to: projectLink("brief", "/app/brief"), icon: FileEdit },
-                { stage: 7, label: "7. Final Review", to: projectLink("review", "/app/review"), icon: FileCheck2 },
+                { stage: 1, label: "1. Start a Project", to: projectLink("setup", "/app/projects/new"), icon: FilePlus2 },
+                { stage: 2, label: "2. Analyze Request", to: projectLink("request", "/app/request-input"), icon: FileText },
+                { stage: 3, label: "3. Review Analysis", to: projectLink("analysis", "/app/analysis"), icon: ListChecks },
+                { stage: 4, label: "4. Clarify Requirements", to: projectLink("clarifications", "/app/clarifications"), icon: MessageSquareMore, badge: activeProject?.pending_questions_count },
+                { stage: 6, label: "5. Project Brief", to: projectLink("brief", "/app/brief"), icon: FileEdit },
+                { stage: 7, label: "6. Export & Track", to: projectLink("review", "/app/review"), icon: FileCheck2 },
               ].map((item) => {
                 const Icon = item.icon;
                 const isLocked = Boolean(activeProject && item.stage > maxUnlocked);
@@ -138,7 +137,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       key={item.stage}
                       className="sidebar-link"
                       style={{ opacity: 0.45, cursor: "not-allowed" }}
-                      title={`Locked — complete Stage ${maxUnlocked} first`}
+                      title="Complete the current required input or essential clarification first"
                     >
                       <span className="sidebar-link-main">
                         <Icon size={17} />
@@ -167,13 +166,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               })}
 
               <NavLink
+                to={projectLink("deliverables", "/app/deliverables")}
+                className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
+                onClick={closeMobile}
+              >
+                <span className="sidebar-link-main">
+                  <CheckSquare size={17} />
+                  <span>Deliverables &amp; Criteria</span>
+                </span>
+              </NavLink>
+
+              <NavLink
                 to={projectLink("history", "/app/history")}
                 className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
                 onClick={closeMobile}
               >
                 <span className="sidebar-link-main">
                   <History size={17} />
-                  <span>Project History</span>
+                  <span>Version History</span>
                 </span>
               </NavLink>
             </div>

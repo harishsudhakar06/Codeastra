@@ -6,43 +6,33 @@ import { PublicNavbar } from "../../components/PublicNavbar";
 const STEPS = [
   {
     step: "01",
-    title: "Project Request Intake",
-    detail: "Clients submit unstructured notes, RFP excerpts, timeline targets, and budget ranges.",
+    title: "Start a Project",
+    detail: "Name your project, note the client or organization, and optionally select a domain profile.",
   },
   {
     step: "02",
-    title: "Context & Domain Identification",
-    detail: "ClarityFlow identifies domain signals (Healthcare, FinTech, E-Commerce, SaaS, AI) and compliance standards.",
+    title: "Analyze the Client Request",
+    detail: "Paste an email, RFP, meeting notes, or rough idea—with optional timeline and budget constraints—and click Analyze Request.",
   },
   {
     step: "03",
-    title: "Requirement Extraction & Classification",
-    detail: "Sentences are split into functional, non-functional, security, integration, role, and constraint items.",
+    title: "Review the Analysis",
+    detail: "Inspect confirmed scope, assumptions, missing information, conflicts, dependencies, and risks—and edit any requirement inline without forced checkmarks.",
   },
   {
     step: "04",
-    title: "Missing, Ambiguous & Conflict Detection",
-    detail: "Rule validation and semantic embeddings flag vague buzzwords, missing specifications, and contradicting goals.",
+    title: "Clarify Requirements",
+    detail: "Answer targeted questions explaining why each gap matters, mark essential decisions, or skip nonessential questions cleanly.",
   },
   {
     step: "05",
-    title: "Adaptive Clarification Questions",
-    detail: "ClarityFlow generates prioritized questions with curated options tailored to the detected gaps.",
+    title: "Generate the Project Brief",
+    detail: "Produce a complete structured brief covering functional and non-functional scope, assumptions, dependencies, risks, acceptance criteria, and open decisions.",
   },
   {
     step: "06",
-    title: "Client Answers & Scope Confirmation",
-    detail: "Each answer updates requirement status to Confirmed or Client-selected and recalculates the Certainty Score.",
-  },
-  {
-    step: "07",
-    title: "Deliverables Checklist Generation",
-    detail: "Confirmed requirements map into phased milestones with clear acceptance criteria.",
-  },
-  {
-    step: "08",
-    title: "Editable Brief, Copy & PDF Export",
-    detail: "Teams refine the synchronized Project Brief and export a clean executive PDF for stakeholder sign-off.",
+    title: "Export and Track Versions",
+    detail: "Download a professionally formatted PDF brief, preserve unresolved items transparently, and compare changes across versions.",
   },
 ];
 

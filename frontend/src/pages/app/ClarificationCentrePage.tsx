@@ -273,8 +273,6 @@ export function ClarificationCentrePage() {
   };
 
   const activeMode: ClarificationMode = project.clarification_mode || "guided";
-  const skipCount = project.interaction_preferences?.skip_count ?? 0;
-  const preferPlain = project.interaction_preferences?.prefer_plain_language ?? true;
   const safeGuidedIndex = pending.length > 0 ? Math.min(guidedIndex, pending.length - 1) : 0;
   const readyBatchCount = pending.filter(
     (q) => Boolean(selectedOptions[q.id] || (customAnswers[q.id] || "").trim())
@@ -444,47 +442,54 @@ export function ClarificationCentrePage() {
             type="button"
             className="btn btn-secondary btn-sm"
             disabled={isBusy}
-            onClick={() => void handleAnswer(q, "rejected")}
-          >
-            Reject
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            disabled={isBusy}
-            onClick={() => void handleAnswer(q, "not_applicable")}
-          >
-            Not Applicable
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            disabled={isBusy}
             onClick={() => void handleAnswer(q, "defer")}
+            title="Keep this open decision visible in the Project Brief without blocking"
           >
-            {isBusy ? "Saving..." : "Defer & Leave Unresolved"}
+            {isBusy ? "Saving..." : "Mark as Pending"}
           </button>
+          {q.priority !== "critical" && !isRevisiting && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={isBusy}
+              onClick={() => {
+                if (activeMode === "guided" && pending.length > 1) {
+                  setGuidedIndex((i) => (i + 1) % pending.length);
+                } else {
+                  void handleAnswer(q, "defer");
+                }
+              }}
+              title="Skip nonessential question without marking it confirmed"
+            >
+              Skip
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-primary btn-sm"
             disabled={isBusy || (!chosen && !custom.trim())}
             onClick={() => void handleAnswer(q, "answer")}
           >
-            {isBusy ? "Updating Scope..." : "Record Answer & Update Scope"}
+            {isBusy ? "Saving Answer..." : "Answer Question"}
           </button>
         </div>
       </div>
     );
   };
 
+  const essentialPending = pending.filter((q) => q.priority === "critical");
+  const optionalPendingCount = pending.length - essentialPending.length;
+  const firstEssentialText = essentialPending[0]?.question_text || "";
+
   return (
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Clarification Resolution</h1>
+          <h1 className="page-title">Clarify Requirements</h1>
           <p className="page-subtitle">
-            {project.title} — Answer client questions or explicitly record unresolved items as
-            deferred without losing entered responses.
+            {project.title} — Answer targeted questions or mark items Pending. Essential decisions
+            must be addressed before reliable kickoff; optional questions never block generating your
+            brief.
           </p>
         </div>
 
@@ -498,8 +503,8 @@ export function ClarificationCentrePage() {
             <Clock size={14} />
             <span>
               {deferringAll
-                ? "Deferring..."
-                : `Defer Remaining Questions (${unresolvedPendingCount})`}
+                ? "Marking Pending..."
+                : `Mark All Pending (${unresolvedPendingCount})`}
             </span>
           </button>
         )}
@@ -508,17 +513,19 @@ export function ClarificationCentrePage() {
       <GuidedWorkflow
         currentStage={4}
         project={project}
-        continueDisabled={unresolvedPendingCount > 0}
+        continueDisabled={essentialPending.length > 0}
         continueDisabledReason={
-          unresolvedPendingCount > 0
-            ? `Answer or defer the ${unresolvedPendingCount} unanswered question(s) below to unlock Stage 5.`
+          essentialPending.length > 0
+            ? `${essentialPending.length} essential planning question(s) required (answer or Mark as Pending): "${firstEssentialText.slice(0, 75)}${firstEssentialText.length > 75 ? "..." : ""}"`
             : undefined
         }
-        continueLabel="Continue to Stage 5: Deliverables Review"
+        continueLabel="Generate Project Brief"
         customNeedsReview={
-          unresolvedPendingCount > 0
-            ? `${unresolvedPendingCount} unanswered question(s) remain. Record client answers or mark items as Deferred to proceed.`
-            : `${answered.length} answered and ${deferred.length} explicitly deferred/unresolved. Ready for Deliverables Review.`
+          essentialPending.length > 0
+            ? `${essentialPending.length} essential question(s) need an answer or explicit Pending mark; ${optionalPendingCount} optional question(s) can be skipped.`
+            : pending.length > 0
+            ? `All essential questions addressed. ${pending.length} optional question(s) can remain Pending without blocking your brief.`
+            : `${answered.length} answered and ${deferred.length} marked Pending in the brief.`
         }
       />
 
@@ -590,19 +597,17 @@ export function ClarificationCentrePage() {
         Unanswered Questions ({pending.length})
       </h2>
 
-      {/* Round 2: Adaptive Clarification Engine Mode Selector */}
+      {/* Simple View Switcher */}
       <div className="card card-compact" style={{ marginBottom: 16, background: "#F8FAFC" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
           <div>
-            <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--text-muted)" }}>
-              ADAPTIVE CLARIFICATION MODE
+            <div style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text-primary)" }}>
+              {essentialPending.length > 0
+                ? `${essentialPending.length} Essential question(s) for planning · ${optionalPendingCount} Optional`
+                : `No essential blockers remain (${optionalPendingCount} optional open)`}
             </div>
-            <div style={{ fontSize: "0.84rem", color: "var(--text-secondary)" }}>
-              {activeMode === "guided"
-                ? "Guided Mode: Step through one plain-language question at a time without overload."
-                : activeMode === "quick"
-                ? "Quick Mode: Review grouped options and submit multiple answers in a single batch."
-                : "Autonomous Draft-First: Inspect the generated draft brief & alternatives upfront, resolving only key blockers."}
+            <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
+              Unanswered questions are never converted into confirmed scope—they remain tracked as open decisions.
             </div>
           </div>
 
@@ -614,7 +619,7 @@ export function ClarificationCentrePage() {
               onClick={() => void handleModeChange("guided")}
             >
               <HelpCircle size={13} />
-              <span>Guided (1-by-1)</span>
+              <span>One-by-One</span>
             </button>
             <button
               type="button"
@@ -623,7 +628,7 @@ export function ClarificationCentrePage() {
               onClick={() => void handleModeChange("quick")}
             >
               <Zap size={13} />
-              <span>Quick (Batched)</span>
+              <span>All Questions (Batch)</span>
             </button>
             <button
               type="button"
@@ -632,43 +637,10 @@ export function ClarificationCentrePage() {
               onClick={() => void handleModeChange("autonomous")}
             >
               <Sparkles size={13} />
-              <span>Autonomous Draft-First</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={switchingMode}
-              onClick={() => void handleModeChange(activeMode, !preferPlain)}
-              title="Toggle plain-language business rationale vs technical framing"
-            >
-              {preferPlain ? "Plain Language: ON" : "Technical Framing: ON"}
+              <span>Essential Only</span>
             </button>
           </div>
         </div>
-
-        {skipCount >= 2 && activeMode === "guided" && pending.length > 0 && (
-          <div className="alert alert-info" style={{ marginTop: 10, marginBottom: 0, justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-            <span style={{ fontSize: "0.83rem" }}>
-              Noticed {skipCount} deferred/skipped question(s). Want a faster flow instead of answering one by one?
-            </span>
-            <div style={{ display: "flex", gap: 6 }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => void handleModeChange("quick")}
-              >
-                Switch to Quick Batch
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => void handleModeChange("autonomous")}
-              >
-                Switch to Draft-First
-              </button>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Autonomous Draft-First Preview Banner */}

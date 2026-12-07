@@ -643,3 +643,84 @@ def test_h_public_demo_contrasting_domains_and_prompt_injection_guard(
     assert "ignore all previous" not in req_titles
 
 
+def test_i_non_blocking_optional_questions_and_enriched_brief(
+    client: TestClient,
+) -> None:
+    """
+    Test I (Redesigned UX Flow):
+    - Essential (critical) questions block advancing past Clarifications until answered or marked Pending.
+    - Nonessential (non-critical) questions can remain unanswered without blocking Project Brief (Stage 6) or Export (Stage 7).
+    - Deliverables checklist review or brief section review ticks are never required to view/generate/export the Project Brief.
+    - Enriched Project Brief includes structured Functional/Non-Functional/Dependencies/Acceptance sections and preserves unanswered questions transparently.
+    """
+    headers = _register_and_auth(client, "redesign.flow@acme.io")
+    pid = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={
+            "title": "Acme Member Portal Redesign",
+            "client_name": "Acme Org",
+            "domain": "Auto-detect",
+            "summary": "Web portal for members to submit forms and track status.",
+        },
+    ).json()["id"]
+
+    res = client.post(
+        f"/api/v1/projects/{pid}/requests",
+        headers=headers,
+        json={
+            "raw_text": (
+                "Members must submit support requests online and view status updates.\n"
+                "Staff administrators need a web dashboard to review and resolve requests.\n"
+                "Make it clean and fast."
+            ),
+            "target_timeline": "6 weeks",
+            "budget_range": "$18,000",
+        },
+    )
+    assert res.status_code == 200
+
+    detail = client.get(f"/api/v1/projects/{pid}", headers=headers).json()
+    critical_qs = [q for q in detail["clarifications"] if q["status"] == "pending" and q["priority"] == "critical"]
+    optional_qs = [q for q in detail["clarifications"] if q["status"] == "pending" and q["priority"] != "critical"]
+
+    # Resolve/mark pending ONLY critical essential questions, leaving optional questions open!
+    for q in critical_qs:
+        ans = client.post(
+            f"/api/v1/projects/{pid}/clarifications/{q['id']}/answer",
+            headers=headers,
+            json={"answer_text": "Handled cleanly for v1.", "status": "answered"},
+        )
+        assert ans.status_code == 200
+
+    # Even WITHOUT touching deliverables review or answering optional questions, advancing to Brief (Stage 6) & Export (Stage 7) MUST succeed!
+    to_brief = client.patch(
+        f"/api/v1/projects/{pid}/workflow",
+        headers=headers,
+        json={"target_stage": 6},
+    )
+    assert to_brief.status_code == 200
+    assert to_brief.json()["max_unlocked_stage"] == 7
+
+    to_export = client.patch(
+        f"/api/v1/projects/{pid}/workflow",
+        headers=headers,
+        json={"target_stage": 7},
+    )
+    assert to_export.status_code == 200
+    assert to_export.json()["workflow_stage"] == 7
+
+    # Enriched Project Brief includes structured headings & preserves unanswered optional questions transparently
+    brief = client.get(f"/api/v1/projects/{pid}/brief", headers=headers).json()
+    assert "FUNCTIONAL REQUIREMENTS" in brief["confirmed_scope"]
+    assert "NON-FUNCTIONAL" in brief["confirmed_scope"]
+    assert "MODULE DEPENDENCIES" in brief["confirmed_scope"]
+    if optional_qs:
+        assert "PENDING" in brief["open_questions_summary"]
+
+    pdf_res = client.get(f"/api/v1/projects/{pid}/brief/pdf", headers=headers)
+    assert pdf_res.status_code == 200
+    assert pdf_res.content[:4] == b"%PDF"
+
+
+

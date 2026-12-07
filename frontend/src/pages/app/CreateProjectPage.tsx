@@ -131,12 +131,11 @@ export function CreateProjectPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">
-            {loadedProject ? "Project Setup & Context" : "Create New Project"}
+            {loadedProject ? "Project Settings" : "Start a Project"}
           </h1>
           <p className="page-subtitle">
-            {loadedProject
-              ? `Editing Stage 1 details for "${loadedProject.title}".`
-              : "Initialize a scoping workspace, then submit your unstructured project request for NLP analysis."}
+            ClarityFlow turns unstructured client notes or emails into validated requirements,
+            targeted clarification questions, and a structured project brief.
           </p>
         </div>
       </div>
@@ -146,12 +145,12 @@ export function CreateProjectPage() {
         project={loadedProject}
         continueDisabled={title.trim().length < 3 || loadingExisting}
         continueDisabledReason={
-          title.trim().length < 3 ? "Enter a project title (min 3 chars) to continue." : undefined
+          title.trim().length < 3 ? "Enter a project title (at least 3 characters) to proceed." : undefined
         }
         continueLabel={
           loadedProject
-            ? "Save & Continue to Stage 2: Client Request"
-            : "Create & Continue to Stage 2: Client Request"
+            ? "Save & Add Client Request"
+            : "Create & Add Client Request"
         }
         onContinue={saveAndContinue}
       />
@@ -232,10 +231,10 @@ export function CreateProjectPage() {
               </button>
               <button type="submit" className="btn btn-primary" disabled={submitting}>
                 {submitting
-                  ? "Saving..."
+                  ? "Creating..."
                   : loadedProject
-                  ? "Save & Continue to Client Request"
-                  : "Create & Continue to Client Request"}
+                  ? "Save & Add Client Request"
+                  : "Create & Add Client Request"}
               </button>
             </div>
           </form>

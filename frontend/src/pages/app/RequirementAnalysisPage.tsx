@@ -1,4 +1,4 @@
-import { Check, Eye, GitCompareArrows, Layers, LayoutGrid, ListChecks, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Check, Edit3, Eye, GitCompareArrows, HelpCircle, Layers, LayoutGrid, ListChecks, Plus, Sparkles, Trash2 } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../../api/client";
@@ -6,10 +6,10 @@ import { IntelligenceScorePanel } from "../../components/CertaintyMeter";
 import { EmptyState } from "../../components/EmptyState";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
 import {
-  ApprovalStatusBadge,
   PriorityBadge,
   ProjectStatusBadge,
   RequirementStatusBadge,
+  STATUS_EXPLANATIONS,
 } from "../../components/StatusBadge";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type {
@@ -23,16 +23,35 @@ import type {
   RequirementStatus,
 } from "../../types";
 
-const STATUS_TABS: Array<{ key: "all" | RequirementStatus; label: string }> = [
-  { key: "all", label: "All" },
+type AnalysisFilterGroup = "all" | "confirmed" | "needs_clarification" | "conflicting" | "suggested" | "unresolved";
+
+const STATUS_TABS: Array<{ key: AnalysisFilterGroup; label: string }> = [
+  { key: "all", label: "All Findings" },
   { key: "confirmed", label: "Confirmed" },
-  { key: "client_selected", label: "Client-selected" },
-  { key: "missing", label: "Missing" },
-  { key: "ambiguous", label: "Ambiguous" },
-  { key: "conflicting", label: "Conflicting" },
-  { key: "unresolved", label: "Unresolved" },
-  { key: "suggested", label: "Suggested (AI)" },
+  { key: "needs_clarification", label: "Needs Clarification" },
+  { key: "conflicting", label: "Conflicts" },
+  { key: "suggested", label: "Assumptions & Suggested" },
+  { key: "unresolved", label: "Pending" },
 ];
+
+function getImpactNote(req: Requirement): string | null {
+  if (req.status === "missing") {
+    return "If left unspecified, engineering assumptions may mismatch budget or cause rework after kickoff.";
+  }
+  if (req.status === "ambiguous") {
+    return "Subjective wording prevents reliable estimation and creates sign-off disputes during testing.";
+  }
+  if (req.status === "conflicting") {
+    return "Conflicting goals cannot both be satisfied cleanly until one constraint is prioritized.";
+  }
+  if (req.status === "suggested") {
+    return "AI assumption or domain suggestion — excluded from committed scope unless you confirm it.";
+  }
+  if (req.status === "unresolved") {
+    return "Currently marked pending; remains visible in the Project Brief as an open decision.";
+  }
+  return null;
+}
 
 export function RequirementAnalysisPage() {
   const { projectId: routeId } = useParams();
@@ -40,10 +59,19 @@ export function RequirementAnalysisPage() {
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
-  const [statusFilter, setStatusFilter] = useState<"all" | RequirementStatus>("all");
+  const [statusFilter, setStatusFilter] = useState<AnalysisFilterGroup>("all");
   const [search, setSearch] = useState("");
+  const [showStatusGuide, setShowStatusGuide] = useState(false);
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<"requirements" | "options">("requirements");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  // Inline edit requirement state
+  const [editingReqId, setEditingReqId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDesc, setEditDesc] = useState("");
+  const [editStatus, setEditStatus] = useState<RequirementStatus>("confirmed");
+  const [savingEdit, setSavingEdit] = useState(false);
 
   // Add requirement form
   const [showAdd, setShowAdd] = useState(false);
@@ -92,10 +120,17 @@ export function RequirementAnalysisPage() {
     void loadProject();
   }, [projectId]);
 
+  const matchesFilterGroup = (req: Requirement, group: AnalysisFilterGroup) => {
+    if (group === "all") return true;
+    if (group === "confirmed") return req.status === "confirmed" || req.status === "client_selected";
+    if (group === "needs_clarification") return req.status === "missing" || req.status === "ambiguous";
+    return req.status === group;
+  };
+
   const filteredRequirements = useMemo(() => {
     if (!project) return [];
     return project.requirements.filter((req) => {
-      if (statusFilter !== "all" && req.status !== statusFilter) return false;
+      if (!matchesFilterGroup(req, statusFilter)) return false;
       if (search.trim()) {
         const q = search.toLowerCase();
         return (
@@ -133,6 +168,34 @@ export function RequirementAnalysisPage() {
       void refreshWorkspace({ silent: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update requirement.");
+    }
+  };
+
+  const startEditingReq = (req: Requirement) => {
+    setEditingReqId(req.id);
+    setEditTitle(req.title);
+    setEditDesc(req.description);
+    setEditStatus(req.status);
+  };
+
+  const handleSaveReqEdit = async (req: Requirement) => {
+    if (!editTitle.trim() || !editDesc.trim() || savingEdit) return;
+    setSavingEdit(true);
+    setError("");
+    try {
+      await api.updateRequirement(project.id, req.id, {
+        title: editTitle.trim(),
+        description: editDesc.trim(),
+        status: editStatus,
+      });
+      setEditingReqId(null);
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
+      setStudioFeedback(`Updated ${req.code} ("${editTitle.trim()}").`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save requirement edit.");
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -358,11 +421,11 @@ export function RequirementAnalysisPage() {
         continueDisabled={project.requirements.length === 0}
         continueDisabledReason={
           project.requirements.length === 0
-            ? "Run request analysis in Stage 2 to generate requirements first."
+            ? "Run request analysis in Step 2 to generate findings first."
             : undefined
         }
-        continueLabel={`Continue to Stage 4: Resolve Clarifications (${project.pending_questions_count} pending)`}
-        customNeedsReview={`${project.confirmed_count} confirmed/selected, ${project.open_issues_count} open gaps/conflicts, and ${project.unapproved_suggestions_count} system suggestions awaiting review.`}
+        continueLabel={`Continue: Clarify Requirements (${project.pending_questions_count} question${project.pending_questions_count === 1 ? "" : "s"})`}
+        customNeedsReview={`${project.confirmed_count} confirmed, ${project.open_issues_count} needing clarification or conflict resolution, and ${project.unapproved_suggestions_count} AI suggestion(s) kept separate from scope.`}
       />
 
       {/* Context + Separated Intelligence Indicators */}
@@ -695,15 +758,58 @@ export function RequirementAnalysisPage() {
         </div>
       )}
 
-      {/* Provenance Guardrail Banner */}
-      <div className="alert alert-info" style={{ alignItems: "center" }}>
-        <Sparkles size={17} style={{ flexShrink: 0 }} />
-        <span>
-          <strong>Provenance Guardrail:</strong> Items marked <strong>Suggested (AI)</strong> are
-          system recommendations and are never treated as client-confirmed scope until you
-          explicitly approve them.
+      {/* Provenance Guardrail Banner + Status Guide */}
+      <div className="alert alert-info" style={{ alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+          <Sparkles size={16} style={{ flexShrink: 0 }} />
+          <span>
+            <strong>Provenance Rule:</strong> Items marked <strong>Suggested</strong> are AI
+            assumptions or domain recommendations—never committed scope unless you confirm them.
+          </span>
         </span>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => setShowStatusGuide((v) => !v)}
+        >
+          <HelpCircle size={13} />
+          <span>{showStatusGuide ? "Hide Status Guide" : "What do statuses mean?"}</span>
+        </button>
       </div>
+
+      {showStatusGuide && (
+        <div className="card card-compact" style={{ marginBottom: 16 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+            {STATUS_EXPLANATIONS.map((item) => (
+              <div key={item.status} style={{ fontSize: "0.8rem" }}>
+                <div style={{ marginBottom: 3 }}>
+                  <RequirementStatusBadge status={item.status as RequirementStatus} />
+                </div>
+                <div style={{ color: "var(--text-secondary)" }}>{item.meaning}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {(alternatives.length > 0 || prototypeConcepts.length > 0) && (
+        <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className={`btn btn-sm ${activeWorkspaceTab === "requirements" ? "btn-primary" : "btn-secondary"}`}
+            onClick={() => setActiveWorkspaceTab("requirements")}
+          >
+            Requirements &amp; Gaps ({project.requirements.length})
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${activeWorkspaceTab === "options" ? "btn-primary" : "btn-secondary"}`}
+            onClick={() => setActiveWorkspaceTab("options")}
+          >
+            Approach Alternatives &amp; Wireframes ({alternatives.length + prototypeConcepts.length})
+          </button>
+        </div>
+      )}
 
       {studioFeedback && (
         <div className="alert alert-success" role="status">
@@ -758,6 +864,8 @@ export function RequirementAnalysisPage() {
         </div>
       )}
 
+      {activeWorkspaceTab === "requirements" && (
+      <>
       {/* Filters */}
       <div
         className="card card-compact"
@@ -772,10 +880,7 @@ export function RequirementAnalysisPage() {
       >
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
           {STATUS_TABS.map((tab) => {
-            const count =
-              tab.key === "all"
-                ? project.requirements.length
-                : project.requirements.filter((r) => r.status === tab.key).length;
+            const count = project.requirements.filter((r) => matchesFilterGroup(r, tab.key)).length;
             const active = statusFilter === tab.key;
             return (
               <button
@@ -794,7 +899,7 @@ export function RequirementAnalysisPage() {
           type="search"
           className="input"
           style={{ maxWidth: 250, padding: "7px 10px", fontSize: "0.875rem" }}
-          placeholder="Search requirements..."
+          placeholder="Search findings..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -803,8 +908,8 @@ export function RequirementAnalysisPage() {
       {filteredRequirements.length === 0 ? (
         <EmptyState
           icon={ListChecks}
-          title="No matching requirements"
-          description="Submit a project request or clear your active filter to view requirements."
+          title="No matching findings"
+          description="Submit a project request or clear your active filter to view findings."
           action={
             <Link to={`/app/projects/${project.id}/request`} className="btn btn-primary">
               Go to Request Input
@@ -813,21 +918,80 @@ export function RequirementAnalysisPage() {
         />
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {filteredRequirements.map((req) => (
+          {filteredRequirements.map((req) => {
+            const isEditing = editingReqId === req.id;
+            const impactNote = getImpactNote(req);
+            return (
             <div
               key={req.id}
               className="card card-compact"
               style={{
                 borderLeft:
                   req.status === "conflicting"
-                    ? "4px solid #BE123C"
+                    ? "4px solid var(--danger)"
                     : req.status === "suggested"
-                    ? "4px dashed #7C3AED"
+                    ? "4px dashed #6B7280"
                     : req.status === "confirmed" || req.status === "client_selected"
-                    ? "4px solid #047857"
-                    : "4px solid #D97706",
+                    ? "4px solid var(--success)"
+                    : "4px solid var(--warning)",
               }}
             >
+              {isEditing ? (
+                <div style={{ display: "grid", gap: 10 }}>
+                  <div className="form-two-col">
+                    <div className="field" style={{ marginBottom: 0 }}>
+                      <label>Requirement Title</label>
+                      <input
+                        className="input"
+                        value={editTitle}
+                        onChange={(e) => setEditTitle(e.target.value)}
+                      />
+                    </div>
+                    <div className="field" style={{ marginBottom: 0 }}>
+                      <label>Status</label>
+                      <select
+                        className="select"
+                        value={editStatus}
+                        onChange={(e) => setEditStatus(e.target.value as RequirementStatus)}
+                      >
+                        <option value="confirmed">Confirmed</option>
+                        <option value="missing">Needs Clarification (Missing Spec)</option>
+                        <option value="ambiguous">Needs Clarification (Ambiguous)</option>
+                        <option value="conflicting">Conflict</option>
+                        <option value="unresolved">Pending</option>
+                        <option value="suggested">Suggested (AI Assumption)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label>Description</label>
+                    <textarea
+                      className="textarea"
+                      rows={2}
+                      value={editDesc}
+                      onChange={(e) => setEditDesc(e.target.value)}
+                    />
+                  </div>
+                  <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={savingEdit}
+                      onClick={() => setEditingReqId(null)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={savingEdit || !editTitle.trim() || !editDesc.trim()}
+                      onClick={() => void handleSaveReqEdit(req)}
+                    >
+                      {savingEdit ? "Saving..." : "Save Changes"}
+                    </button>
+                  </div>
+                </div>
+              ) : (
               <div
                 style={{
                   display: "flex",
@@ -843,26 +1007,12 @@ export function RequirementAnalysisPage() {
                       {req.code}
                     </span>
                     <RequirementStatusBadge status={req.status} />
-                    {req.approval_status && req.approval_status !== req.status && (
-                      <ApprovalStatusBadge status={req.approval_status} />
-                    )}
-                    {req.rationale?.includes("[Feasibility Concern]") && (
-                      <span className="badge badge-ambiguous">Feasibility Concern</span>
-                    )}
                     <PriorityBadge priority={req.priority} />
-                    {req.requirement_type && (
-                      <span className="badge badge-neutral">
-                        {req.requirement_type.replace(/_/g, " ")}
-                      </span>
-                    )}
                     {req.stakeholder_role && (
-                      <span className="badge badge-client_selected">Role: {req.stakeholder_role}</span>
+                      <span className="badge badge-neutral">Role: {req.stakeholder_role}</span>
                     )}
-                    <span className="badge badge-neutral">
-                      {req.category.replace("_", " ")}
-                    </span>
                     <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                      Provenance: {(req.provenance || req.source).replace(/_/g, " ")}
+                      {req.category.replace("_", " ")}
                     </span>
                   </div>
 
@@ -874,38 +1024,50 @@ export function RequirementAnalysisPage() {
                   </p>
                   {req.source_statement && req.source_statement !== req.description && (
                     <div style={{ marginTop: 6, fontSize: "0.78rem", color: "var(--text-muted)" }}>
-                      <strong>Original Client Statement:</strong> &ldquo;{req.source_statement}&rdquo;{" "}
-                      {req.source_location ? `(${req.source_location})` : ""}
+                      <strong>Client Wording:</strong> &ldquo;{req.source_statement}&rdquo;
                     </div>
                   )}
-                  {req.rationale && (
+                  {(req.rationale || impactNote) && (
                     <div
                       style={{
                         marginTop: 8,
-                        padding: "6px 10px",
+                        padding: "8px 10px",
                         borderRadius: 6,
                         background: "var(--bg-page)",
                         fontSize: "0.8rem",
                         color: "var(--text-secondary)",
+                        display: "grid",
+                        gap: 3,
                       }}
                     >
-                      <strong>Analysis Note:</strong> {req.rationale}
+                      {req.rationale && (
+                        <div>
+                          <strong>Why flagged:</strong> {req.rationale}
+                        </div>
+                      )}
+                      {impactNote && (
+                        <div>
+                          <strong>Potential impact:</strong> {impactNote}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
 
-                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${selectedReqId === req.id ? "btn-primary" : "btn-secondary"}`}
-                    onClick={() =>
-                      setSelectedReqId((prev) => (prev === req.id ? null : req.id))
-                    }
-                    title="Highlight source quote in Original Client Request above"
-                  >
-                    <Eye size={13} />
-                    <span>{selectedReqId === req.id ? "Evidence Shown" : "Evidence"}</span>
-                  </button>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  {(req.source_start ?? -1) >= 0 && (
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${selectedReqId === req.id ? "btn-primary" : "btn-secondary"}`}
+                      onClick={() =>
+                        setSelectedReqId((prev) => (prev === req.id ? null : req.id))
+                      }
+                      title="Highlight exact source phrase in the Original Client Request above"
+                    >
+                      <Eye size={13} />
+                      <span>{selectedReqId === req.id ? "Highlighted" : "Source"}</span>
+                    </button>
+                  )}
 
                   {req.status === "suggested" && (
                     <button
@@ -914,25 +1076,18 @@ export function RequirementAnalysisPage() {
                       onClick={() => handleStatusChange(req, "client_selected")}
                     >
                       <Check size={14} />
-                      <span>Accept Suggestion</span>
+                      <span>Confirm Suggestion</span>
                     </button>
                   )}
 
-                  <select
-                    aria-label={`Change status for ${req.code}`}
-                    className="select"
-                    style={{ width: "auto", padding: "6px 10px", fontSize: "0.8125rem" }}
-                    value={req.status}
-                    onChange={(e) => handleStatusChange(req, e.target.value as RequirementStatus)}
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => startEditingReq(req)}
                   >
-                    <option value="confirmed">Confirmed</option>
-                    <option value="client_selected">Client-selected</option>
-                    <option value="missing">Missing</option>
-                    <option value="ambiguous">Ambiguous</option>
-                    <option value="conflicting">Conflicting</option>
-                    <option value="unresolved">Unresolved</option>
-                    <option value="suggested">Suggested</option>
-                  </select>
+                    <Edit3 size={13} />
+                    <span>Edit Requirement</span>
+                  </button>
 
                   <button
                     type="button"
@@ -945,13 +1100,17 @@ export function RequirementAnalysisPage() {
                   </button>
                 </div>
               </div>
+              )}
             </div>
-          ))}
+            );
+          })}
         </div>
+      )}
+      </>
       )}
 
       {/* Alternative Interpretations Comparison Studio */}
-      {alternatives.length > 0 && (
+      {activeWorkspaceTab === "options" && alternatives.length > 0 && (
         <section className="card" style={{ marginTop: 22 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -1049,7 +1208,7 @@ export function RequirementAnalysisPage() {
       )}
 
       {/* Low-Fidelity Prototype Preview Studio */}
-      {prototypeConcepts.length > 0 && (
+      {activeWorkspaceTab === "options" && prototypeConcepts.length > 0 && (
         <section className="card" style={{ marginTop: 22 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>

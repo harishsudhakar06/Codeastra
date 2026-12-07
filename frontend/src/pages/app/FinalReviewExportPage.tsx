@@ -105,16 +105,40 @@ export function FinalReviewExportPage() {
   const brief = project.brief;
   const briefSections = brief
     ? [
-        { title: "1. Executive Summary", content: brief.executive_summary },
-        { title: "2. Project Context & Domain Signals", content: brief.project_context },
-        { title: "3. Confirmed & Client-Selected Scope", content: brief.confirmed_scope },
-        { title: "4. Open Clarification Questions", content: brief.open_questions_summary },
-        { title: "5. Risks, Conflicts & System Suggestions (Not Confirmed)", content: brief.risks_and_conflicts },
-        { title: "6. Deliverables Overview", content: brief.deliverables_summary },
-        { title: "7. Timeline & Budget Guardrails", content: brief.timeline_and_budget },
+        { title: "1. Project Overview & Objectives", content: brief.executive_summary },
+        { title: "2. Stakeholders & Domain Context", content: brief.project_context },
+        { title: "3. Scope, Functional & Non-Functional Requirements & Dependencies", content: brief.confirmed_scope },
+        { title: "4. Unresolved Questions & Outstanding Decisions", content: brief.open_questions_summary },
+        { title: "5. Assumptions, Risks, Conflicts & Unapproved Suggestions", content: brief.risks_and_conflicts },
+        { title: "6. Deliverables & Acceptance Criteria", content: brief.deliverables_summary },
+        { title: "7. Timeline & Budget Information", content: brief.timeline_and_budget },
         { title: "8. Recommended Next Steps", content: brief.next_steps },
       ]
     : [];
+
+  const briefRevisions = brief?.revisions || [];
+  const latestDiffSections: Array<{ title: string; prev: string; next: string }> = [];
+  if (briefRevisions.length >= 2) {
+    const latestSnap = briefRevisions[0]?.sections_snapshot || {};
+    const prevSnap = briefRevisions[1]?.sections_snapshot || {};
+    const labels: Array<[string, string]> = [
+      ["executive_summary", "Project Overview & Objectives"],
+      ["project_context", "Stakeholders & Domain Context"],
+      ["confirmed_scope", "Confirmed Scope & Dependencies"],
+      ["open_questions_summary", "Unresolved Questions"],
+      ["risks_and_conflicts", "Assumptions, Risks & Conflicts"],
+      ["deliverables_summary", "Deliverables & Acceptance Criteria"],
+      ["timeline_and_budget", "Timeline & Budget"],
+      ["next_steps", "Recommended Next Steps"],
+    ];
+    for (const [k, label] of labels) {
+      const a = String(prevSnap[k] || "").trim();
+      const b = String(latestSnap[k] || "").trim();
+      if (a !== b) {
+        latestDiffSections.push({ title: label, prev: a || "(empty)", next: b || "(empty)" });
+      }
+    }
+  }
 
   const handleCopy = async () => {
     const markdown = [
@@ -153,7 +177,7 @@ export function FinalReviewExportPage() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Final Review &amp; Export</h1>
+          <h1 className="page-title">Export &amp; Track</h1>
           <p className="page-subtitle">
             {project.title} · Brief v{brief?.version ?? 1} · {project.domain}
           </p>
@@ -171,7 +195,7 @@ export function FinalReviewExportPage() {
             onClick={() => void handlePdfExport()}
           >
             <FileDown size={15} />
-            <span>{exporting ? "Generating PDF..." : "Export PDF"}</span>
+            <span>{exporting ? "Generating PDF..." : "Download Project Brief (PDF)"}</span>
           </button>
         </div>
       </div>
@@ -181,8 +205,8 @@ export function FinalReviewExportPage() {
         project={project}
         customNeedsReview={
           isFullyApproved
-            ? "All requirements are confirmed and open questions are resolved. Ready to copy or export PDF."
-            : "Unresolved items or unapproved suggestions remain. Review the explicit uncertainty audit below before sharing."
+            ? "All requirements are confirmed and open questions resolved. Download your formatted PDF brief above."
+            : "Unresolved questions or unapproved suggestions remain flagged below and preserved in your PDF export."
         }
       />
 
@@ -424,6 +448,75 @@ export function FinalReviewExportPage() {
             </div>
           ))}
         </div>
+      </div>
+      {/* Version History & Traceable Changes */}
+      <div className="card" style={{ marginTop: 20 }}>
+        <div className="card-header">
+          <h2 className="card-title">
+            Version History &amp; What Changed ({briefRevisions.length} brief revision{briefRevisions.length === 1 ? "" : "s"}, {project.requests.length} request version{project.requests.length === 1 ? "" : "s"})
+          </h2>
+          <Link to={`/app/projects/${project.id}/history`} className="btn btn-secondary btn-sm">
+            Full Audit Log
+          </Link>
+        </div>
+
+        {latestDiffSections.length > 0 && (
+          <div style={{ marginBottom: 16 }}>
+            <div style={{ fontSize: "0.84rem", fontWeight: 700, marginBottom: 8 }}>
+              Changes between v{briefRevisions[1].version} and v{briefRevisions[0].version}:
+            </div>
+            <div style={{ display: "grid", gap: 8 }}>
+              {latestDiffSections.map((diff) => (
+                <div
+                  key={diff.title}
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: 6,
+                    background: "var(--bg-page)",
+                    border: "1px solid var(--border-subtle)",
+                    fontSize: "0.82rem",
+                  }}
+                >
+                  <div style={{ fontWeight: 700, marginBottom: 4 }}>{diff.title}</div>
+                  <div style={{ color: "var(--text-muted)" }}>
+                    Updated cleanly in v{briefRevisions[0].version} ({briefRevisions[0].change_summary}).
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {briefRevisions.length > 0 && (
+          <div style={{ display: "grid", gap: 8 }}>
+            {briefRevisions.map((rev) => (
+              <div
+                key={rev.id}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
+                  gap: 8,
+                  padding: "8px 10px",
+                  borderRadius: 6,
+                  background: "var(--bg-page)",
+                  border: "1px solid var(--border-subtle)",
+                  fontSize: "0.82rem",
+                }}
+              >
+                <div>
+                  <span className="badge badge-neutral mono" style={{ marginRight: 8 }}>
+                    v{rev.version}
+                  </span>
+                  <strong>{rev.changed_by_name}</strong> — {rev.change_summary}
+                </div>
+                <span className="mono" style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                  {new Date(rev.created_at).toLocaleString()}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

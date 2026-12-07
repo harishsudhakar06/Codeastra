@@ -71,6 +71,9 @@ class ProjectService:
         s2 = s1 and len(requests) > 0 and any(bool(r.raw_text.strip()) for r in requests)
         s3 = s2 and len(reqs) > 0
         pending_qs = sum(1 for q in questions if q.status == "pending")
+        critical_pending_qs = sum(
+            1 for q in questions if q.status == "pending" and q.priority == "critical"
+        )
         s4 = s3 and pending_qs == 0
         s5 = s4 and bool(project.deliverables_confirmed)
         s6 = s5 and project.brief is not None and bool(project.brief_reviewed)
@@ -79,18 +82,25 @@ class ProjectService:
         flags = [s1, s2, s3, s4, s5, s6, s7]
         completed_stages = [idx for idx, done in enumerate(flags, start=1) if done]
 
-        max_unlocked = 1
-        for stage in range(1, 7):
-            if stage in completed_stages:
-                max_unlocked = stage + 1
-            else:
-                break
+        # Unlock smoothly without mandatory review-checkbox gates; only block Stage 5+ when
+        # genuinely essential (critical) clarification questions remain unanswered.
+        if not s1:
+            max_unlocked = 1
+        elif not s2:
+            max_unlocked = 2
+        elif not s3:
+            max_unlocked = 3
+        elif critical_pending_qs > 0:
+            max_unlocked = 4
+        else:
+            max_unlocked = 7
 
         current_stage = max(1, min(project.workflow_stage or 1, max_unlocked))
         return {
             "completed_stages": completed_stages,
             "max_unlocked_stage": max_unlocked,
             "workflow_stage": current_stage,
+            "critical_pending_count": critical_pending_qs,
         }
 
     @classmethod
@@ -1452,9 +1462,9 @@ class ProjectService:
         cls, db: Session, project: Project, user: User
     ) -> Project:
         wf = cls.compute_workflow_state(project)
-        if 4 not in wf["completed_stages"]:
+        if wf.get("critical_pending_count", 0) > 0:
             raise BadRequestError(
-                "Complete or explicitly defer open clarification questions (Stage 4) before confirming deliverables review."
+                "Answer or explicitly mark as pending all essential (critical) clarification questions before finalizing deliverables."
             )
 
         # IMPORTANT: Do NOT auto-promote `proposed` deliverables to `approved`!
@@ -1669,8 +1679,18 @@ class ProjectService:
         wf = cls.compute_workflow_state(project)
         max_unlocked = wf["max_unlocked_stage"]
         if target_stage > max_unlocked:
+            if max_unlocked == 4 and wf.get("critical_pending_count", 0) > 0:
+                essential_titles = [
+                    q.question_text[:90]
+                    for q in (project.clarifications or [])
+                    if q.status == "pending" and q.priority == "critical"
+                ][:2]
+                detail_hint = f" ({'; '.join(essential_titles)})" if essential_titles else ""
+                raise BadRequestError(
+                    f"Answer or mark as pending the {wf['critical_pending_count']} essential planning question(s) before proceeding{detail_hint}."
+                )
             raise BadRequestError(
-                f"Stage {target_stage} is locked. Complete Stage {max_unlocked} first."
+                f"Complete Step {max_unlocked} first before advancing to Step {target_stage}."
             )
         project.workflow_stage = target_stage
         db.commit()

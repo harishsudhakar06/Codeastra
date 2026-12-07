@@ -730,31 +730,65 @@ class IntelligencePipeline:
             f"System-Suggested Compliance Considerations (Not Mandatory Unless Confirmed): {inferred_comp}"
         )
 
-        if confirmed_items:
-            confirmed_lines = []
-            for r in confirmed_items:
-                code = get_attr(r, "code", "")
-                prefix = f"{code} | " if code else ""
-                role = get_attr(r, "stakeholder_role", "")
-                role_tag = f" ({role})" if role else ""
-                req_type = get_attr(r, "requirement_type", "functional")
-                confirmed_lines.append(
-                    f"- [{prefix}{get_attr(r, 'status').upper()} | {req_type}]{role_tag} {get_attr(r, 'title')}: {get_attr(r, 'description')}"
-                )
-            confirmed_text = "\n".join(confirmed_lines)
-        else:
-            confirmed_text = "No requirements have been formally confirmed yet. Resolve pending clarifications first."
+        functional_lines: list[str] = []
+        non_functional_lines: list[str] = []
+        constraint_lines: list[str] = []
+        for r in confirmed_items:
+            code = get_attr(r, "code", "")
+            prefix = f"{code} | " if code else ""
+            role = get_attr(r, "stakeholder_role", "")
+            role_tag = f" ({role})" if role else ""
+            cat = str(get_attr(r, "category", "functional"))
+            entry = f"- [{prefix}{get_attr(r, 'status').upper()}]{role_tag} {get_attr(r, 'title')}: {get_attr(r, 'description')}"
+            if cat == "constraint":
+                constraint_lines.append(entry)
+            elif cat in {"non_functional", "security_compliance"}:
+                non_functional_lines.append(entry)
+            else:
+                functional_lines.append(entry)
 
+        relationships = detected_context.get("relationships") or []
+        dep_lines = [
+            f"- [{rel.get('relationship_type', 'dependency').replace('_', ' ').title()}] "
+            f"{rel.get('source_code') or ''} -> {rel.get('target_code') or ''}: {rel.get('explanation', '')}"
+            for rel in relationships
+        ]
+
+        scope_blocks: list[str] = []
+        scope_blocks.append("PROJECT SCOPE — FUNCTIONAL REQUIREMENTS:")
+        scope_blocks.append("\n".join(functional_lines) if functional_lines else "- None confirmed yet.")
+        scope_blocks.append("\nNON-FUNCTIONAL & SECURITY REQUIREMENTS:")
+        scope_blocks.append("\n".join(non_functional_lines) if non_functional_lines else "- None confirmed yet.")
+        scope_blocks.append("\nCONSTRAINTS:")
+        scope_blocks.append("\n".join(constraint_lines) if constraint_lines else "- None explicitly stated.")
+        scope_blocks.append("\nMODULE DEPENDENCIES & RELATIONSHIPS:")
+        scope_blocks.append("\n".join(dep_lines) if dep_lines else "- No cross-module dependencies flagged yet.")
+        if suggested_items:
+            scope_blocks.append("\nOUT-OF-SCOPE / UNAPPROVED ASSUMPTIONS & SUGGESTIONS (NOT CONFIRMED):")
+            for r in suggested_items:
+                scope_blocks.append(f"- [SUGGESTED — Excluded until confirmed] {get_attr(r, 'title')}: {get_attr(r, 'description')}")
+        confirmed_text = "\n".join(scope_blocks) if (confirmed_items or suggested_items or dep_lines) else "No requirements have been formally confirmed yet. Resolve pending clarifications first."
+
+        essential_pending = [q for q in pending_qs if get_attr(q, "priority", "medium") == "critical"]
+        optional_pending = [q for q in pending_qs if get_attr(q, "priority", "medium") != "critical"]
         q_lines: list[str] = []
-        for q in pending_qs:
-            q_lines.append(f"- [PENDING | {str(get_attr(q, 'priority', 'medium')).upper()}] {get_attr(q, 'question_text')}")
-        for q in deferred_qs:
-            q_lines.append(f"- [DEFERRED / STILL UNRESOLVED | {str(get_attr(q, 'priority', 'medium')).upper()}] {get_attr(q, 'question_text')}")
+        if essential_pending:
+            q_lines.append("ESSENTIAL DECISIONS FOR RELIABLE PLANNING:")
+            for q in essential_pending:
+                q_lines.append(f"- [ESSENTIAL | PENDING] {get_attr(q, 'question_text')}")
+        if optional_pending or deferred_qs:
+            if q_lines:
+                q_lines.append("")
+            q_lines.append("OUTSTANDING UNRESOLVED QUESTIONS (NON-BLOCKING / PENDING):")
+            for q in optional_pending:
+                q_lines.append(f"- [PENDING | {str(get_attr(q, 'priority', 'medium')).upper()}] {get_attr(q, 'question_text')}")
+            for q in deferred_qs:
+                q_lines.append(f"- [DEFERRED / STILL UNRESOLVED | {str(get_attr(q, 'priority', 'medium')).upper()}] {get_attr(q, 'question_text')}")
         if answered_qs:
-            q_lines.append(f"\nAnswered Questions ({len(answered_qs)}):")
+            q_lines.append(f"\nANSWERED DECISIONS ({len(answered_qs)}):")
             for q in answered_qs:
                 q_lines.append(f"- [ANSWERED] {get_attr(q, 'question_text')} -> {get_attr(q, 'answer_text', '')}")
-        open_q_text = "\n".join(q_lines) if q_lines else "No clarification questions generated yet."
+        open_q_text = "\n".join(q_lines) if q_lines else "No clarification questions remain open."
 
         # Canonical separation inside Section 5: Risks, Conflicts, Unresolved Decisions, Missing Specs, System Suggestions
         sec5_parts: list[str] = []
@@ -817,22 +851,26 @@ class IntelligencePipeline:
 
         deliv_lines: list[str] = []
         if approved_delivs:
-            deliv_lines.append("APPROVED DELIVERABLES:")
+            deliv_lines.append("APPROVED DELIVERABLES & ACCEPTANCE CRITERIA:")
             for d in approved_delivs:
                 d_code = get_attr(d, "code", "")
                 prefix = f"{d_code} | " if d_code else ""
+                ac = get_attr(d, "acceptance_criteria", "")
+                ac_note = f" — Acceptance: {ac}" if ac else ""
                 deliv_lines.append(
-                    f"- [{prefix}APPROVED | {get_attr(d, 'phase')}] {get_attr(d, 'title')} ({get_attr(d, 'due_label', 'Unscheduled')})"
+                    f"- [{prefix}APPROVED | {get_attr(d, 'phase')}] {get_attr(d, 'title')} ({get_attr(d, 'due_label', 'Unscheduled')}){ac_note}"
                 )
         if proposed_delivs:
             if deliv_lines:
                 deliv_lines.append("")
-            deliv_lines.append("PROPOSED DELIVERABLES (NOT CLIENT-APPROVED):")
+            deliv_lines.append("PROPOSED DELIVERABLES & ACCEPTANCE CRITERIA (AWAITING APPROVAL):")
             for d in proposed_delivs:
                 d_code = get_attr(d, "code", "")
                 prefix = f"{d_code} | " if d_code else ""
+                ac = get_attr(d, "acceptance_criteria", "")
+                ac_note = f" — Acceptance: {ac}" if ac else ""
                 deliv_lines.append(
-                    f"- [{prefix}PROPOSED | {get_attr(d, 'phase')}] {get_attr(d, 'title')} ({get_attr(d, 'due_label', 'Unscheduled')})"
+                    f"- [{prefix}PROPOSED | {get_attr(d, 'phase')}] {get_attr(d, 'title')} ({get_attr(d, 'due_label', 'Unscheduled')}){ac_note}"
                 )
         deliverables_text = "\n".join(deliv_lines) if deliv_lines else "No deliverables generated yet."
 

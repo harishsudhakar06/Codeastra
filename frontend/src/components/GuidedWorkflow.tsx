@@ -1,10 +1,16 @@
-import { ArrowLeft, ArrowRight, CheckCircle2, Compass, Lock } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Lock } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useProjectWorkspace } from "../context/ProjectContext";
 import type { ProjectSummary } from "../types";
-import { getStageDef, getStagePath, WORKFLOW_STAGES } from "../utils/workflow";
+import {
+  getNextWorkflowStage,
+  getPrevWorkflowStage,
+  getStageDef,
+  getStagePath,
+  WORKFLOW_STAGES,
+} from "../utils/workflow";
 
 interface GuidedWorkflowProps {
   currentStage: number;
@@ -34,11 +40,10 @@ export function GuidedWorkflow({
 
   const completedStages = project?.completed_stages || [];
   const maxUnlocked = project?.max_unlocked_stage ?? 1;
-  const progressPct = Math.round((completedStages.length / WORKFLOW_STAGES.length) * 100);
 
   const stageDef = getStageDef(currentStage);
-  const prevDef = currentStage > 1 ? getStageDef(currentStage - 1) : null;
-  const nextDef = currentStage < 7 ? getStageDef(currentStage + 1) : null;
+  const prevDef = getPrevWorkflowStage(currentStage);
+  const nextDef = getNextWorkflowStage(currentStage);
 
   const isStageCompleted = (stageNum: number) => completedStages.includes(stageNum);
   const isStageLocked = (stageNum: number) => {
@@ -58,7 +63,7 @@ export function GuidedWorkflow({
         navigate(getStagePath(targetStage, project.id));
       } catch (err) {
         setNavError(
-          err instanceof Error ? err.message : `Cannot move to Stage ${targetStage} yet.`
+          err instanceof Error ? err.message : `Cannot move to Step ${targetStage} yet.`
         );
       } finally {
         setNavigating(false);
@@ -88,7 +93,7 @@ export function GuidedWorkflow({
           return;
         }
       } catch (err) {
-        setNavError(err instanceof Error ? err.message : "Could not advance to next stage.");
+        setNavError(err instanceof Error ? err.message : "Could not advance to the next step.");
         setNavigating(false);
         return;
       }
@@ -98,203 +103,127 @@ export function GuidedWorkflow({
   };
 
   const canAdvanceToNext = Boolean(
-    nextDef && !continueDisabled && (!project || maxUnlocked >= nextDef.stage || isStageCompleted(currentStage) || Boolean(onContinue))
+    nextDef &&
+      !continueDisabled &&
+      (!project ||
+        maxUnlocked >= nextDef.stage ||
+        isStageCompleted(currentStage) ||
+        Boolean(onContinue))
   );
 
   return (
-    <div style={{ marginBottom: 22 }}>
-      {/* 7-Stage Stepper Card */}
-      <div className="card card-compact" style={{ marginBottom: 14 }}>
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-            marginBottom: 12,
-          }}
-        >
-          <div>
-            <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--accent)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-              Guided Scoping Workflow · {completedStages.length} of 7 Stages Complete
-            </div>
-            <div style={{ fontWeight: 700, fontSize: "1.05rem", color: "var(--text-primary)", marginTop: 2 }}>
-              {stageDef.title}
-            </div>
-          </div>
+    <div className="card card-compact" style={{ marginBottom: 20 }}>
+      {/* Clean 6-Step Progress Stepper */}
+      <div className="workflow-stepper" role="navigation" aria-label="Project scoping steps">
+        {WORKFLOW_STAGES.map((item) => {
+          const active =
+            item.stage === currentStage ||
+            (currentStage === 5 && item.stage === 6);
+          const completed = isStageCompleted(item.stage);
+          const locked = isStageLocked(item.stage);
 
-          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 180 }}>
-            <div style={{ flex: 1, height: 8, background: "#E2E8F0", borderRadius: 9999, overflow: "hidden" }}>
-              <div
-                style={{
-                  width: `${progressPct}%`,
-                  height: "100%",
-                  background: progressPct === 100 ? "#047857" : "var(--accent)",
-                  transition: "width 0.3s ease",
-                }}
-              />
-            </div>
-            <span className="mono" style={{ fontSize: "0.8125rem", fontWeight: 700 }}>
-              {progressPct}%
-            </span>
-          </div>
-        </div>
-
-        {/* Step Pills */}
-        <div className="workflow-stepper" role="navigation" aria-label="Project scoping stages">
-          {WORKFLOW_STAGES.map((item) => {
-            const active = item.stage === currentStage;
-            const completed = isStageCompleted(item.stage);
-            const locked = isStageLocked(item.stage);
-
-            return (
-              <button
-                key={item.stage}
-                type="button"
-                disabled={locked || navigating}
-                onClick={() => void navigateToStage(item.stage)}
-                title={
-                  locked
-                    ? `Locked — complete Stage ${maxUnlocked} first`
-                    : `${item.title}: ${item.description}`
-                }
-                className={`workflow-step ${active ? "active" : ""} ${
-                  completed ? "completed" : ""
-                } ${locked ? "locked" : ""}`}
-                aria-current={active ? "step" : undefined}
-              >
-                <span className="workflow-step-icon">
-                  {completed ? (
-                    <CheckCircle2 size={14} aria-hidden="true" />
-                  ) : locked ? (
-                    <Lock size={13} aria-hidden="true" />
-                  ) : (
-                    <span className="mono" style={{ fontSize: "0.75rem", fontWeight: 700 }}>
-                      {item.stage}
-                    </span>
-                  )}
-                </span>
-                <span className="workflow-step-label">{item.shortTitle}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <p style={{ margin: "10px 0 0", fontSize: "0.84rem", color: "var(--text-secondary)" }}>
-          {stageDef.description}
-        </p>
+          return (
+            <button
+              key={item.stage}
+              type="button"
+              disabled={locked || navigating}
+              onClick={() => void navigateToStage(item.stage)}
+              title={
+                locked
+                  ? "Complete the current required input or essential clarification first"
+                  : `${item.title}: ${item.description}`
+              }
+              className={`workflow-step ${active ? "active" : ""} ${
+                completed ? "completed" : ""
+              } ${locked ? "locked" : ""}`}
+              aria-current={active ? "step" : undefined}
+            >
+              <span className="workflow-step-icon">
+                {completed && !active ? (
+                  <CheckCircle2 size={14} aria-hidden="true" />
+                ) : locked ? (
+                  <Lock size={12} aria-hidden="true" />
+                ) : (
+                  <span className="mono" style={{ fontSize: "0.75rem", fontWeight: 700 }}>
+                    {item.displayStep}
+                  </span>
+                )}
+              </span>
+              <span className="workflow-step-label">{item.shortTitle}</span>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Prominent Next Action & Stage Guidance Panel */}
+      {/* Single Calm Status & Action Bar */}
       <div
-        className="card card-compact"
         style={{
-          background: "#F8FAFC",
-          borderColor: "var(--border-strong)",
           display: "flex",
-          flexDirection: "column",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
           gap: 12,
+          marginTop: 12,
+          paddingTop: 12,
+          borderTop: "1px solid var(--border-subtle)",
         }}
       >
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
-          <div
-            style={{
-              width: 32,
-              height: 32,
-              borderRadius: 8,
-              background: "var(--accent-soft)",
-              color: "var(--accent)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              flexShrink: 0,
-              marginTop: 2,
-            }}
-          >
-            <Compass size={17} />
+        <div style={{ flex: "1 1 300px", minWidth: 0 }}>
+          <div style={{ fontSize: "0.84rem", color: "var(--text-secondary)" }}>
+            <strong style={{ color: "var(--text-primary)" }}>{stageDef.title}:</strong>{" "}
+            {customNeedsReview || stageDef.description}
           </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text-primary)" }}>
-              What You Are Doing &amp; Next Action
+          {continueDisabled && continueDisabledReason && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                marginTop: 5,
+                fontSize: "0.8rem",
+                color: "var(--warning)",
+                fontWeight: 600,
+              }}
+            >
+              <AlertTriangle size={14} style={{ flexShrink: 0 }} />
+              <span>{continueDisabledReason}</span>
             </div>
-            <div className="guidance-grid">
-              <div>
-                <span className="guidance-label">Current Focus:</span>{" "}
-                <span>{stageDef.whatYouAreDoing}</span>
-              </div>
-              <div>
-                <span className="guidance-label">Needs Review / Completion:</span>{" "}
-                <span>{customNeedsReview || stageDef.needsReviewText}</span>
-              </div>
-              {nextDef && (
-                <div>
-                  <span className="guidance-label">Next Stage ({nextDef.shortTitle}):</span>{" "}
-                  <span>{stageDef.onContinueText}</span>
-                </div>
-              )}
+          )}
+          {navError && (
+            <div style={{ marginTop: 6, fontSize: "0.8rem", color: "var(--danger)", fontWeight: 600 }}>
+              {navError}
             </div>
-          </div>
+          )}
         </div>
 
-        {navError && (
-          <div className="alert alert-error" style={{ marginBottom: 0 }}>
-            {navError}
-          </div>
-        )}
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          {prevDef && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => void handleBack()}
+              disabled={navigating}
+            >
+              <ArrowLeft size={14} />
+              <span>{prevDef.shortTitle}</span>
+            </button>
+          )}
 
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-            paddingTop: 10,
-            borderTop: "1px solid var(--border-subtle)",
-          }}
-        >
-          <div>
-            {prevDef ? (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => void handleBack()}
-                disabled={navigating}
-              >
-                <ArrowLeft size={14} />
-                <span>Back to Stage {prevDef.stage}: {prevDef.shortTitle}</span>
-              </button>
-            ) : (
-              <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
-                Stage 1 of 7 — Initial Setup
+          {nextDef && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={!canAdvanceToNext || navigating}
+              onClick={() => void handleContinue()}
+            >
+              <span>
+                {navigating
+                  ? "Moving..."
+                  : continueLabel || `Continue: ${nextDef.shortTitle}`}
               </span>
-            )}
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            {continueDisabled && continueDisabledReason && (
-              <span style={{ fontSize: "0.8rem", color: "var(--warning)", fontWeight: 500 }}>
-                {continueDisabledReason}
-              </span>
-            )}
-
-            {nextDef && (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={!canAdvanceToNext || navigating}
-                onClick={() => void handleContinue()}
-              >
-                <span>
-                  {navigating
-                    ? "Advancing..."
-                    : continueLabel || `Continue to Stage ${nextDef.stage}: ${nextDef.shortTitle}`}
-                </span>
-                <ArrowRight size={14} />
-              </button>
-            )}
-          </div>
+              <ArrowRight size={14} />
+            </button>
+          )}
         </div>
       </div>
     </div>

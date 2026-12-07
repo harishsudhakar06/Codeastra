@@ -456,25 +456,6 @@ export function DeliverablesChecklistPage() {
             }}
           >
             <div style={{ display: "flex", alignItems: "flex-start", gap: 12, flex: 1, minWidth: 240 }}>
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => void handleToggleCompleted(d)}
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  padding: 2,
-                  cursor: isBusy ? "wait" : "pointer",
-                  color: d.is_completed ? "#047857" : "var(--text-muted)",
-                  marginTop: 2,
-                }}
-                role="checkbox"
-                aria-checked={d.is_completed}
-                aria-label={`Mark ${d.title} as ${d.is_completed ? "incomplete" : "complete"}`}
-              >
-                {d.is_completed ? <CheckSquare size={20} /> : <Square size={20} />}
-              </button>
-
               <div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   {d.code && (
@@ -564,6 +545,16 @@ export function DeliverablesChecklistPage() {
             </div>
 
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              {isApprovedState(d) && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={isBusy}
+                  onClick={() => void handleToggleCompleted(d)}
+                >
+                  {d.is_completed ? "Mark Incomplete" : "Mark Done"}
+                </button>
+              )}
               {currentStatus === "proposed" && (
                 <button
                   type="button"
@@ -667,19 +658,11 @@ export function DeliverablesChecklistPage() {
         project={project}
         continueDisabled={total === 0}
         continueDisabledReason={
-          total === 0 ? "Add at least one deliverable to proceed to Stage 6." : undefined
+          total === 0 ? "Add at least one deliverable first." : undefined
         }
-        continueLabel={
-          project.deliverables_confirmed
-            ? "Continue to Stage 6: Editable Project Brief"
-            : "Confirm Deliverables Checklist & Continue to Stage 6"
-        }
+        continueLabel="Continue to Project Brief"
         onContinue={handleConfirmChecklistAndContinue}
-        customNeedsReview={
-          project.deliverables_confirmed
-            ? `Checklist reviewed (${confirmedList.length} approved/active, ${proposedList.length} remaining proposed/deferred/rejected). Ready for Project Brief editing.`
-            : `Review proposed deliverables below, explicitly confirm applicable items, and click Continue to confirm the checklist.`
-        }
+        customNeedsReview="Deliverable confirmation is optional—confirm items you commit to or move directly to the Project Brief."
       />
 
       {/* Dynamic Status Counters */}
