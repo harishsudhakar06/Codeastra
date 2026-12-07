@@ -1,4 +1,4 @@
-import { Check, GitCompareArrows, ListChecks, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Check, Eye, GitCompareArrows, Layers, LayoutGrid, ListChecks, Plus, Sparkles, Trash2 } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../../api/client";
@@ -13,7 +13,9 @@ import {
 } from "../../components/StatusBadge";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type {
+  AlternativeOption,
   ProjectDetail,
+  PrototypeConcept,
   Requirement,
   RequirementCategory,
   RequirementPriority,
@@ -56,6 +58,13 @@ export function RequirementAnalysisPage() {
   const [showDomainEdit, setShowDomainEdit] = useState(false);
   const [domainInput, setDomainInput] = useState("");
   const [correctingDomain, setCorrectingDomain] = useState(false);
+
+  // Round 2: Evidence highlighting, Alternatives & Prototype Studio state
+  const [selectedReqId, setSelectedReqId] = useState<string | null>(null);
+  const [actingAltId, setActingAltId] = useState<string | null>(null);
+  const [actingProtoId, setActingProtoId] = useState<string | null>(null);
+  const [protoNotes, setProtoNotes] = useState<Record<string, string>>({});
+  const [studioFeedback, setStudioFeedback] = useState("");
 
   const loadProject = async (options?: { silent?: boolean }) => {
     if (!projectId) {
@@ -215,6 +224,97 @@ export function RequirementAnalysisPage() {
   const identifiedRisks = ctx.identified_risks || [];
   const changeMonitoring = ctx.change_monitoring;
   const answeredCount = project.clarifications.filter((q) => q.status === "answered").length;
+  const alternatives: AlternativeOption[] = project.alternatives || [];
+  const prototypeConcepts: PrototypeConcept[] = project.prototype_concepts || [];
+  const originalRawText = project.requests[0]?.raw_text || "";
+  const selectedEvidenceReq =
+    project.requirements.find((r) => r.id === selectedReqId) || null;
+
+  const handleAlternativeAction = async (
+    alternativeId: string,
+    action: "select" | "reject" | "reset"
+  ) => {
+    setActingAltId(alternativeId);
+    setError("");
+    setStudioFeedback("");
+    try {
+      await api.actOnAlternative(project.id, alternativeId, action);
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
+      setStudioFeedback(
+        action === "select"
+          ? "Alternative interpretation selected as client preference and scope updated."
+          : action === "reject"
+          ? "Alternative interpretation rejected."
+          : "Alternative reset to pending review."
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to apply alternative action.");
+    } finally {
+      setActingAltId(null);
+    }
+  };
+
+  const handlePrototypeAction = async (
+    conceptId: string,
+    action: "select" | "reject" | "request_changes"
+  ) => {
+    setActingProtoId(conceptId);
+    setError("");
+    setStudioFeedback("");
+    try {
+      await api.actOnPrototypeConcept(
+        project.id,
+        conceptId,
+        action,
+        protoNotes[conceptId] || ""
+      );
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
+      setStudioFeedback(
+        action === "select"
+          ? "Prototype direction selected — explicit client-approved notes preserved."
+          : action === "request_changes"
+          ? "Revision notes saved on prototype concept."
+          : "Prototype concept marked rejected."
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update prototype concept.");
+    } finally {
+      setActingProtoId(null);
+    }
+  };
+
+  const renderEvidenceDocument = (text: string, req: Requirement | null) => {
+    if (!text) return <span>No original client text recorded yet.</span>;
+    if (
+      !req ||
+      typeof req.source_start !== "number" ||
+      typeof req.source_end !== "number" ||
+      req.source_start < 0 ||
+      req.source_end <= req.source_start ||
+      req.source_end > text.length
+    ) {
+      return <span style={{ whiteSpace: "pre-wrap" }}>{text}</span>;
+    }
+    return (
+      <span style={{ whiteSpace: "pre-wrap" }}>
+        <span>{text.slice(0, req.source_start)}</span>
+        <mark
+          style={{
+            background: "#FEF08A",
+            color: "#0F172A",
+            padding: "1px 3px",
+            borderRadius: 4,
+            fontWeight: 600,
+          }}
+        >
+          {text.slice(req.source_start, req.source_end)}
+        </mark>
+        <span>{text.slice(req.source_end)}</span>
+      </span>
+    );
+  };
 
   const RELATIONSHIP_LABELS: Record<string, { label: string; className: string }> = {
     direct_contradiction: { label: "Direct Contradiction", className: "badge-conflicting" },
@@ -315,6 +415,10 @@ export function RequirementAnalysisPage() {
                     value={domainInput}
                     onChange={(e) => setDomainInput(e.target.value)}
                   >
+                    <option value="Retail & Bookstore E-Commerce">Retail &amp; Bookstore E-Commerce</option>
+                    <option value="Education & Learning Management">Education &amp; Learning Management</option>
+                    <option value="Manufacturing & Operations Monitoring">Manufacturing &amp; Operations Monitoring</option>
+                    <option value="Creative & Design Services">Creative &amp; Design Services</option>
                     <option value="Education Technology (EdTech) / College Event Management">
                       Education Technology (EdTech) / College Event Management
                     </option>
@@ -601,6 +705,59 @@ export function RequirementAnalysisPage() {
         </span>
       </div>
 
+      {studioFeedback && (
+        <div className="alert alert-success" role="status">
+          {studioFeedback}
+        </div>
+      )}
+
+      {/* Original Client Request Evidence Trace Panel */}
+      {originalRawText && (
+        <div className="card card-compact" style={{ marginBottom: 16, background: "#F8FAFC" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Eye size={16} color="var(--accent)" />
+              <strong style={{ fontSize: "0.88rem" }}>
+                Original Client Request &amp; Evidence Highlighter
+              </strong>
+              {selectedEvidenceReq && (
+                <span className="badge badge-client_selected mono">
+                  Highlighting: {selectedEvidenceReq.code}
+                </span>
+              )}
+            </div>
+            {selectedEvidenceReq && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setSelectedReqId(null)}
+              >
+                Clear Highlight
+              </button>
+            )}
+          </div>
+          <div
+            style={{
+              padding: "10px 12px",
+              borderRadius: 8,
+              background: "#FFFFFF",
+              border: "1px solid var(--border-subtle)",
+              fontSize: "0.86rem",
+              lineHeight: 1.6,
+              maxHeight: 170,
+              overflowY: "auto",
+            }}
+          >
+            {renderEvidenceDocument(originalRawText, selectedEvidenceReq)}
+          </div>
+          {selectedEvidenceReq && (selectedEvidenceReq.source_start ?? -1) < 0 && (
+            <div style={{ fontSize: "0.76rem", color: "var(--text-muted)", marginTop: 6 }}>
+              {selectedEvidenceReq.code} is a detected missing specification or system suggestion not explicitly stated verbatim in the raw message.
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Filters */}
       <div
         className="card card-compact"
@@ -738,6 +895,18 @@ export function RequirementAnalysisPage() {
                 </div>
 
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${selectedReqId === req.id ? "btn-primary" : "btn-secondary"}`}
+                    onClick={() =>
+                      setSelectedReqId((prev) => (prev === req.id ? null : req.id))
+                    }
+                    title="Highlight source quote in Original Client Request above"
+                  >
+                    <Eye size={13} />
+                    <span>{selectedReqId === req.id ? "Evidence Shown" : "Evidence"}</span>
+                  </button>
+
                   {req.status === "suggested" && (
                     <button
                       type="button"
@@ -779,6 +948,258 @@ export function RequirementAnalysisPage() {
             </div>
           ))}
         </div>
+      )}
+
+      {/* Alternative Interpretations Comparison Studio */}
+      {alternatives.length > 0 && (
+        <section className="card" style={{ marginTop: 22 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Layers size={18} color="#4338CA" />
+              <h2 className="card-title" style={{ margin: 0 }}>
+                Alternative Interpretations ({alternatives.length}) — Choose Approach Explicitly
+              </h2>
+            </div>
+            <span className="badge badge-suggested">AI-Proposed Until Client Selects</span>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(270px, 1fr))", gap: 14 }}>
+            {alternatives.map((alt) => (
+              <div
+                key={alt.id}
+                className="card card-compact"
+                style={{
+                  background: alt.selected ? "#EFF6FF" : "var(--bg-page)",
+                  border: alt.selected ? "2px solid var(--accent)" : "1px solid var(--border-subtle)",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                  gap: 10,
+                }}
+              >
+                <div>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
+                    <span className="badge badge-neutral">{alt.topic}</span>
+                    <span
+                      className={`badge ${
+                        alt.selected
+                          ? "badge-client_selected"
+                          : alt.status === "rejected"
+                          ? "badge-conflicting"
+                          : "badge-suggested"
+                      }`}
+                    >
+                      {alt.selected ? "Selected" : alt.status === "rejected" ? "Rejected" : "Suggested"}
+                    </span>
+                  </div>
+                  <h3 style={{ margin: "0 0 6px", fontSize: "0.96rem", fontWeight: 700 }}>{alt.title}</h3>
+                  <p style={{ margin: "0 0 8px", fontSize: "0.84rem", color: "var(--text-secondary)" }}>
+                    {alt.meaning}
+                  </p>
+                  {alt.main_functionality.length > 0 && (
+                    <div style={{ fontSize: "0.8rem", marginBottom: 6 }}>
+                      <strong>Included Flow:</strong>
+                      <ul style={{ margin: "3px 0 0", paddingLeft: 18 }}>
+                        {alt.main_functionality.map((fn) => (
+                          <li key={fn}>{fn}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {alt.benefits.length > 0 && (
+                    <div style={{ fontSize: "0.78rem", color: "#047857" }}>
+                      <strong>Pros:</strong> {alt.benefits.join(" · ")}
+                    </div>
+                  )}
+                  {alt.limitations.length > 0 && (
+                    <div style={{ fontSize: "0.78rem", color: "#B45309", marginTop: 2 }}>
+                      <strong>Trade-offs:</strong> {alt.limitations.join(" · ")}
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", paddingTop: 8, borderTop: "1px solid var(--border-subtle)" }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${alt.selected ? "btn-primary" : "btn-secondary"}`}
+                    disabled={actingAltId === alt.id}
+                    onClick={() => void handleAlternativeAction(alt.id, alt.selected ? "reset" : "select")}
+                  >
+                    {actingAltId === alt.id
+                      ? "Saving..."
+                      : alt.selected
+                      ? "Selected (Click to Reset)"
+                      : "Select This Option"}
+                  </button>
+                  {!alt.selected && alt.status !== "rejected" && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={actingAltId === alt.id}
+                      onClick={() => void handleAlternativeAction(alt.id, "reject")}
+                    >
+                      Reject
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Low-Fidelity Prototype Preview Studio */}
+      {prototypeConcepts.length > 0 && (
+        <section className="card" style={{ marginTop: 22 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <LayoutGrid size={18} color="#047857" />
+              <h2 className="card-title" style={{ margin: 0 }}>
+                Prototype Preview Studio ({prototypeConcepts.length}) — Interactive Concept Wireframes
+              </h2>
+            </div>
+            <span className="badge badge-ambiguous">
+              Visual Concepts — Confirmed vs Suggested Elements Badged
+            </span>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(310px, 1fr))", gap: 16 }}>
+            {prototypeConcepts.map((concept) => (
+              <div
+                key={concept.id}
+                className="card card-compact"
+                style={{
+                  background: concept.status === "selected" ? "#F0FDF4" : "#F8FAFC",
+                  border:
+                    concept.status === "selected"
+                      ? "2px solid #047857"
+                      : "1px solid var(--border-strong)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                  <div>
+                    <div style={{ fontSize: "0.73rem", fontWeight: 700, color: "var(--text-muted)" }}>
+                      {concept.concept_type.toUpperCase()}
+                    </div>
+                    <h3 style={{ margin: "2px 0 4px", fontSize: "0.98rem", fontWeight: 700 }}>
+                      {concept.title}
+                    </h3>
+                  </div>
+                  <span
+                    className={`badge ${
+                      concept.status === "selected"
+                        ? "badge-confirmed"
+                        : concept.status === "rejected"
+                        ? "badge-conflicting"
+                        : concept.status === "needs_changes"
+                        ? "badge-ambiguous"
+                        : "badge-suggested"
+                    }`}
+                  >
+                    {concept.status.replace(/_/g, " ")}
+                  </span>
+                </div>
+                <p style={{ margin: 0, fontSize: "0.83rem", color: "var(--text-secondary)" }}>
+                  {concept.summary}
+                </p>
+
+                {/* Low-fidelity wireframe blocks */}
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {concept.blocks.map((blk, bIdx) => (
+                    <div
+                      key={`${concept.id}-${bIdx}`}
+                      style={{
+                        padding: "9px 11px",
+                        borderRadius: 8,
+                        background: "#FFFFFF",
+                        border:
+                          blk.badge_type === "confirmed_requirement"
+                            ? "1px solid #047857"
+                            : blk.badge_type === "requires_confirmation"
+                            ? "1px dashed #D97706"
+                            : "1px dashed #7C3AED",
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 4 }}>
+                        <strong style={{ fontSize: "0.8rem" }}>
+                          [{blk.zone}] {blk.title}
+                        </strong>
+                        <span
+                          className={`badge ${
+                            blk.badge_type === "confirmed_requirement"
+                              ? "badge-confirmed"
+                              : blk.badge_type === "requires_confirmation"
+                              ? "badge-missing"
+                              : "badge-suggested"
+                          }`}
+                          style={{ fontSize: "0.7rem" }}
+                        >
+                          {blk.badge_type === "confirmed_requirement"
+                            ? "Confirmed Requirement"
+                            : blk.badge_type === "requires_confirmation"
+                            ? "Requires Confirmation"
+                            : "Suggested Element"}
+                        </span>
+                      </div>
+                      <ul style={{ margin: 0, paddingLeft: 16, fontSize: "0.78rem", color: "var(--text-secondary)" }}>
+                        {blk.items.map((it) => (
+                          <li key={it}>{it}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+
+                {concept.notes && (
+                  <div style={{ fontSize: "0.78rem", padding: "6px 8px", background: "#FFFBEB", borderRadius: 6 }}>
+                    <strong>Revision Notes:</strong> {concept.notes}
+                  </div>
+                )}
+
+                <input
+                  type="text"
+                  className="input"
+                  style={{ fontSize: "0.8rem", padding: "6px 9px" }}
+                  placeholder="Optional feedback or change request note..."
+                  value={protoNotes[concept.id] ?? concept.notes ?? ""}
+                  onChange={(e) =>
+                    setProtoNotes((prev) => ({ ...prev, [concept.id]: e.target.value }))
+                  }
+                />
+
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${concept.status === "selected" ? "btn-primary" : "btn-secondary"}`}
+                    disabled={actingProtoId === concept.id}
+                    onClick={() => void handlePrototypeAction(concept.id, "select")}
+                  >
+                    Select Concept
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={actingProtoId === concept.id}
+                    onClick={() => void handlePrototypeAction(concept.id, "request_changes")}
+                  >
+                    Request Changes
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={actingProtoId === concept.id}
+                    onClick={() => void handlePrototypeAction(concept.id, "reject")}
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );

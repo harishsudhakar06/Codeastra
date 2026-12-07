@@ -1,5 +1,92 @@
 export type UserRole = "client" | "team";
 
+export type ClarificationMode = "guided" | "quick" | "autonomous";
+
+export interface AlternativeOption {
+  id: string;
+  topic: string;
+  title: string;
+  meaning: string;
+  main_functionality: string[];
+  additional_requirements: string[];
+  benefits: string[];
+  limitations: string[];
+  open_questions: string[];
+  is_ai_generated: boolean;
+  selected: boolean;
+  status: string;
+}
+
+export interface PrototypeBlock {
+  zone: string;
+  title: string;
+  badge_type: "confirmed_requirement" | "suggested_element" | "requires_confirmation" | string;
+  requires_confirmation: boolean;
+  items: string[];
+}
+
+export interface PrototypeConcept {
+  id: string;
+  title: string;
+  concept_type: string;
+  summary: string;
+  status: string;
+  notes?: string;
+  blocks: PrototypeBlock[];
+}
+
+export interface DemoSample {
+  id: string;
+  title: string;
+  domain_hint: string;
+  raw_text: string;
+  description: string;
+}
+
+export interface PublicDemoAnalysis {
+  project_title: string;
+  clarification_mode: ClarificationMode;
+  raw_text: string;
+  domain: string;
+  detected_context: Record<string, unknown>;
+  certainty_score: number;
+  metrics: Record<string, unknown>;
+  requirements: Array<{
+    code: string;
+    title: string;
+    description: string;
+    category: string;
+    priority: string;
+    status: RequirementStatus | string;
+    source: string;
+    confidence: number;
+    rationale: string;
+    source_statement?: string;
+    source_start?: number;
+    source_end?: number;
+    source_location?: string;
+    stakeholder_role?: string;
+  }>;
+  questions: Array<{
+    question_text: string;
+    why_it_matters: string;
+    priority: string;
+    suggested_options: string[];
+    related_requirement_code?: string;
+  }>;
+  alternatives: AlternativeOption[];
+  prototype_concepts: PrototypeConcept[];
+  deliverables: Array<{
+    code: string;
+    title: string;
+    description: string;
+    phase: string;
+    priority: string;
+  }>;
+  brief_sections: Record<string, string>;
+  nlp_mode: string;
+}
+
 export type ProjectStatus = "draft" | "needs_clarification" | "in_review" | "scoped";
 
 export type RequirementCategory =
@@ -118,6 +205,14 @@ export interface ProjectSummary {
   brief_reviewed: boolean;
   last_brief_saved_at: string | null;
   detected_context: Record<string, unknown>;
+  clarification_mode?: ClarificationMode;
+  interaction_preferences?: {
+    skip_count?: number;
+    prefer_plain_language?: boolean;
+    detail_level?: "concise" | "standard" | "detailed" | string;
+  };
+  alternatives?: AlternativeOption[];
+  prototype_concepts?: PrototypeConcept[];
   owner_id: string;
   assigned_team_id: string | null;
   created_at: string;
@@ -158,6 +253,8 @@ export interface Requirement {
   source: RequirementSource;
   rationale: string;
   source_statement?: string;
+  source_start?: number;
+  source_end?: number;
   source_location?: string;
   stakeholder_role?: string;
   requirement_type?: string;

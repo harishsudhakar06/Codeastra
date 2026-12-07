@@ -15,14 +15,66 @@ import { EmptyState } from "../../components/EmptyState";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
 import { ProjectStatusBadge } from "../../components/StatusBadge";
 import { useProjectWorkspace } from "../../context/ProjectContext";
-import type { AnalysisRunResponse, ProjectDetail } from "../../types";
+import type { AnalysisRunResponse, ClarificationMode, ProjectDetail } from "../../types";
 
-const SAMPLE_CLIENT_REQUEST = `We need a B2B SaaS procurement and invoice approval portal for our finance teams.
+const SAMPLE_PRESETS: Array<{
+  id: string;
+  label: string;
+  raw_text: string;
+  stakeholder_notes: string;
+  target_timeline: string;
+  budget_range: string;
+}> = [
+  {
+    id: "retail-bookstore",
+    label: "Retail Bookstore",
+    raw_text:
+      "I need a modern website for my bookstore.\nStudents should be able to buy books online.\nIt should be ready quickly.",
+    stakeholder_notes: "Small campus academic bookshop looking for a practical launch.",
+    target_timeline: "Fast / urgent turnaround",
+    budget_range: "Lean starter budget",
+  },
+  {
+    id: "edu-learning",
+    label: "EdTech Learning",
+    raw_text:
+      "Build an application for students to learn, attend tests and check their performance.",
+    stakeholder_notes: "Students should review quiz scores; faculty curriculum details TBD.",
+    target_timeline: "Before next semester",
+    budget_range: "Mid-tier MVP",
+  },
+  {
+    id: "mfg-monitoring",
+    label: "Manufacturing Monitor",
+    raw_text:
+      "We need a system to monitor production and alert us when something goes wrong.",
+    stakeholder_notes: "Plant supervisors work across 3 rotating assembly line shifts.",
+    target_timeline: "8 weeks pilot",
+    budget_range: "Industrial pilot",
+  },
+  {
+    id: "design-poster",
+    label: "Festival Poster",
+    raw_text: "Create a professional festival poster urgently.",
+    stakeholder_notes: "Needs both print standee and Instagram square formats.",
+    target_timeline: "Urgent (this week)",
+    budget_range: "Fixed creative brief",
+  },
+  {
+    id: "b2b-saas",
+    label: "B2B SaaS (Complex)",
+    raw_text: `We need a B2B SaaS procurement and invoice approval portal for our finance teams.
 Vendors must upload invoices and track payout status in real time.
 Managers need a role-based admin dashboard to approve invoices above $5,000.
 Make the application fast, modern, scalable, and user-friendly.
 External vendors should submit invoices with no login required, even though they need role-based vendor dashboards.
-We also want native iOS and Android apps alongside our web-only portal within 2 weeks on a very low budget.`;
+We also want native iOS and Android apps alongside our web-only portal within 2 weeks on a very low budget.`,
+    stakeholder_notes:
+      "Finance currently tracks vendor approvals across email threads and shared spreadsheets.",
+    target_timeline: "2 weeks (negotiable)",
+    budget_range: "Limited MVP budget",
+  },
+];
 
 const EXPECTED_OUTPUTS = [
   "Confirmed requirements",
@@ -30,6 +82,7 @@ const EXPECTED_OUTPUTS = [
   "Ambiguous requirements",
   "Conflicting requirements",
   "Client clarification questions",
+  "Alternative interpretations & wireframes",
   "Deliverables checklist",
   "Draft project brief",
 ];
@@ -46,6 +99,7 @@ export function ProjectRequestInputPage() {
   const [stakeholderNotes, setStakeholderNotes] = useState("");
   const [targetTimeline, setTargetTimeline] = useState("");
   const [budgetRange, setBudgetRange] = useState("");
+  const [preferredMode, setPreferredMode] = useState<ClarificationMode>("guided");
   const [replaceExisting, setReplaceExisting] = useState(false);
 
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
@@ -70,6 +124,7 @@ export function ProjectRequestInputPage() {
       .then((res) => {
         if (!active) return;
         setProject(res);
+        setPreferredMode(res.clarification_mode || "guided");
         setAssessmentReady(res.requests.length > 0 && res.requirements.length > 0);
         if (res.requests.length > 0) {
           setRawText(res.requests[0].raw_text);
@@ -110,17 +165,16 @@ export function ProjectRequestInputPage() {
     );
   }
 
-  const handleLoadSample = () => {
+  const handleLoadSample = (presetId?: string) => {
+    const preset = SAMPLE_PRESETS.find((p) => p.id === presetId) || SAMPLE_PRESETS[0];
     setError("");
     setSampleNotice(
-      "Sample request loaded into the editor below. Review or edit the text, then click \"Run Requirements Intelligence\" when ready."
+      `Loaded "${preset.label}" sample request into the editor below. Review or edit the text, then click "Run Requirements Intelligence" when ready.`
     );
-    setRawText(SAMPLE_CLIENT_REQUEST);
-    setStakeholderNotes(
-      "Finance currently tracks vendor approvals across email threads and shared spreadsheets."
-    );
-    setTargetTimeline("2 weeks (negotiable)");
-    setBudgetRange("Limited MVP budget");
+    setRawText(preset.raw_text);
+    setStakeholderNotes(preset.stakeholder_notes);
+    setTargetTimeline(preset.target_timeline);
+    setBudgetRange(preset.budget_range);
   };
 
   const handleAnalyze = async (e: React.FormEvent) => {
@@ -146,6 +200,9 @@ export function ProjectRequestInputPage() {
         target_timeline: targetTimeline,
         budget_range: budgetRange,
         replace_existing: replaceExisting,
+      });
+      await api.updateClarificationMode(projectId, {
+        clarification_mode: preferredMode,
       });
       await refreshWorkspace();
       const updated = await api.getProjectDetail(projectId);
@@ -289,15 +346,21 @@ export function ProjectRequestInputPage() {
                   Original Client Request
                 </h2>
               </div>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={handleLoadSample}
-                disabled={analyzing}
-              >
-                <Sparkles size={14} />
-                <span>Load Sample Request</span>
-              </button>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {SAMPLE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => handleLoadSample(preset.id)}
+                    disabled={analyzing}
+                    title={`Load ${preset.label} demo prompt`}
+                  >
+                    <Sparkles size={13} />
+                    <span>{preset.label}</span>
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="field" style={{ marginBottom: 8 }}>
@@ -407,6 +470,25 @@ export function ProjectRequestInputPage() {
                   Used to flag scope-versus-budget mismatches and phase recommendations.
                 </span>
               </div>
+            </div>
+
+            <div className="field" style={{ marginTop: 6 }}>
+              <label htmlFor="req-clarification-mode">
+                Adaptive Clarification Style (Optional)
+              </label>
+              <select
+                id="req-clarification-mode"
+                className="select"
+                value={preferredMode}
+                onChange={(e) => setPreferredMode(e.target.value as ClarificationMode)}
+              >
+                <option value="guided">Guided Questioning (Recommended — 1 question at a time, plain language)</option>
+                <option value="quick">Quick Clarification (Batched cards — fastest review)</option>
+                <option value="autonomous">Autonomous Draft-First (Minimal blockers + AI alternatives upfront)</option>
+              </select>
+              <span className="field-hint">
+                Adapts Stage 4 Clarification Resolution to how your client prefers to respond; can be switched anytime.
+              </span>
             </div>
 
             <div

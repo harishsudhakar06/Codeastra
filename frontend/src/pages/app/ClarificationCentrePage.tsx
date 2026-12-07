@@ -1,4 +1,4 @@
-import { CheckCircle2, Clock, Edit3, HelpCircle, MessageSquareMore } from "lucide-react";
+import { CheckCircle2, ChevronLeft, ChevronRight, Clock, Edit3, HelpCircle, MessageSquareMore, Sparkles, Zap } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../../api/client";
@@ -7,7 +7,7 @@ import { EmptyState } from "../../components/EmptyState";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
 import { PriorityBadge } from "../../components/StatusBadge";
 import { useProjectWorkspace } from "../../context/ProjectContext";
-import type { ClarificationQuestion, ProjectDetail, QuestionStatus } from "../../types";
+import type { ClarificationMode, ClarificationQuestion, ProjectDetail, QuestionStatus } from "../../types";
 
 const QUESTION_STATUS_LABEL: Record<string, { label: string; badgeClass: string }> = {
   answered: { label: "Answered", badgeClass: "badge-client_selected" },
@@ -30,6 +30,10 @@ export function ClarificationCentrePage() {
   const [revisitingIds, setRevisitingIds] = useState<Record<string, boolean>>({});
   const [submittingIds, setSubmittingIds] = useState<Record<string, boolean>>({});
   const [deferringAll, setDeferringAll] = useState(false);
+  const [batchSubmitting, setBatchSubmitting] = useState(false);
+  const [switchingMode, setSwitchingMode] = useState(false);
+  const [guidedIndex, setGuidedIndex] = useState(0);
+  const [showAllInAutonomous, setShowAllInAutonomous] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
@@ -160,6 +164,7 @@ export function ClarificationCentrePage() {
       // Silently reconcile server-calculated metrics & stage unlocks without tearing down DOM
       await loadProject({ silent: true });
       void refreshWorkspace({ silent: true });
+      setGuidedIndex(0);
 
       setFeedback(
         mode === "defer"
@@ -185,6 +190,104 @@ export function ClarificationCentrePage() {
       });
     }
   };
+
+  const handleModeChange = async (
+    nextMode: ClarificationMode,
+    preferPlainLanguage?: boolean
+  ) => {
+    setSwitchingMode(true);
+    setError("");
+    setFeedback("");
+    try {
+      const updatedSummary = await api.updateClarificationMode(project.id, {
+        clarification_mode: nextMode,
+        prefer_plain_language: preferPlainLanguage,
+      });
+      setProject((prev) =>
+        prev
+          ? {
+              ...prev,
+              clarification_mode: updatedSummary.clarification_mode,
+              interaction_preferences: updatedSummary.interaction_preferences,
+            }
+          : prev
+      );
+      setGuidedIndex(0);
+      setFeedback(
+        nextMode === "guided"
+          ? "Switched to Guided Mode: focusing on one conversational question at a time."
+          : nextMode === "quick"
+          ? "Switched to Quick Clarification Mode: answer multiple questions and submit in one batch."
+          : "Switched to Autonomous Draft-First Mode: showing draft brief & essential blockers upfront."
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to switch clarification mode.");
+    } finally {
+      setSwitchingMode(false);
+    }
+  };
+
+  const handleBatchSubmit = async () => {
+    const items = pending
+      .map((q) => {
+        const chosenOpt = selectedOptions[q.id] || null;
+        const customText = (customAnswers[q.id] || "").trim();
+        if (!chosenOpt && !customText) return null;
+        return {
+          question_id: q.id,
+          selected_option: chosenOpt,
+          answer_text: customText,
+          status: "answered" as QuestionStatus,
+          defer: false,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+
+    if (items.length === 0 || batchSubmitting) return;
+    setBatchSubmitting(true);
+    setError("");
+    setFeedback("");
+    try {
+      const updatedList = await api.batchAnswerClarifications(project.id, items);
+      setProject((prev) =>
+        prev ? { ...prev, clarifications: updatedList } : prev
+      );
+      setSelectedOptions((prev) => {
+        const next = { ...prev };
+        for (const it of items) delete next[it.question_id];
+        return next;
+      });
+      setCustomAnswers((prev) => {
+        const next = { ...prev };
+        for (const it of items) delete next[it.question_id];
+        return next;
+      });
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
+      setFeedback(`Saved ${items.length} clarification answer(s) in batch and updated scope.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Batch submission failed.");
+    } finally {
+      setBatchSubmitting(false);
+    }
+  };
+
+  const activeMode: ClarificationMode = project.clarification_mode || "guided";
+  const skipCount = project.interaction_preferences?.skip_count ?? 0;
+  const preferPlain = project.interaction_preferences?.prefer_plain_language ?? true;
+  const safeGuidedIndex = pending.length > 0 ? Math.min(guidedIndex, pending.length - 1) : 0;
+  const readyBatchCount = pending.filter(
+    (q) => Boolean(selectedOptions[q.id] || (customAnswers[q.id] || "").trim())
+  ).length;
+  const autonomousEssential = pending.filter(
+    (q) => q.priority === "critical" || q.priority === "high"
+  );
+  const autonomousHiddenCount = Math.max(0, pending.length - autonomousEssential.length);
+  const visibleAutonomousQuestions = showAllInAutonomous
+    ? pending
+    : autonomousEssential.length > 0
+    ? autonomousEssential
+    : pending.slice(0, 2);
 
   const handleDeferRemaining = async () => {
     if (deferringAll) return;
@@ -487,6 +590,116 @@ export function ClarificationCentrePage() {
         Unanswered Questions ({pending.length})
       </h2>
 
+      {/* Round 2: Adaptive Clarification Engine Mode Selector */}
+      <div className="card card-compact" style={{ marginBottom: 16, background: "#F8FAFC" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+          <div>
+            <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--text-muted)" }}>
+              ADAPTIVE CLARIFICATION MODE
+            </div>
+            <div style={{ fontSize: "0.84rem", color: "var(--text-secondary)" }}>
+              {activeMode === "guided"
+                ? "Guided Mode: Step through one plain-language question at a time without overload."
+                : activeMode === "quick"
+                ? "Quick Mode: Review grouped options and submit multiple answers in a single batch."
+                : "Autonomous Draft-First: Inspect the generated draft brief & alternatives upfront, resolving only key blockers."}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className={`btn btn-sm ${activeMode === "guided" ? "btn-primary" : "btn-secondary"}`}
+              disabled={switchingMode}
+              onClick={() => void handleModeChange("guided")}
+            >
+              <HelpCircle size={13} />
+              <span>Guided (1-by-1)</span>
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${activeMode === "quick" ? "btn-primary" : "btn-secondary"}`}
+              disabled={switchingMode}
+              onClick={() => void handleModeChange("quick")}
+            >
+              <Zap size={13} />
+              <span>Quick (Batched)</span>
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${activeMode === "autonomous" ? "btn-primary" : "btn-secondary"}`}
+              disabled={switchingMode}
+              onClick={() => void handleModeChange("autonomous")}
+            >
+              <Sparkles size={13} />
+              <span>Autonomous Draft-First</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={switchingMode}
+              onClick={() => void handleModeChange(activeMode, !preferPlain)}
+              title="Toggle plain-language business rationale vs technical framing"
+            >
+              {preferPlain ? "Plain Language: ON" : "Technical Framing: ON"}
+            </button>
+          </div>
+        </div>
+
+        {skipCount >= 2 && activeMode === "guided" && pending.length > 0 && (
+          <div className="alert alert-info" style={{ marginTop: 10, marginBottom: 0, justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+            <span style={{ fontSize: "0.83rem" }}>
+              Noticed {skipCount} deferred/skipped question(s). Want a faster flow instead of answering one by one?
+            </span>
+            <div style={{ display: "flex", gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => void handleModeChange("quick")}
+              >
+                Switch to Quick Batch
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => void handleModeChange("autonomous")}
+              >
+                Switch to Draft-First
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Autonomous Draft-First Preview Banner */}
+      {activeMode === "autonomous" && project.brief && (
+        <div className="card card-compact" style={{ marginBottom: 16, borderLeft: "4px solid #4338CA", background: "#EEF2FF" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 6 }}>
+            <strong style={{ fontSize: "0.92rem", color: "#312E81" }}>
+              Draft-First Scope &amp; Alternatives Summary (Auto-Prepared)
+            </strong>
+            <span className="badge badge-suggested">
+              Non-blocking decisions remain Unresolved until confirmed
+            </span>
+          </div>
+          <p style={{ margin: "0 0 8px", fontSize: "0.84rem", color: "#1E1B4B" }}>
+            {project.brief.executive_summary}
+          </p>
+          {project.alternatives && project.alternatives.length > 0 && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {project.alternatives.map((alt) => (
+                <span key={alt.id} className={`badge ${alt.selected ? "badge-client_selected" : "badge-neutral"}`}>
+                  {alt.title}
+                </span>
+              ))}
+              <Link to={`/app/projects/${project.id}/analysis`} className="btn btn-secondary btn-sm">
+                Compare Alternatives &amp; Wireframes
+              </Link>
+            </div>
+          )}
+        </div>
+      )}
+
       {pending.length === 0 ? (
         <div className="card" style={{ marginBottom: 24 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, color: "#047857" }}>
@@ -503,9 +716,83 @@ export function ClarificationCentrePage() {
             </p>
           )}
         </div>
+      ) : activeMode === "guided" ? (
+        <div style={{ marginBottom: 28 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
+            <span className="badge badge-client_selected">
+              Guided Step {safeGuidedIndex + 1} of {pending.length}
+            </span>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={safeGuidedIndex === 0}
+                onClick={() => setGuidedIndex((i) => Math.max(0, i - 1))}
+              >
+                <ChevronLeft size={14} />
+                <span>Previous</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={safeGuidedIndex >= pending.length - 1}
+                onClick={() => setGuidedIndex((i) => Math.min(pending.length - 1, i + 1))}
+              >
+                <span>Next Question</span>
+                <ChevronRight size={14} />
+              </button>
+            </div>
+          </div>
+          {renderQuestionEditor(pending[safeGuidedIndex], false)}
+        </div>
+      ) : activeMode === "quick" ? (
+        <div style={{ marginBottom: 28 }}>
+          <div className="card card-compact" style={{ marginBottom: 12, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+            <span style={{ fontSize: "0.86rem", color: "var(--text-secondary)" }}>
+              Select quick options or enter notes on any cards below, then submit your batch without refreshing.
+            </span>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={batchSubmitting || readyBatchCount === 0}
+              onClick={() => void handleBatchSubmit()}
+            >
+              <Zap size={14} />
+              <span>
+                {batchSubmitting
+                  ? "Saving Batch..."
+                  : `Submit All Selected Answers (${readyBatchCount})`}
+              </span>
+            </button>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            {pending.map((q) => renderQuestionEditor(q, false))}
+          </div>
+        </div>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 16, marginBottom: 28 }}>
-          {pending.map((q) => renderQuestionEditor(q, false))}
+        <div style={{ marginBottom: 28 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
+            <span style={{ fontSize: "0.85rem", color: "var(--text-secondary)" }}>
+              Showing <strong>{visibleAutonomousQuestions.length}</strong> essential decision(s).{" "}
+              {autonomousHiddenCount > 0 && !showAllInAutonomous && (
+                <span>{autonomousHiddenCount} lower-priority item(s) kept as optional.</span>
+              )}
+            </span>
+            {autonomousHiddenCount > 0 && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setShowAllInAutonomous((v) => !v)}
+              >
+                {showAllInAutonomous
+                  ? "Show Essential Blockers Only"
+                  : `Show All ${pending.length} Questions`}
+              </button>
+            )}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            {visibleAutonomousQuestions.map((q) => renderQuestionEditor(q, false))}
+          </div>
         </div>
       )}
 

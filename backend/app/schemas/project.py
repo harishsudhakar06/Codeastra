@@ -50,6 +50,40 @@ ApprovalState = Literal[
     "implemented",
     "verified",
 ]
+ClarificationMode = Literal["guided", "quick", "autonomous"]
+
+
+class ClarificationModeUpdate(BaseModel):
+    clarification_mode: ClarificationMode
+    prefer_plain_language: bool | None = None
+    detail_level: Literal["concise", "standard", "detailed"] | None = None
+
+
+class ClarificationBatchItem(BaseModel):
+    question_id: str
+    answer_text: str = Field(default="", max_length=4000)
+    selected_option: str | None = Field(default=None, max_length=255)
+    status: QuestionStatus | None = None
+    defer: bool = False
+
+
+class ClarificationBatchRequest(BaseModel):
+    items: list[ClarificationBatchItem] = Field(..., min_length=1, max_length=50)
+
+
+class AlternativeActionRequest(BaseModel):
+    action: Literal["select", "reject", "reset"]
+
+
+class PrototypeActionRequest(BaseModel):
+    action: Literal["select", "reject", "request_changes"]
+    notes: str = Field(default="", max_length=1000)
+
+
+class PublicDemoAnalyzeRequest(BaseModel):
+    project_title: str = Field(default="Sample Project", min_length=2, max_length=200)
+    raw_text: str = Field(..., min_length=10, max_length=6000)
+    clarification_mode: ClarificationMode = "guided"
 
 
 class DomainCorrectionRequest(BaseModel):
@@ -130,6 +164,8 @@ class RequirementResponse(BaseModel):
     rationale: str
     source_statement: str = ""
     source_location: str = ""
+    source_start: int = -1
+    source_end: int = -1
     stakeholder_role: str = ""
     requirement_type: str = "functional"
     provenance: str = "extracted"
@@ -348,6 +384,10 @@ class ProjectSummaryResponse(BaseModel):
     deliverables_confirmed: bool = False
     brief_reviewed: bool = False
     last_brief_saved_at: datetime | None = None
+    clarification_mode: str = "guided"
+    interaction_preferences: dict = {}
+    alternatives: list[dict] = []
+    prototype_concepts: list[dict] = []
     detected_context: dict
     owner_id: str
     assigned_team_id: str | None

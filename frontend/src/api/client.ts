@@ -3,15 +3,18 @@ import type {
   AnalysisRunResponse,
   ApprovalState,
   AuthTokenResponse,
+  ClarificationMode,
   ClarificationQuestion,
   DashboardData,
   Deliverable,
+  DemoSample,
   ForgotPasswordResponse,
   NotificationItem,
   ProjectBrief,
   ProjectBriefRevision,
   ProjectDetail,
   ProjectSummary,
+  PublicDemoAnalysis,
   QuestionStatus,
   Requirement,
   User,
@@ -372,4 +375,61 @@ export const api = {
     request<NotificationItem>(`/notifications/${id}/read`, { method: "POST" }),
   markAllNotificationsRead: () =>
     request<{ message: string }>("/notifications/read-all", { method: "POST" }),
+
+  // Round 2: Adaptive Clarification, Alternatives, Prototypes & Live Demo
+  getPublicSamples: () => request<DemoSample[]>("/public/samples"),
+  publicDemoAnalyze: (payload: {
+    project_title?: string;
+    raw_text: string;
+    clarification_mode?: ClarificationMode;
+  }) =>
+    request<PublicDemoAnalysis>("/public/demo-analyze", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateClarificationMode: (
+    projectId: string,
+    payload: {
+      clarification_mode: ClarificationMode;
+      prefer_plain_language?: boolean;
+      detail_level?: "concise" | "standard" | "detailed";
+    }
+  ) =>
+    request<ProjectSummary>(`/projects/${projectId}/clarification-mode`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  batchAnswerClarifications: (
+    projectId: string,
+    items: Array<{
+      question_id: string;
+      answer_text?: string;
+      selected_option?: string | null;
+      status?: QuestionStatus;
+      defer?: boolean;
+    }>
+  ) =>
+    request<ClarificationQuestion[]>(`/projects/${projectId}/clarifications/batch-answer`, {
+      method: "POST",
+      body: JSON.stringify({ items }),
+    }),
+  actOnAlternative: (
+    projectId: string,
+    alternativeId: string,
+    action: "select" | "reject" | "reset"
+  ) =>
+    request<ProjectSummary>(`/projects/${projectId}/alternatives/${alternativeId}/action`, {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    }),
+  actOnPrototypeConcept: (
+    projectId: string,
+    conceptId: string,
+    action: "select" | "reject" | "request_changes",
+    notes?: string
+  ) =>
+    request<ProjectSummary>(`/projects/${projectId}/prototypes/${conceptId}/action`, {
+      method: "POST",
+      body: JSON.stringify({ action, notes: notes || "" }),
+    }),
 };

@@ -25,6 +25,10 @@ class Project(Base):
     last_brief_saved_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    clarification_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="guided")
+    interaction_preferences: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    alternatives: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    prototype_concepts: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     detected_context: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     owner_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
@@ -108,6 +112,8 @@ class Requirement(Base):
     rationale: Mapped[str] = mapped_column(Text, nullable=False, default="")
     source_statement: Mapped[str] = mapped_column(Text, nullable=False, default="")
     source_location: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    source_start: Mapped[int] = mapped_column(Integer, nullable=False, default=-1)
+    source_end: Mapped[int] = mapped_column(Integer, nullable=False, default=-1)
     stakeholder_role: Mapped[str] = mapped_column(String(100), nullable=False, default="")
     requirement_type: Mapped[str] = mapped_column(String(40), nullable=False, default="functional")
     provenance: Mapped[str] = mapped_column(String(30), nullable=False, default="extracted")

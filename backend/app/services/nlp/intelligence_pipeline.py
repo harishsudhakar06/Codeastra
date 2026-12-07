@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.services.nlp.embeddings_service import EmbeddingsService
 from app.services.nlp.llm_service import LLMService
@@ -20,6 +20,8 @@ class PipelineOutput:
     brief_sections: dict[str, str]
     certainty_score: int
     metadata: dict
+    alternatives: list[dict] = field(default_factory=list)
+    prototype_concepts: list[dict] = field(default_factory=list)
 
 
 class IntelligencePipeline:
@@ -35,6 +37,8 @@ class IntelligencePipeline:
         self.rule_engine = RuleEngine()
         self.embeddings = EmbeddingsService()
         self.llm = LLMService()
+        self.alternative_engine = AlternativeEngine()
+        self.prototype_engine = PrototypeEngine()
 
     def run(
         self,
@@ -140,6 +144,20 @@ class IntelligencePipeline:
             llm_summary=llm_summary,
         )
 
+        alternatives = self.alternative_engine.generate(
+            domain=rule_result.domain_profile.name,
+            requirements=requirements,
+            detected_context=rule_result.detected_context,
+            raw_text=raw_text,
+        )
+        prototype_concepts = self.prototype_engine.generate(
+            domain=rule_result.domain_profile.name,
+            project_title=project_title,
+            requirements=requirements,
+            alternatives=alternatives,
+            detected_context=rule_result.detected_context,
+        )
+
         metadata = {
             "nlp_provider": self.llm.active_provider,
             "embedding_provider": self.embeddings.active_provider,
@@ -147,6 +165,8 @@ class IntelligencePipeline:
             "missing_dimensions": rule_result.missing_dimensions,
             "intelligence_metrics": metrics,
             "relationships_count": len(rule_result.relationships),
+            "alternatives_count": len(alternatives),
+            "prototype_concepts_count": len(prototype_concepts),
         }
 
         return PipelineOutput(
@@ -159,6 +179,8 @@ class IntelligencePipeline:
             brief_sections=brief_sections,
             certainty_score=certainty_score,
             metadata=metadata,
+            alternatives=alternatives,
+            prototype_concepts=prototype_concepts,
         )
 
     def _deduplicate_requirements(
@@ -868,3 +890,453 @@ class IntelligencePipeline:
     def _safe_priority(val: str) -> str:
         allowed = {"critical", "high", "medium", "low"}
         return val if val in allowed else "medium"
+
+
+class AlternativeEngine:
+    """
+    Context-Aware Alternative Interpretation Engine (Round 2):
+    Surfaces up to 3 concrete implementation approaches for open client statements,
+    strictly tagged `is_ai_generated=True` / `status="suggested"` until selected.
+    """
+
+    def generate(
+        self,
+        domain: str,
+        requirements: list[ExtractedRequirement],
+        detected_context: dict,
+        raw_text: str,
+    ) -> list[dict]:
+        low = raw_text.lower()
+        dom = domain.lower()
+
+        if any(k in dom for k in ("bookstore", "e-commerce", "marketplace")) or any(
+            k in low for k in ("buy books", "purchase books", "order online", "shopping", "store", "shop")
+        ):
+            return [
+                {
+                    "id": "alt-order-basic",
+                    "topic": "Book / Product Ordering Approach",
+                    "title": "Option A: Basic Ordering (Order Request)",
+                    "meaning": "Customers select books and submit a simple order request without online card checkout.",
+                    "main_functionality": [
+                        "Searchable book catalogue with stock status",
+                        "Simple order request submission form",
+                        "Shop admin queue to confirm availability",
+                    ],
+                    "additional_requirements": [
+                        "Collect buyer contact details and pickup preference",
+                        "Order status updates (Submitted -> Ready -> Collected)",
+                    ],
+                    "benefits": ["Fastest launch for urgent deadlines", "No payment gateway setup required"],
+                    "limitations": ["No automated card/UPI payment collection", "Manual confirmation needed"],
+                    "open_questions": ["How will buyers pay (on pickup vs bank/UPI link)?"],
+                    "is_ai_generated": True,
+                    "selected": False,
+                    "status": "suggested",
+                },
+                {
+                    "id": "alt-order-ecommerce",
+                    "topic": "Book / Product Ordering Approach",
+                    "title": "Option B: Complete E-Commerce (Cart & Online Payment)",
+                    "meaning": "Customers browse books, add multiple items to a cart, and complete online payment immediately.",
+                    "main_functionality": [
+                        "Multi-book shopping cart and quantity updates",
+                        "Online payment gateway checkout (Card / UPI / Stripe)",
+                        "Automated inventory decrement and digital receipt",
+                    ],
+                    "additional_requirements": [
+                        "Payment gateway merchant credentials & webhooks",
+                        "Delivery address, shipping charges, and refund rules",
+                    ],
+                    "benefits": ["End-to-end automated checkout", "Accurate real-time stock control"],
+                    "limitations": ["Higher implementation scope and compliance checks", "Needs gateway onboarding"],
+                    "open_questions": ["Which payment provider and delivery charges apply?"],
+                    "is_ai_generated": True,
+                    "selected": False,
+                    "status": "suggested",
+                },
+                {
+                    "id": "alt-order-enquiry",
+                    "topic": "Book / Product Ordering Approach",
+                    "title": "Option C: Enquiry-Based / Store Pickup Reservation",
+                    "meaning": "Students browse books online, reserve stock or send an enquiry, and settle payment on collection.",
+                    "main_functionality": [
+                        "Subject/semester filtered book catalogue",
+                        "One-click 'Reserve / Enquire' reference ID",
+                        "Counter staff pickup confirmation view",
+                    ],
+                    "additional_requirements": [
+                        "Reservation expiry window (e.g., 48 hours)",
+                        "Bookstore pickup hours and campus counter location",
+                    ],
+                    "benefits": ["Fits student campus pickup habits cleanly", "Low complexity and zero payment risk"],
+                    "limitations": ["No upfront online payment guarantee", "Dependent on physical collection"],
+                    "open_questions": ["How long should reserved books remain held?"],
+                    "is_ai_generated": True,
+                    "selected": False,
+                    "status": "suggested",
+                },
+            ]
+
+        if "learning" in dom or any(k in low for k in ("learn", "attend tests", "quiz", "assessment")):
+            return [
+                {
+                    "id": "alt-lms-selfpaced",
+                    "topic": "Learning & Assessment Delivery Model",
+                    "title": "Option A: Self-Paced Modules + Auto-Graded Quizzes",
+                    "meaning": "Students access study modules anytime and complete timed auto-graded assessments.",
+                    "main_functionality": ["Module content reader", "Timed MCQ test runner", "Instant scorecards"],
+                    "additional_requirements": ["Question bank upload/management", "Passing score configuration"],
+                    "benefits": ["Scales smoothly with zero manual grading", "Immediate feedback for students"],
+                    "limitations": ["Limited to auto-gradable formats without manual review"],
+                    "open_questions": ["Are written/subjective test answers needed?"],
+                    "is_ai_generated": True,
+                    "selected": False,
+                    "status": "suggested",
+                },
+                {
+                    "id": "alt-lms-cohort",
+                    "topic": "Learning & Assessment Delivery Model",
+                    "title": "Option B: Faculty-Led Cohorts & Performance Analytics",
+                    "meaning": "Faculty publish scheduled exams, grade submissions, and track student progress dashboards.",
+                    "main_functionality": ["Faculty & Student portals", "Scheduled exam windows", "Gradebook export"],
+                    "additional_requirements": ["Class roster management", "Faculty grading queue"],
+                    "benefits": ["Supports structured academic grading", "Topic-level performance insights"],
+                    "limitations": ["Requires faculty administration and grading time"],
+                    "open_questions": ["How are students enrolled into batches (invite link, CSV, or SSO)?"],
+                    "is_ai_generated": True,
+                    "selected": False,
+                    "status": "suggested",
+                },
+            ]
+
+        if "manufacturing" in dom or any(k in low for k in ("monitor production", "machine", "factory")):
+            return [
+                {
+                    "id": "alt-mfg-dashboard",
+                    "topic": "Production Monitoring & Alerting Model",
+                    "title": "Option A: Threshold Dashboard + Shift Supervisor Alerts",
+                    "meaning": "Live machine status board triggering SMS/email/banner alerts when thresholds breach.",
+                    "main_functionality": ["Real-time line status grid", "Configurable min/max thresholds", "Fault acknowledgement log"],
+                    "additional_requirements": ["Machine signal/PLC source format", "Supervisor alert roster per shift"],
+                    "benefits": ["Rapid rollout with clear accountability", "Searchable incident history"],
+                    "limitations": ["Threshold-based alerts rather than predictive ML anomalies"],
+                    "open_questions": ["Which equipment metrics and sensor protocols (OPC-UA, MQTT, CSV) apply?"],
+                    "is_ai_generated": True,
+                    "selected": False,
+                    "status": "suggested",
+                },
+                {
+                    "id": "alt-mfg-oee",
+                    "topic": "Production Monitoring & Alerting Model",
+                    "title": "Option B: Multi-Tier Escalation & Downtime Analytics",
+                    "meaning": "Escalating alerts paired with shift OEE availability/downtime root-cause analytics.",
+                    "main_functionality": ["Escalation timers for unacknowledged faults", "Downtime Pareto charts", "Maintenance ticket handoff"],
+                    "additional_requirements": ["Planned vs unplanned downtime codes", "Shift calendar config"],
+                    "benefits": ["Pinpoints chronic bottleneck machines", "Prevents missed shift alarms"],
+                    "limitations": ["Higher integration complexity with plant equipment"],
+                    "open_questions": ["Is plant connectivity cloud-capable or restricted to a local server?"],
+                    "is_ai_generated": True,
+                    "selected": False,
+                    "status": "suggested",
+                },
+            ]
+
+        if "design" in dom or any(k in low for k in ("poster", "flyer", "brochure", "banner")):
+            return [
+                {
+                    "id": "alt-design-print",
+                    "topic": "Design Deliverable Format",
+                    "title": "Option A: Print-Ready Poster Master (A3/A4 CMYK PDF)",
+                    "meaning": "High-resolution 300 DPI print-ready poster layout with bleed marks.",
+                    "main_functionality": ["CMYK print PDF", "Typography hierarchy pass", "Rapid copy revisions"],
+                    "additional_requirements": ["Final headline, venue, date/time text, and paper size"],
+                    "benefits": ["Fastest urgent turnaround", "Guaranteed print colour fidelity"],
+                    "limitations": ["Separate resize needed for vertical social media posts"],
+                    "open_questions": ["What paper size and print vendor deadline apply?"],
+                    "is_ai_generated": True,
+                    "selected": False,
+                    "status": "suggested",
+                },
+                {
+                    "id": "alt-design-combo",
+                    "topic": "Design Deliverable Format",
+                    "title": "Option B: Coordinated Print + Social Media Kit",
+                    "meaning": "Unified festival poster adapted for physical print boards plus Instagram/WhatsApp sharing.",
+                    "main_functionality": ["A3/A4 print PDF", "Instagram portrait (1080x1350)", "WhatsApp promo card"],
+                    "additional_requirements": ["Organizer logos, sponsor lockups, and registration link/QR"],
+                    "benefits": ["Consistent branding across campus & digital channels", "Ready to post immediately"],
+                    "limitations": ["More asset sizes to proof before final export"],
+                    "open_questions": ["Which social channels need dedicated dimensions?"],
+                    "is_ai_generated": True,
+                    "selected": False,
+                    "status": "suggested",
+                },
+            ]
+
+        if "event" in dom or any(k in low for k in ("event", "fest", "registration")):
+            return [
+                {
+                    "id": "alt-event-open",
+                    "topic": "Event Registration & Moderation Workflow",
+                    "title": "Option A: Open Student Registration + Admin Moderation",
+                    "meaning": "Students register directly up to venue capacity while admins moderate published events.",
+                    "main_functionality": ["Instant RSVP confirmation", "Organizer schedule editing", "Admin approval dashboard"],
+                    "additional_requirements": ["Student identity verification rule (college email vs open form)"],
+                    "benefits": ["Low registration friction during college fest traffic", "Simple operational model"],
+                    "limitations": ["Paid ticketing and waitlist rules require extra setup"],
+                    "open_questions": ["Do any events require paid entry or approval before confirming seats?"],
+                    "is_ai_generated": True,
+                    "selected": False,
+                    "status": "suggested",
+                },
+                {
+                    "id": "alt-event-qr",
+                    "topic": "Event Registration & Moderation Workflow",
+                    "title": "Option B: QR Registration Pass & Live Check-In",
+                    "meaning": "Students receive unique QR passes scanned on organizer mobile browsers at entry.",
+                    "main_functionality": ["QR pass generation", "Mobile web check-in view", "Live attendance totals"],
+                    "additional_requirements": ["Check-in volunteer role permissions"],
+                    "benefits": ["Eliminates manual attendance sheets", "Stops duplicate entry cleanly"],
+                    "limitations": ["Requires volunteer devices at venue doors"],
+                    "open_questions": ["Will campus venue Wi-Fi/cellular support live mobile check-in?"],
+                    "is_ai_generated": True,
+                    "selected": False,
+                    "status": "suggested",
+                },
+            ]
+
+        return []
+
+
+class PrototypeEngine:
+    """
+    Lightweight Prototype Preview Studio Engine (Round 2):
+    Generates low-fidelity HTML/CSS wireframe concept specs distinguishing
+    `confirmed_requirement` blocks from `suggested_element` / `requires_confirmation`.
+    """
+
+    def generate(
+        self,
+        domain: str,
+        project_title: str,
+        requirements: list[ExtractedRequirement],
+        alternatives: list[dict],
+        detected_context: dict,
+    ) -> list[dict]:
+        confirmed = [r for r in requirements if r.status in {"confirmed", "client_selected"}]
+        low_domain = domain.lower()
+
+        def _req_items(hints: tuple[str, ...], fallback: str) -> tuple[list[str], bool]:
+            matched = [
+                r.title
+                for r in confirmed
+                if any(k in f"{r.title} {r.description}".lower() for k in hints)
+            ][:3]
+            return (matched, True) if matched else ([fallback], False)
+
+        if any(k in low_domain for k in ("bookstore", "e-commerce", "marketplace")):
+            buy_items, buy_conf = _req_items(("buy", "book", "order", "purchase", "cart"), "Online book purchasing flow")
+            return [
+                {
+                    "id": "proto-bookstore-catalogue",
+                    "title": "Concept 1: Simple Catalogue & Enquiry Layout",
+                    "concept_type": "Low-Fidelity Web Wireframe",
+                    "summary": "Clean academic bookstore catalogue focused on fast browsing and one-step order requests.",
+                    "status": "proposed",
+                    "notes": "",
+                    "blocks": [
+                        {
+                            "zone": "Header & Filters",
+                            "title": "Bookstore Search + Category Bar",
+                            "badge_type": "suggested_element",
+                            "requires_confirmation": True,
+                            "items": ["Storefront header & search", "Subject / semester filters (Suggested)"],
+                        },
+                        {
+                            "zone": "Main Catalogue Grid",
+                            "title": "Student Book Listing & Order Request",
+                            "badge_type": "confirmed_requirement" if buy_conf else "suggested_element",
+                            "requires_confirmation": not buy_conf,
+                            "items": buy_items + ["Reserve / Submit Order Enquiry button (Suggested)"],
+                        },
+                        {
+                            "zone": "Store Admin Queue",
+                            "title": "Staff Order & Stock Management",
+                            "badge_type": "requires_confirmation",
+                            "requires_confirmation": True,
+                            "items": ["Needs confirmation: Who updates book prices & stock"],
+                        },
+                    ],
+                },
+                {
+                    "id": "proto-bookstore-cart",
+                    "title": "Concept 2: Product Catalogue with Shopping Bag",
+                    "concept_type": "Low-Fidelity Web Wireframe",
+                    "summary": "Students add multiple books to a shopping bag and choose delivery or campus pickup.",
+                    "status": "proposed",
+                    "notes": "",
+                    "blocks": [
+                        {
+                            "zone": "Catalogue Discovery",
+                            "title": "Book Cards + Stock Availability",
+                            "badge_type": "suggested_element",
+                            "requires_confirmation": True,
+                            "items": ["ISBN / author search (Suggested)", "Live in-stock count (Suggested)"],
+                        },
+                        {
+                            "zone": "Shopping Cart & Checkout",
+                            "title": "Online Book Checkout Flow",
+                            "badge_type": "confirmed_requirement" if buy_conf else "suggested_element",
+                            "requires_confirmation": not buy_conf,
+                            "items": buy_items + ["Cart summary & delivery/pickup choice (Suggested)"],
+                        },
+                        {
+                            "zone": "Payment Integration",
+                            "title": "Payment Method Selection",
+                            "badge_type": "requires_confirmation",
+                            "requires_confirmation": True,
+                            "items": ["Needs confirmation: Card / UPI gateway vs Pay-on-Collection"],
+                        },
+                    ],
+                },
+            ]
+
+        if "learning" in low_domain:
+            learn_items, learn_conf = _req_items(("learn", "test", "performance", "student"), "Student learning & test portal")
+            return [
+                {
+                    "id": "proto-lms-student",
+                    "title": "Concept 1: Student Learning & Assessment Hub",
+                    "concept_type": "Responsive Web Concept",
+                    "summary": "Unified student workspace for modules, timed tests, and personal performance scorecards.",
+                    "status": "proposed",
+                    "notes": "",
+                    "blocks": [
+                        {
+                            "zone": "Learning & Tests",
+                            "title": "Modules & Assessment Runner",
+                            "badge_type": "confirmed_requirement" if learn_conf else "suggested_element",
+                            "requires_confirmation": not learn_conf,
+                            "items": learn_items,
+                        },
+                        {
+                            "zone": "Performance Dashboard",
+                            "title": "Score Trends & Topic Mastery",
+                            "badge_type": "suggested_element",
+                            "requires_confirmation": True,
+                            "items": ["Score history breakdown (Suggested)", "Test review panel (Suggested)"],
+                        },
+                    ],
+                },
+                {
+                    "id": "proto-lms-dual",
+                    "title": "Concept 2: Dual Student + Faculty Grading Console",
+                    "concept_type": "Role-Based Application Wireframe",
+                    "summary": "Pairs student learning/tests with a faculty portal for authoring quizzes and exporting grades.",
+                    "status": "proposed",
+                    "notes": "",
+                    "blocks": [
+                        {
+                            "zone": "Student Workspace",
+                            "title": "Study Modules & Timed Tests",
+                            "badge_type": "confirmed_requirement" if learn_conf else "suggested_element",
+                            "requires_confirmation": not learn_conf,
+                            "items": learn_items,
+                        },
+                        {
+                            "zone": "Faculty Console",
+                            "title": "Quiz Authoring & Cohort Analytics",
+                            "badge_type": "requires_confirmation",
+                            "requires_confirmation": True,
+                            "items": ["Requires faculty role & grading workflow confirmation"],
+                        },
+                    ],
+                },
+            ]
+
+        if "manufacturing" in low_domain:
+            mon_items, mon_conf = _req_items(("monitor", "production", "alert"), "Production monitoring & fault alerts")
+            return [
+                {
+                    "id": "proto-mfg-wallboard",
+                    "title": "Concept 1: Plant Floor Status Wallboard & Alert Feed",
+                    "concept_type": "Operations Control Dashboard",
+                    "summary": "Live equipment status cards with green/amber/red thresholds and supervisor alert escalation.",
+                    "status": "proposed",
+                    "notes": "",
+                    "blocks": [
+                        {
+                            "zone": "Line Telemetry Grid",
+                            "title": "Production Line Status & Alerts",
+                            "badge_type": "confirmed_requirement" if mon_conf else "suggested_element",
+                            "requires_confirmation": not mon_conf,
+                            "items": mon_items,
+                        },
+                        {
+                            "zone": "Incident Escalation",
+                            "title": "Threshold Rules & Acknowledgement Queue",
+                            "badge_type": "requires_confirmation",
+                            "requires_confirmation": True,
+                            "items": ["Needs confirmation: Machine sensor metrics & alert routing channels"],
+                        },
+                    ],
+                }
+            ]
+
+        if "design" in low_domain:
+            des_items, des_conf = _req_items(("poster", "festival", "create", "design"), "Festival poster deliverable")
+            return [
+                {
+                    "id": "proto-design-poster",
+                    "title": "Concept 1: Hierarchy-First Festival Poster Composition",
+                    "concept_type": "Creative Layout Concept",
+                    "summary": "Balanced visual hierarchy separating key festival artwork, event details, and sponsor/QR footer.",
+                    "status": "proposed",
+                    "notes": "",
+                    "blocks": [
+                        {
+                            "zone": "Hero Title & Artwork",
+                            "title": "Festival Theme Visual Band",
+                            "badge_type": "confirmed_requirement" if des_conf else "suggested_element",
+                            "requires_confirmation": not des_conf,
+                            "items": des_items,
+                        },
+                        {
+                            "zone": "Schedule & Venue Footer",
+                            "title": "Final Text Copy, Logos & QR Placement",
+                            "badge_type": "requires_confirmation",
+                            "requires_confirmation": True,
+                            "items": ["Pending confirmed text copy, dimensions (A3/A4/Social), and brand assets"],
+                        },
+                    ],
+                }
+            ]
+
+        top_confirmed = [r.title for r in confirmed[:4]] or ["Core user workflow pending confirmation"]
+        return [
+            {
+                "id": "proto-general-core",
+                "title": f"Concept 1: Core {domain.split('/')[0].strip()} Workspace",
+                "concept_type": "Responsive Web & Role Wireframe",
+                "summary": f"Role-oriented layout for {project_title} anchored to client-stated capabilities.",
+                "status": "proposed",
+                "notes": "",
+                "blocks": [
+                    {
+                        "zone": "Confirmed Core Workflow",
+                        "title": "Primary Client-Stated Capabilities",
+                        "badge_type": "confirmed_requirement" if confirmed else "requires_confirmation",
+                        "requires_confirmation": not bool(confirmed),
+                        "items": top_confirmed,
+                    },
+                    {
+                        "zone": "Proposed UX Controls",
+                        "title": "Navigation, Filtering & Validation",
+                        "badge_type": "suggested_element",
+                        "requires_confirmation": True,
+                        "items": ["Responsive desktop & mobile layout", "Role-guarded action views (Suggested)"],
+                    },
+                ],
+            }
+        ]

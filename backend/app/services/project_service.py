@@ -16,9 +16,12 @@ from app.models.project import (
 )
 from app.models.user import User
 from app.schemas.project import (
+    AlternativeActionRequest,
     AnalysisRunResponse,
     BriefSyncResolveRequest,
     ClarificationAnswerRequest,
+    ClarificationBatchRequest,
+    ClarificationModeUpdate,
     DashboardResponse,
     DeliverableApprovalRequest,
     DeliverableCreate,
@@ -30,6 +33,7 @@ from app.schemas.project import (
     ProjectRequestResponse,
     ProjectSummaryResponse,
     ProjectUpdate,
+    PrototypeActionRequest,
     RequirementCreate,
     RequirementUpdate,
 )
@@ -144,6 +148,10 @@ class ProjectService:
             deliverables_confirmed=bool(project.deliverables_confirmed),
             brief_reviewed=bool(project.brief_reviewed),
             last_brief_saved_at=project.last_brief_saved_at,
+            clarification_mode=getattr(project, "clarification_mode", "guided") or "guided",
+            interaction_preferences=getattr(project, "interaction_preferences", None) or {},
+            alternatives=getattr(project, "alternatives", None) or [],
+            prototype_concepts=getattr(project, "prototype_concepts", None) or [],
             detected_context=project.detected_context or {},
             owner_id=project.owner_id,
             assigned_team_id=project.assigned_team_id,
@@ -341,6 +349,8 @@ class ProjectService:
             db.refresh(project)
 
             project.detected_context = result.detected_context
+            project.alternatives = result.alternatives
+            project.prototype_concepts = result.prototype_concepts
             existing_titles_lower = {r.title.lower() for r in project.requirements}
             existing_count = len(project.requirements)
             temp_to_db_req: dict[str, Requirement] = {}
@@ -510,6 +520,8 @@ class ProjectService:
 
         project.domain = result.domain
         project.detected_context = result.detected_context
+        project.alternatives = result.alternatives
+        project.prototype_concepts = result.prototype_concepts
         if not project.summary:
             project.summary = result.brief_sections["executive_summary"]
 
@@ -544,6 +556,8 @@ class ProjectService:
                 confidence=ext.confidence,
                 source_statement=ext.source_statement or ext.description,
                 source_location=ext.source_location or f"Request v{next_version}",
+                source_start=ext.source_start,
+                source_end=ext.source_end,
                 stakeholder_role=ext.stakeholder_role,
                 requirement_type=ext.requirement_type,
                 provenance=ext.provenance or ("suggested" if ext.source == "system_suggested" else "client_stated"),
@@ -785,6 +799,9 @@ class ProjectService:
             question.status = next_q_status
             question.answered_by_id = user.id
             question.answered_at = utcnow()
+            prefs = dict(getattr(project, "interaction_preferences", None) or {})
+            prefs["skip_count"] = int(prefs.get("skip_count", 0) or 0) + 1
+            project.interaction_preferences = prefs
             if payload.selected_option is not None:
                 question.selected_option = payload.selected_option
             if payload.answer_text.strip():
@@ -947,6 +964,159 @@ class ProjectService:
         db.commit()
         db.refresh(question)
         return question
+
+    @classmethod
+    def set_clarification_mode(
+        cls, db: Session, project: Project, user: User, payload: ClarificationModeUpdate
+    ) -> Project:
+        project.clarification_mode = payload.clarification_mode
+        prefs = dict(getattr(project, "interaction_preferences", None) or {})
+        if payload.prefer_plain_language is not None:
+            prefs["prefer_plain_language"] = payload.prefer_plain_language
+        if payload.detail_level is not None:
+            prefs["detail_level"] = payload.detail_level
+        project.interaction_preferences = prefs
+
+        cls._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type="clarification_mode_updated",
+            summary=f"Switched clarification experience to '{payload.clarification_mode}' mode.",
+        )
+        db.commit()
+        db.refresh(project)
+        return project
+
+    @classmethod
+    def batch_answer_clarifications(
+        cls,
+        db: Session,
+        project: Project,
+        user: User,
+        payload: ClarificationBatchRequest,
+    ) -> list[ClarificationQuestion]:
+        updated: list[ClarificationQuestion] = []
+        for item in payload.items:
+            single_req = ClarificationAnswerRequest(
+                answer_text=item.answer_text,
+                selected_option=item.selected_option,
+                status=item.status,
+                defer=item.defer,
+            )
+            q = cls.answer_clarification(db, project, item.question_id, user, single_req)
+            updated.append(q)
+        return updated
+
+    @classmethod
+    def handle_alternative_action(
+        cls,
+        db: Session,
+        project: Project,
+        user: User,
+        alternative_id: str,
+        payload: AlternativeActionRequest,
+    ) -> Project:
+        alts = [dict(a) for a in (project.alternatives or [])]
+        target = next((a for a in alts if a.get("id") == alternative_id), None)
+        if not target:
+            raise NotFoundError("Alternative option")
+
+        topic = target.get("topic")
+        if payload.action == "select":
+            for a in alts:
+                if a.get("topic") == topic:
+                    a["selected"] = a.get("id") == alternative_id
+                    a["status"] = "client_selected" if a["selected"] else "suggested"
+            # Add or update draft client_selected requirement without touching original raw request
+            alt_title = f"Selected Approach: {target.get('title', 'Alternative')}"
+            existing = next(
+                (r for r in project.requirements if r.title == alt_title),
+                None,
+            )
+            if not existing:
+                next_code = f"REQ-{len(project.requirements) + 1:03d}"
+                db.add(
+                    Requirement(
+                        project_id=project.id,
+                        code=next_code,
+                        title=alt_title[:250],
+                        description=f"{target.get('meaning', '')}\nMain capabilities: {'; '.join(target.get('main_functionality', []))}",
+                        category="functional",
+                        priority="high",
+                        status="client_selected",
+                        source="client_clarification",
+                        rationale=f"Explicitly selected from AI-generated alternatives by {user.full_name}.",
+                        source_statement="Selected from AI-Generated Alternatives (not invented automatically).",
+                        source_location="Alternative Interpretation Engine",
+                        requirement_type="functional",
+                        provenance="client_clarification",
+                        approval_status="client_selected",
+                        confidence=0.95,
+                    )
+                )
+        elif payload.action == "reject":
+            target["selected"] = False
+            target["status"] = "rejected"
+        else:
+            target["selected"] = False
+            target["status"] = "suggested"
+
+        project.alternatives = alts
+        db.flush()
+        db.refresh(project)
+        cls._recalculate_project_state(db, project)
+        cls._sync_project_brief(db, project, user)
+        cls._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type="alternative_updated",
+            summary=f"{payload.action.title()}ed alternative '{target.get('title', alternative_id)}'.",
+        )
+        db.commit()
+        db.refresh(project)
+        return project
+
+    @classmethod
+    def handle_prototype_action(
+        cls,
+        db: Session,
+        project: Project,
+        user: User,
+        concept_id: str,
+        payload: PrototypeActionRequest,
+    ) -> Project:
+        concepts = [dict(c) for c in (project.prototype_concepts or [])]
+        target = next((c for c in concepts if c.get("id") == concept_id), None)
+        if not target:
+            raise NotFoundError("Prototype concept")
+
+        if payload.action == "select":
+            for c in concepts:
+                if c.get("id") == concept_id:
+                    c["status"] = "selected"
+                elif c.get("status") == "selected":
+                    c["status"] = "proposed"
+        elif payload.action == "reject":
+            target["status"] = "rejected"
+        else:
+            target["status"] = "needs_changes"
+
+        if payload.notes.strip():
+            target["notes"] = payload.notes.strip()
+
+        project.prototype_concepts = concepts
+        cls._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type="prototype_concept_reviewed",
+            summary=f"Marked prototype '{target.get('title', concept_id)}' as {target['status']}.",
+        )
+        db.commit()
+        db.refresh(project)
+        return project
 
     @classmethod
     def add_requirement(

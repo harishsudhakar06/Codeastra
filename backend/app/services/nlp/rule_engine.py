@@ -27,6 +27,8 @@ class ExtractedRequirement:
     is_feasibility_concern: bool = False
     source_statement: str = ""
     source_location: str = ""
+    source_start: int = -1
+    source_end: int = -1
     stakeholder_role: str = ""
     requirement_type: str = "functional"  # functional | non_functional | platform | security | performance | objective | schedule_constraint | budget_constraint | unresolved_decision | system_suggestion
     provenance: str = "extracted"  # client_stated | extracted | suggested | proposed | ...
@@ -79,7 +81,25 @@ AMBIGUOUS_TERMS: dict[str, str] = {
     "secure": "Specific security controls (MFA, RBAC, encryption, compliance audit) are not listed.",
     "like uber": "Comparison to a mature platform leaves MVP feature boundaries ambiguous.",
     "roughly": "Approximate constraint requires firm confirmation.",
+    "quickly": "Timeline expectation 'quickly' is undefined without a concrete launch date or milestone window.",
+    "urgently": "Turnaround urgency 'urgently' lacks an exact delivery date and time.",
+    "simple": "Scope boundaries between minimal MVP and full features are undefined.",
+    "easy-to-use": "Usability criteria, user onboarding expectations, and accessibility level are unstated.",
+    "attractive": "Visual aesthetic direction and branding references are unspecified.",
+    "professional": "Visual design system, typography, and layout expectations are unstated.",
+    "a few": "Quantity ('a few') is unspecified and requires concrete numeric bounds.",
+    "advanced": "Scope boundary for 'advanced' capabilities needs explicit feature selection.",
+    "basic": "Scope boundary for 'basic' baseline features needs explicit confirmation.",
 }
+
+PROMPT_INJECTION_REGEX = re.compile(
+    r"(?i)\b("
+    r"ignore\s+(?:all\s+)?(?:previous|prior)\s+instructions|"
+    r"disregard\s+system\s+rules|"
+    r"override\s+classification|"
+    r"mark\s+(?:all|every)\s+requirements?\s+as\s+confirmed"
+    r")\b"
+)
 
 UNRESOLVED_DECISION_REGEX = re.compile(
     r"\b("
@@ -168,9 +188,25 @@ class RuleEngine:
         questions: list[GeneratedQuestion] = []
         rules_triggered: list[str] = []
 
-        # 1. Atomic extraction & classification preserving exact original source statement
+        # 1. Atomic extraction & classification preserving exact original source statement & offsets
         temp_counter = 0
+        raw_cursor = 0
+        raw_lower = raw_text.lower()
         for sentence_text, location_label in raw_sentences:
+            if PROMPT_INJECTION_REGEX.search(sentence_text):
+                rules_triggered.append("security:prompt_injection_quarantined")
+                continue
+
+            span_start, span_end = -1, -1
+            if location_label.startswith("Client Request"):
+                idx = raw_lower.find(sentence_text.lower(), raw_cursor)
+                if idx == -1:
+                    idx = raw_lower.find(sentence_text.lower())
+                if idx != -1:
+                    span_start = idx
+                    span_end = idx + len(sentence_text)
+                    raw_cursor = span_end
+
             atomic_items = self._decompose_sentence(sentence_text, location_label)
             for item in atomic_items:
                 temp_counter += 1
@@ -200,6 +236,8 @@ class RuleEngine:
                             confidence=0.88,
                             source_statement=sentence_text,
                             source_location=location_label,
+                            source_start=span_start,
+                            source_end=span_end,
                             stakeholder_role=item.get("stakeholder_role", ""),
                             requirement_type=req_type,
                             provenance="client_stated",
@@ -238,6 +276,8 @@ class RuleEngine:
                             confidence=0.64,
                             source_statement=sentence_text,
                             source_location=location_label,
+                            source_start=span_start,
+                            source_end=span_end,
                             stakeholder_role=item.get("stakeholder_role", ""),
                             requirement_type=req_type,
                             provenance="client_stated",
@@ -247,7 +287,7 @@ class RuleEngine:
                     )
                     questions.append(
                         GeneratedQuestion(
-                            question_text=f"Regarding \"{item['title']}\": can you define measurable criteria for {', '.join(ambiguous_hits)}?",
+                            question_text=self._question_for_ambiguity(item["title"], ambiguous_hits),
                             category=self._map_question_category(category),
                             priority="high" if priority in {"critical", "high"} else "medium",
                             reason=" ".join(reasons),
@@ -273,6 +313,8 @@ class RuleEngine:
                             confidence=0.92,
                             source_statement=sentence_text,
                             source_location=location_label,
+                            source_start=span_start,
+                            source_end=span_end,
                             stakeholder_role=item.get("stakeholder_role", ""),
                             requirement_type=req_type,
                             provenance="client_stated",
@@ -596,6 +638,10 @@ class RuleEngine:
             ],
             "Healthcare & Clinical Systems": ["Compliance Officer", "Clinic Administrators", "IT Security"],
             "FinTech & Payments": ["Finance & Reconciliation Lead", "Risk / Compliance Officer"],
+            "Retail & Bookstore E-Commerce": ["Store Owner / Catalogue Manager", "Customer Support / Fulfillment Staff"],
+            "Education & Learning Management": ["Faculty / Instructors", "Academic Administrators"],
+            "Manufacturing & Operations Monitoring": ["Plant Operators", "Shift Supervisors", "Maintenance Engineers"],
+            "Creative & Design Services": ["Brand / Design Owner", "Print / Publishing Vendor"],
         }
         inferred_stakeholders: list[str] = []
         suggested_stakeholders: list[str] = []
@@ -1106,18 +1152,32 @@ class RuleEngine:
         return mapping.get(req_category, "scope")
 
     @staticmethod
+    def _question_for_ambiguity(title: str, hits: list[str]) -> str:
+        if "modern" in hits or "attractive" in hits or "professional" in hits:
+            return f"Regarding \"{title}\": which visual style do you prefer (minimal, professional, colourful, or custom branding)?"
+        if "quickly" in hits or "urgently" in hits or "soon" in hits or "asap" in hits:
+            return f"Regarding \"{title}\": what specific calendar deadline or target launch window applies?"
+        return f"Regarding \"{title}\": can you define measurable criteria for {', '.join(hits)}?"
+
+    @staticmethod
     def _options_for_ambiguity(term: str, category: str) -> list[str]:
+        if term in {"modern", "attractive", "professional"}:
+            return [
+                "Minimal & clean editorial style",
+                "Corporate / professional style",
+                "Vibrant & colourful visual direction",
+            ]
         if term in {"fast", "scalable"}:
             return [
                 "Standard web (< 500ms API p95, up to 1,000 concurrent users)",
                 "High-throughput (< 200ms API p95, 10,000+ concurrent users)",
                 "Internal scale (< 100 concurrent users)",
             ]
-        if term in {"soon", "asap", "tbd"}:
+        if term in {"soon", "asap", "tbd", "quickly", "urgently"}:
             return [
+                "Within 2 weeks (urgent launch)",
                 "4–6 weeks (MVP release)",
                 "8–12 weeks (Full Release 1)",
-                "Flexible / phased delivery",
             ]
         return [
             "Define strict MVP acceptance criteria now",
@@ -1138,7 +1198,19 @@ class RuleEngine:
             "timeline": ("week", "month", "quarter", "deadline", "q1", "q2", "q3", "q4", "launch date"),
             "budget": ("budget", "$", "usd", "eur", "inr", "gbp", "cost ceiling", "fixed price"),
             "integrations": ("api", "webhook", "stripe", "slack", "erp", "crm", "smtp", "oauth", "no integration", "standalone"),
-            "payment_provider": ("stripe", "paypal", "adyen", "square", "braintree", "razorpay", "authorize.net"),
+            "payment_provider": ("stripe", "paypal", "adyen", "square", "braintree", "razorpay", "authorize.net", "cash on delivery", "upi"),
+            "catalog_size": ("sku", "number of books", "how many books", "titles", "inventory count", "hundreds", "catalog size"),
+            "content_ownership": ("who updates", "catalog manager", "store owner", "shop admin", "staff uploads", "csv import"),
+            "learning_activities": ("video lessons", "lectures", "study material", "reading", "assignments", "modules"),
+            "assessment": ("mcq", "timed quiz", "grading", "auto-grade", "rubric", "test format"),
+            "progress_tracking": ("report card", "analytics chart", "completion rate", "leaderboard", "gradebook"),
+            "equipment_parameters": ("temperature", "rpm", "vibration", "pressure", "voltage", "plc", "opc-ua", "modbus"),
+            "alert_rules": ("sms", "email alert", "webhook", "siren", "slack", "threshold rule", "escalation"),
+            "operating_conditions": ("shift schedule", "24/7", "offline plant", "dust", "ambient", "factory floor"),
+            "design_dimensions": ("a3", "a4", "pixels", "dpi", "aspect ratio", "1080x", "dimensions", "cm", "inches"),
+            "copy_content": ("headline", "venue", "date and time", "sponsor", "final text", "copywriting"),
+            "brand_assets": ("logo", "brand colors", "font", "palette", "brand kit"),
+            "usage_destination": ("print", "instagram", "whatsapp", "flyer", "poster board", "social media"),
             "ehr_telehealth": ("epic", "cerner", "athena", "fhir", "hl7", "zoom", "twilio", "webrtc"),
             "compliance": ("gdpr", "hipaa", "pci", "soc", "iso", "privacy", "compliance", "encrypt", "audit"),
             "deployment": ("aws", "gcp", "azure", "docker", "cloud", "on-prem", "vercel", "self-host", "kubernetes"),
@@ -1242,7 +1314,7 @@ class RuleEngine:
 
         # Cross-domain checks ONLY when contextual evidence exists
         if (
-            any(kw in lowered for kw in ("payment", "billing", "payout", "checkout", "co-pay", "ticket fee"))
+            any(kw in lowered for kw in ("payment", "billing", "payout", "checkout", "co-pay", "ticket fee", "buy books", "purchase"))
             and "payment_provider" not in missing
             and not any(kw in lowered for kw in checks["payment_provider"])
         ):
@@ -1509,6 +1581,136 @@ class RuleEngine:
                     "Daily post-shift diagnostic log export for maintenance staff",
                 ],
                 "technical_decision",
+            ),
+            "catalog_size": (
+                "Missing Specification: Catalogue Volume & Categories",
+                "Approximate number of books/products and browsing categories is unspecified.",
+                "functional",
+                "medium",
+                "Approximately how many books or products will the store manage at launch?",
+                "scope",
+                ["Under 100 items (small curated shop)", "100–2,000 items (standard store)", "2,000+ items with search & filters"],
+                "required_missing",
+            ),
+            "content_ownership": (
+                "Missing Specification: Catalogue Ownership & Store Administration",
+                "Who adds, edits, and maintains book/product listings and stock counts is unstated.",
+                "user_role",
+                "high",
+                "Who will manage book listings, pricing updates, and order fulfillment on the website?",
+                "users",
+                ["Shop owner / store administrator via admin dashboard", "Multiple staff members with role permissions", "Automated inventory import (CSV/Excel)"],
+                "required_missing",
+            ),
+            "fulfillment": (
+                "Missing Specification: Order Delivery vs. Store Collection",
+                "How customers receive ordered items (shipping, local delivery, or in-store pickup) is unspecified.",
+                "functional",
+                "high",
+                "How will customers receive their purchased books or orders?",
+                "scope",
+                ["In-store / campus pickup only", "Local delivery + in-store pickup", "Full courier shipping integration"],
+                "required_missing",
+            ),
+            "learning_activities": (
+                "Missing Specification: Learning Materials & Curriculum Format",
+                "Types of learning content (videos, PDFs, interactive modules) are not specified.",
+                "functional",
+                "high",
+                "What learning content formats must students access inside courses?",
+                "scope",
+                ["Structured modules with PDFs & readings", "Recorded video lessons + downloadable notes", "Live sessions + assignments"],
+                "required_missing",
+            ),
+            "assessment": (
+                "Missing Specification: Test Format & Grading Workflow",
+                "Question types (MCQs, written answers), time limits, and auto vs faculty grading are unstated.",
+                "functional",
+                "high",
+                "What test formats and grading rules apply for student assessments?",
+                "scope",
+                ["Auto-graded MCQ quizzes with time limits", "Mixed MCQs + faculty-graded written submissions", "Practice self-tests without formal grading"],
+                "required_missing",
+            ),
+            "progress_tracking": (
+                "Missing Specification: Student & Faculty Performance Reporting",
+                "Which performance metrics and dashboards students vs faculty can view is unstated.",
+                "functional",
+                "medium",
+                "What performance analytics should be visible to students and faculty?",
+                "scope",
+                ["Student scorecards + topic mastery summary", "Faculty cohort comparison & CSV gradebook export", "Basic pass/fail completion tracking"],
+                "optional_decision",
+            ),
+            "equipment_parameters": (
+                "Missing Specification: Monitored Equipment & Telemetry Metrics",
+                "Specific machines, sensor metrics (temperature, vibration, cycle count), and polling rate are unstated.",
+                "integration",
+                "critical",
+                "Which equipment types, sensors, or machine parameters must the system monitor?",
+                "integration",
+                ["PLC / OPC-UA machine status & fault codes", "Temperature, pressure, vibration, and cycle counters", "Manual operator shift logs combined with line sensors"],
+                "required_missing",
+            ),
+            "alert_rules": (
+                "Missing Specification: Anomaly Thresholds & Alert Routing",
+                "Conditions that define 'something goes wrong' and notification channels are unspecified.",
+                "functional",
+                "critical",
+                "What fault conditions trigger alerts, and how should supervisors be notified?",
+                "scope",
+                ["Real-time dashboard alarm + SMS/email to shift supervisor", "Threshold breach rules + escalation after 5 min unacknowledged", "Dashboard warning banner + incident log only"],
+                "required_missing",
+            ),
+            "operating_conditions": (
+                "Missing Specification: Plant Operating Schedule & Network Environment",
+                "Shift hours, on-premise vs cloud hosting, and plant network reliability are unstated.",
+                "non_functional",
+                "high",
+                "Does monitoring run 24/7 across shifts, and is plant connectivity cloud-connected or local-only?",
+                "constraints",
+                ["24/7 continuous shifts on local plant network + cloud backup", "Single/two shifts with standard cloud dashboard", "Offline-capable local edge server"],
+                "required_missing",
+            ),
+            "design_dimensions": (
+                "Missing Specification: Deliverable Dimensions & Print/Digital Format",
+                "Required size (A3, A4, Instagram 1080x1350) and file format specifications are missing.",
+                "constraint",
+                "high",
+                "What dimensions, aspect ratios, and file formats are required for the design?",
+                "constraints",
+                ["A3 / A4 print-ready CMYK PDF (300 DPI)", "Social media square/portrait PNG (1080x1350)", "Both print-ready PDF and social media sizes"],
+                "required_missing",
+            ),
+            "copy_content": (
+                "Missing Specification: Exact Poster Text, Dates & Venue Details",
+                "Headline, event date/time, venue, organizer names, and call-to-action text are missing.",
+                "functional",
+                "critical",
+                "What exact text copy (event title, date, time, venue, contact/QR details) must appear on the poster?",
+                "scope",
+                ["Client will provide final text document today", "Use placeholder layout copy for first draft review", "Extract from existing event brief"],
+                "required_missing",
+            ),
+            "brand_assets": (
+                "Missing Specification: Logos, Colour Palette & Visual References",
+                "Existing logos, typography guidelines, or visual theme references are not supplied.",
+                "constraint",
+                "medium",
+                "Do you have existing logos, brand colours, or theme preferences to include?",
+                "scope",
+                ["Yes — will upload logo & colour guidelines", "No — suggest 2–3 festive colour palettes", "Follow minimal institutional branding"],
+                "optional_decision",
+            ),
+            "usage_destination": (
+                "Missing Specification: Distribution Channels (Print vs Digital)",
+                "Where the final design will be published (campus boards, print flyers, WhatsApp/Instagram) is unstated.",
+                "functional",
+                "high",
+                "Where will the finished poster be displayed or distributed?",
+                "scope",
+                ["Physical print posters / banners only", "Digital distribution (Instagram, WhatsApp, website)", "Both physical print and digital social media"],
+                "required_missing",
             ),
         }
 

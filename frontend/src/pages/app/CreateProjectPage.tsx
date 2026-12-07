@@ -8,6 +8,12 @@ import type { ProjectSummary } from "../../types";
 
 const DOMAIN_OPTIONS = [
   "Auto-detect",
+  "Retail & Bookstore E-Commerce",
+  "Education & Learning Management",
+  "Manufacturing & Operations Monitoring",
+  "Creative & Design Services",
+  "Education Technology (EdTech) / College Event Management",
+  "Event Management Systems",
   "Healthcare & Clinical Systems",
   "FinTech & Payments",
   "E-Commerce & Marketplace",
