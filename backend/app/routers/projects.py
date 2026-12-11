@@ -63,6 +63,7 @@ def get_project_detail(
         **summary.model_dump(),
         requests=project.requests,
         requirements=project.requirements,
+        findings=project.findings,
         clarifications=project.clarifications,
         deliverables=project.deliverables,
         brief=project.brief,

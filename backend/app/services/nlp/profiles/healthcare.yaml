@@ -1,0 +1,183 @@
+name: Healthcare and Hospitals
+aliases:
+  - Healthcare & Clinical Systems
+  - Healthcare
+subdomains:
+  - Hospital & OPD Operations
+  - Telehealth & Clinic Portal
+  - Diagnostics & Laboratory
+  - Pharmacy & Patient Records
+default_roles:
+  - Patients
+  - Doctors / Clinicians
+  - Nursing & Lab Staff
+  - Hospital Administrators
+keywords:
+  - patient
+  - patients
+  - hospital
+  - clinic
+  - clinician
+  - doctor
+  - doctors
+  - appointment
+  - medical record
+  - emr
+  - ehr
+  - hipaa
+  - telehealth
+  - laboratory
+  - lab test
+  - pharmacy
+  - prescription
+  - insurance
+  - diagnosis
+  - triage
+  - phi
+strong_keywords:
+  - patient
+  - hospital
+  - hipaa
+  - telehealth
+  - ehr
+  - emr
+  - pharmacy
+  - medical record
+compliance_frameworks:
+  - Clinical Data Privacy & Confidentiality (Confirm HIPAA / Local Healthcare Law)
+  - Access Audit Logging
+module_keywords:
+  Patient registration:
+    - patient registration
+    - intake
+    - onboarding
+    - demographics
+  Appointment management:
+    - appointment
+    - booking
+    - visit
+    - check-in
+    - reschedule
+  Doctor scheduling:
+    - doctor
+    - roster
+    - shift
+    - availability
+    - clinician schedule
+  Medical records:
+    - medical record
+    - ehr
+    - emr
+    - visit note
+    - diagnosis
+    - chart
+  Laboratory management:
+    - lab
+    - laboratory
+    - pathology
+    - diagnostic
+    - sample
+    - specimen
+  Pharmacy operations:
+    - pharmacy
+    - prescription
+    - medication
+    - dispens
+    - dosage
+  Billing and insurance:
+    - billing
+    - insurance
+    - claim
+    - co-pay
+    - invoice
+  Patient access control:
+    - access control
+    - role-based
+    - privacy
+    - consent
+    - no login
+suggested_defaults:
+  - title: Patient Record Access Audit Trail
+    description: Record every view, export, or update to clinical records with user ID and timestamp.
+    category: security_compliance
+    priority: high
+    rationale: Recommended safeguard requiring confirmation with clinical compliance owners.
+decision_slots:
+  - slot_name: compliance
+    category: compliance
+    priority: critical
+    trigger_keywords:
+      - patient
+      - medical
+      - clinical
+      - health
+      - phi
+      - diagnosis
+      - prescription
+    skip_if_keywords:
+      - hipaa
+      - abdm
+      - gdpr
+      - hl7
+      - fhir
+      - iso 27001
+    question_text: Which healthcare privacy regulations apply to patient data (e.g., HIPAA, DISHA/ABDM, GDPR)?
+    reason: Patient data compliance dictates encryption, consent capture, retention, and audit logs.
+    options:
+      - HIPAA / US clinical compliance
+      - Regional health data privacy (ABDM / GDPR)
+      - Internal clinic confidentiality policy only
+    contradiction_pairs:
+      - ["no compliance", "hipaa"]
+      - ["public medical records", "hipaa"]
+  - slot_name: ehr_telehealth
+    category: integrations
+    priority: high
+    trigger_keywords:
+      - ehr
+      - emr
+      - telehealth
+      - video visit
+      - video consultation
+    skip_if_keywords:
+      - fhir
+      - hl7
+      - epic
+      - cerner
+      - twilio
+      - webrtc
+    question_text: Does the platform need to integrate with an existing EHR/EMR or video consultation tool?
+    reason: Clinical integration scopes vary significantly between standalone records vs HL7/FHIR sync.
+    options:
+      - Standalone clinic portal (no external EHR sync)
+      - HL7 / FHIR integration with existing EHR
+      - Embedded video consultation (WebRTC / Twilio / Zoom)
+  - slot_name: payment_provider
+    category: payments
+    priority: high
+    trigger_keywords:
+      - online payment
+      - billing
+      - co-pay
+      - insurance claim
+      - pay online
+    skip_if_keywords:
+      - stripe
+      - razorpay
+      - paypal
+      - payu
+      - cash only
+    negated_patterns:
+      - no online payment
+      - cash only
+      - paid at clinic desk
+      - no payment gateway
+    question_text: If patients pay online, which billing or payment gateway will be used?
+    reason: Online medical billing requires PCI-compliant checkout and receipt reconciliation.
+    options:
+      - Cash / card desk collection only (no online gateway)
+      - Razorpay / Stripe clinic checkout
+      - Insurance claim billing integration only
+    contradiction_pairs:
+      - ["no online payment", "stripe"]
+      - ["cash only", "online checkout"]

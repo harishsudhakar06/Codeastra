@@ -1,4 +1,4 @@
-import { Check, Edit3, Eye, GitCompareArrows, HelpCircle, Layers, LayoutGrid, ListChecks, Plus, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, Edit3, Eye, GitCompareArrows, HelpCircle, Layers, LayoutGrid, ListChecks, Plus, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ApiError, api } from "../../api/client";
@@ -17,6 +17,8 @@ import type {
   AlternativeOption,
   BulkActionResult,
   DomainCatalogItem,
+  Finding,
+  FindingsBulkAcceptResult,
   ProjectDetail,
   PrototypeConcept,
   Requirement,
@@ -26,17 +28,50 @@ import type {
   RequirementStatus,
 } from "../../types";
 
-type AnalysisFilterGroup = "all" | "confirmed" | "inferred" | "needs_clarification" | "conflicting" | "suggested" | "unresolved";
+type AnalysisFilterGroup =
+  | "all"
+  | "looks_right"
+  | "needs_answer"
+  | "suggestions"
+  | "confirmed"
+  | "inferred"
+  | "needs_clarification"
+  | "conflicting"
+  | "suggested"
+  | "unresolved";
 type AnalysisGroupBy = "none" | "status" | "module" | "priority";
+type FindingClassificationFilter =
+  | "all"
+  | "confirmed"
+  | "ambiguous"
+  | "missing"
+  | "conflicting"
+  | "duplicate"
+  | "inferred"
+  | "incomplete_spec";
 
 const STATUS_TABS: Array<{ key: AnalysisFilterGroup; label: string }> = [
-  { key: "all", label: "All Findings" },
+  { key: "all", label: "All" },
+  { key: "looks_right", label: "Looks right" },
+  { key: "needs_answer", label: "Needs your answer" },
+  { key: "suggestions", label: "Suggestions" },
   { key: "confirmed", label: "Confirmed" },
   { key: "inferred", label: "Inferred" },
   { key: "needs_clarification", label: "Needs Clarification" },
   { key: "conflicting", label: "Conflicts" },
   { key: "suggested", label: "AI Suggestions" },
   { key: "unresolved", label: "Pending" },
+];
+
+const FINDING_FILTER_TABS: Array<{ key: FindingClassificationFilter; label: string }> = [
+  { key: "all", label: "All Validation Findings" },
+  { key: "confirmed", label: "Confirmed" },
+  { key: "ambiguous", label: "Ambiguous" },
+  { key: "missing", label: "Missing Info" },
+  { key: "conflicting", label: "Conflicts" },
+  { key: "duplicate", label: "Duplicates" },
+  { key: "incomplete_spec", label: "Incomplete Specs" },
+  { key: "inferred", label: "Inferred" },
 ];
 
 const FALLBACK_DOMAIN_NAMES = [
@@ -96,7 +131,15 @@ export function RequirementAnalysisPage() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkResult, setBulkResult] = useState<BulkActionResult | null>(null);
   const [showStatusGuide, setShowStatusGuide] = useState(false);
-  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<"requirements" | "options">("requirements");
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<"requirements" | "findings" | "options">("requirements");
+  const [confirmAllBusy, setConfirmAllBusy] = useState(false);
+  const [classificationFilter, setClassificationFilter] = useState<FindingClassificationFilter>("all");
+  const [editingFindingId, setEditingFindingId] = useState<string | null>(null);
+  const [editFindingTitle, setEditFindingTitle] = useState("");
+  const [editFindingDesc, setEditFindingDesc] = useState("");
+  const [findingBusyId, setFindingBusyId] = useState<string | null>(null);
+  const [findingsFeedback, setFindingsFeedback] = useState("");
+  const [findingsBulkResult, setFindingsBulkResult] = useState<FindingsBulkAcceptResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [conflictReloadNeeded, setConflictReloadNeeded] = useState(false);
@@ -163,8 +206,23 @@ export function RequirementAnalysisPage() {
     api.getSupportedDomains().then((items) => setDomainCatalog(items)).catch(() => {});
   }, []);
 
+  const isLooksRightReq = (req: Requirement) =>
+    req.source !== "system_suggested" &&
+    !["conflicting", "inferred", "suggested", "missing", "ambiguous", "unresolved"].includes(req.status) &&
+    !(req.rationale || "").includes("[Possible duplicate");
+
+  const isNeedsAnswerReq = (req: Requirement) =>
+    ["missing", "ambiguous", "conflicting", "unresolved"].includes(req.status) ||
+    (req.rationale || "").includes("[Possible duplicate");
+
+  const isSuggestionReq = (req: Requirement) =>
+    req.status === "inferred" || req.status === "suggested" || req.source === "system_suggested";
+
   const matchesFilterGroup = (req: Requirement, group: AnalysisFilterGroup) => {
     if (group === "all") return true;
+    if (group === "looks_right") return isLooksRightReq(req);
+    if (group === "needs_answer") return isNeedsAnswerReq(req);
+    if (group === "suggestions") return isSuggestionReq(req);
     if (group === "confirmed") return req.status === "confirmed" || req.status === "client_selected";
     if (group === "needs_clarification") return req.status === "missing" || req.status === "ambiguous";
     return req.status === group;
@@ -400,6 +458,126 @@ export function RequirementAnalysisPage() {
       setBulkBusy(false);
     }
   };
+
+  const findings: Finding[] = project.findings || [];
+  const isOwner = (project.my_role || "owner") === "owner";
+  const looksRightReqs = project.requirements.filter((r) => isLooksRightReq(r));
+  const needsAnswerReqs = project.requirements.filter((r) => isNeedsAnswerReq(r));
+  const suggestionReqs = project.requirements.filter((r) => isSuggestionReq(r));
+  const looksRightUnconfirmedIds = looksRightReqs
+    .filter((r) => r.status !== "confirmed" && r.status !== "client_selected")
+    .map((r) => r.id);
+  const confirmedPendingFindings = findings.filter(
+    (f) => f.classification === "confirmed" && f.review_status === "pending"
+  );
+
+  const handleConfirmAllLooksRight = async () => {
+    if (!isOwner || confirmAllBusy) return;
+    setConfirmAllBusy(true);
+    setError("");
+    setFindingsFeedback("");
+    setFindingsBulkResult(null);
+    setBulkResult(null);
+    try {
+      const fRes = await api.bulkAcceptFindings(project.id);
+      setFindingsBulkResult(fRes);
+      if (looksRightUnconfirmedIds.length > 0) {
+        const bRes = await api.bulkRequirementAction(project.id, {
+          action: "confirm_explicit",
+          requirement_ids: looksRightUnconfirmedIds,
+        });
+        setBulkResult(bRes);
+      }
+      setFindingsFeedback(
+        fRes.message || "Confirmed eligible explicit items. Conflicts, duplicates, inferred items, and AI suggestions were kept separate."
+      );
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to confirm explicit items.");
+    } finally {
+      setConfirmAllBusy(false);
+    }
+  };
+
+  const handleFindingAction = async (
+    finding: Finding,
+    review_status: "accepted" | "rejected"
+  ) => {
+    if (!isOwner || findingBusyId) return;
+    setFindingBusyId(finding.id);
+    setError("");
+    setFindingsFeedback("");
+    setConflictReloadNeeded(false);
+    try {
+      await api.updateFinding(project.id, finding.id, {
+        review_status,
+        expected_version: finding.version,
+      });
+      setFindingsFeedback(
+        review_status === "accepted"
+          ? `Accepted finding "${finding.title}".`
+          : `Rejected finding "${finding.title}" — it will remain rejected on future re-analyses.`
+      );
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setConflictReloadNeeded(true);
+        setError(`${err.message} Click "Reload Latest" before updating this finding.`);
+      } else {
+        setError(err instanceof Error ? err.message : "Failed to update finding.");
+      }
+    } finally {
+      setFindingBusyId(null);
+    }
+  };
+
+  const startEditingFinding = (finding: Finding) => {
+    setEditingFindingId(finding.id);
+    setEditFindingTitle(finding.title);
+    setEditFindingDesc(finding.description);
+  };
+
+  const handleSaveFindingEdit = async (finding: Finding) => {
+    if (!isOwner || !editFindingTitle.trim() || !editFindingDesc.trim() || findingBusyId) return;
+    setFindingBusyId(finding.id);
+    setError("");
+    setFindingsFeedback("");
+    setConflictReloadNeeded(false);
+    try {
+      await api.updateFinding(project.id, finding.id, {
+        title: editFindingTitle.trim(),
+        description: editFindingDesc.trim(),
+        expected_version: finding.version,
+      });
+      setEditingFindingId(null);
+      setFindingsFeedback(`Updated finding "${editFindingTitle.trim()}".`);
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setConflictReloadNeeded(true);
+        setError(`${err.message} Click "Reload Latest" before saving your finding edit.`);
+      } else {
+        setError(err instanceof Error ? err.message : "Failed to save finding edit.");
+      }
+    } finally {
+      setFindingBusyId(null);
+    }
+  };
+
+  const filteredFindings = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return findings.filter((f) => {
+      if (classificationFilter !== "all" && f.classification !== classificationFilter) return false;
+      if (q) {
+        const hay = `${f.title} ${f.description} ${f.reason} ${f.source_quote} ${f.classification}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [findings, classificationFilter, search]);
 
   const relationships = ctx.relationships || [];
   const identifiedRisks = ctx.identified_risks || [];
@@ -913,15 +1091,22 @@ export function RequirementAnalysisPage() {
         </div>
       )}
 
-      {(alternatives.length > 0 || prototypeConcepts.length > 0) && (
-        <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
-          <button
-            type="button"
-            className={`btn btn-sm ${activeWorkspaceTab === "requirements" ? "btn-primary" : "btn-secondary"}`}
-            onClick={() => setActiveWorkspaceTab("requirements")}
-          >
-            Requirements &amp; Gaps ({project.requirements.length})
-          </button>
+      <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
+        <button
+          type="button"
+          className={`btn btn-sm ${activeWorkspaceTab === "requirements" ? "btn-primary" : "btn-secondary"}`}
+          onClick={() => setActiveWorkspaceTab("requirements")}
+        >
+          Requirements &amp; Gaps ({project.requirements.length})
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${activeWorkspaceTab === "findings" ? "btn-primary" : "btn-secondary"}`}
+          onClick={() => setActiveWorkspaceTab("findings")}
+        >
+          Validation Findings ({findings.length})
+        </button>
+        {(alternatives.length > 0 || prototypeConcepts.length > 0) && (
           <button
             type="button"
             className={`btn btn-sm ${activeWorkspaceTab === "options" ? "btn-primary" : "btn-secondary"}`}
@@ -929,6 +1114,153 @@ export function RequirementAnalysisPage() {
           >
             Approach Alternatives &amp; Wireframes ({alternatives.length + prototypeConcepts.length})
           </button>
+        )}
+      </div>
+
+      {/* Three Review Groups: Looks right / Needs your answer / Suggestions */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
+          gap: 12,
+          marginBottom: 16,
+        }}
+      >
+        <div
+          className="card card-compact"
+          style={{
+            background: "var(--accent-soft)",
+            border: "1px solid var(--border-subtle)",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
+        >
+          <div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700, fontSize: "0.92rem", color: "var(--accent)" }}>
+                <ShieldCheck size={16} />
+                Looks right ({looksRightReqs.length})
+              </span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  setActiveWorkspaceTab("requirements");
+                  setStatusFilter("looks_right");
+                }}
+              >
+                View
+              </button>
+            </div>
+            <p style={{ margin: "4px 0 0", fontSize: "0.78rem", color: "var(--text-secondary)" }}>
+              Explicit client statements backed by source text ({confirmedPendingFindings.length} finding(s) pending review).
+            </p>
+          </div>
+          {isOwner && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={confirmAllBusy || (confirmedPendingFindings.length === 0 && looksRightUnconfirmedIds.length === 0)}
+              onClick={() => void handleConfirmAllLooksRight()}
+              title="Confirms only explicit confirmed items. Conflicts, duplicates, inferred items, missing gaps, and AI suggestions are never bulk-confirmed."
+            >
+              <Check size={14} />
+              <span>{confirmAllBusy ? "Confirming..." : "Confirm all"}</span>
+            </button>
+          )}
+        </div>
+
+        <div
+          className="card card-compact"
+          style={{
+            border: "1px solid var(--border-subtle)",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
+        >
+          <div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700, fontSize: "0.92rem", color: "var(--warning)" }}>
+                <AlertTriangle size={16} />
+                Needs your answer ({needsAnswerReqs.length})
+              </span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  setActiveWorkspaceTab("requirements");
+                  setStatusFilter("needs_answer");
+                }}
+              >
+                Review
+              </button>
+            </div>
+            <p style={{ margin: "4px 0 0", fontSize: "0.78rem", color: "var(--text-secondary)" }}>
+              Missing details, ambiguous wording, conflicts, and potential duplicates. Protected from bulk confirmation.
+            </p>
+          </div>
+          <Link to={`/app/projects/${project.id}/clarifications`} className="btn btn-secondary btn-sm">
+            Answer Questions ({project.pending_questions_count})
+          </Link>
+        </div>
+
+        <div
+          className="card card-compact"
+          style={{
+            border: "1px solid var(--border-subtle)",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
+        >
+          <div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700, fontSize: "0.92rem", color: "var(--text-primary)" }}>
+                <Sparkles size={16} />
+                Suggestions ({suggestionReqs.length})
+              </span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  setActiveWorkspaceTab("requirements");
+                  setStatusFilter("suggestions");
+                }}
+              >
+                Inspect
+              </button>
+            </div>
+            <p style={{ margin: "4px 0 0", fontSize: "0.78rem", color: "var(--text-secondary)" }}>
+              Inferred assumptions and AI proposals. Never added to confirmed scope without explicit owner review.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setActiveWorkspaceTab("findings")}
+          >
+            Inspect Validation Findings ({findings.length})
+          </button>
+        </div>
+      </div>
+
+      {findingsFeedback && (
+        <div className="alert alert-success" role="status" style={{ marginBottom: 12 }}>
+          <span>{findingsFeedback}</span>
+          {findingsBulkResult && findingsBulkResult.skipped_count > 0 && (
+            <div style={{ fontSize: "0.78rem", marginTop: 4 }}>
+              Protected/skipped findings ({findingsBulkResult.skipped_count}):{" "}
+              {findingsBulkResult.skipped_reasons
+                .slice(0, 3)
+                .map((s) => s.reason)
+                .join(" | ")}
+            </div>
+          )}
         </div>
       )}
 
@@ -1388,6 +1720,209 @@ export function RequirementAnalysisPage() {
         </div>
       )}
       </>
+      )}
+
+      {/* Validation Findings Tab: Separate Findings Store */}
+      {activeWorkspaceTab === "findings" && (
+        <section className="card" style={{ marginTop: 12 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+            <div>
+              <h2 className="card-title" style={{ margin: 0 }}>
+                Validation Findings ({findings.length})
+              </h2>
+              <p style={{ margin: "4px 0 0", fontSize: "0.82rem", color: "var(--text-secondary)" }}>
+                Findings are stored separately from confirmed requirements. Rejected findings stay rejected on future re-analyses.
+              </p>
+            </div>
+            {isOwner && confirmedPendingFindings.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={confirmAllBusy}
+                onClick={() => void handleConfirmAllLooksRight()}
+              >
+                <Check size={14} />
+                <span>Confirm all confirmed ({confirmedPendingFindings.length})</span>
+              </button>
+            )}
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 }}>
+            {FINDING_FILTER_TABS.map((tab) => {
+              const count =
+                tab.key === "all"
+                  ? findings.length
+                  : findings.filter((f) => f.classification === tab.key).length;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  className={`btn btn-sm ${classificationFilter === tab.key ? "btn-primary" : "btn-secondary"}`}
+                  onClick={() => setClassificationFilter(tab.key)}
+                >
+                  {tab.label} ({count})
+                </button>
+              );
+            })}
+          </div>
+
+          {filteredFindings.length === 0 ? (
+            <EmptyState
+              icon={ListChecks}
+              title="No matching validation findings"
+              description="Submit or re-analyze a client request to populate structured findings, or select a different filter."
+            />
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              {filteredFindings.map((finding) => {
+                const isEditingF = editingFindingId === finding.id;
+                const isBusyF = findingBusyId === finding.id;
+                return (
+                  <div
+                    key={finding.id}
+                    className="card card-compact"
+                    style={{
+                      borderLeft:
+                        finding.classification === "conflicting"
+                          ? "4px solid var(--danger)"
+                          : finding.classification === "confirmed"
+                          ? "4px solid var(--success)"
+                          : finding.classification === "inferred"
+                          ? "4px dashed #CA8A04"
+                          : "4px solid var(--warning)",
+                    }}
+                  >
+                    {isEditingF ? (
+                      <div style={{ display: "grid", gap: 10 }}>
+                        <div className="field" style={{ marginBottom: 0 }}>
+                          <label>Finding Title</label>
+                          <input
+                            className="input"
+                            value={editFindingTitle}
+                            onChange={(e) => setEditFindingTitle(e.target.value)}
+                          />
+                        </div>
+                        <div className="field" style={{ marginBottom: 0 }}>
+                          <label>Description</label>
+                          <textarea
+                            className="textarea"
+                            rows={3}
+                            value={editFindingDesc}
+                            onChange={(e) => setEditFindingDesc(e.target.value)}
+                          />
+                        </div>
+                        <div style={{ display: "flex", gap: 8 }}>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            disabled={isBusyF}
+                            onClick={() => void handleSaveFindingEdit(finding)}
+                          >
+                            {isBusyF ? "Saving..." : "Save Finding"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => setEditingFindingId(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div style={{ display: "grid", gap: 8 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                            <span className="badge badge-neutral" style={{ textTransform: "capitalize" }}>
+                              {finding.classification.replace("_", " ")}
+                            </span>
+                            <PriorityBadge priority={finding.severity} />
+                            <span className="badge badge-neutral">
+                              {finding.confidence_band} Confidence
+                            </span>
+                            <span
+                              className={`badge ${
+                                finding.review_status === "accepted"
+                                  ? "badge-confirmed"
+                                  : finding.review_status === "rejected"
+                                  ? "badge-conflicting"
+                                  : "badge-neutral"
+                              }`}
+                            >
+                              {finding.review_status === "accepted"
+                                ? "Accepted"
+                                : finding.review_status === "rejected"
+                                ? "Rejected"
+                                : finding.review_status === "edited"
+                                ? "Edited"
+                                : "Pending Review"}
+                            </span>
+                            {finding.slot_name && (
+                              <span className="badge badge-neutral">Slot: {finding.slot_name}</span>
+                            )}
+                          </div>
+
+                          {isOwner && (
+                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${finding.review_status === "accepted" ? "btn-primary" : "btn-secondary"}`}
+                                disabled={isBusyF}
+                                onClick={() => void handleFindingAction(finding, "accepted")}
+                              >
+                                <Check size={14} />
+                                <span>Accept</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                disabled={isBusyF}
+                                onClick={() => void handleFindingAction(finding, "rejected")}
+                              >
+                                <X size={14} />
+                                <span>Reject</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                disabled={isBusyF}
+                                onClick={() => startEditingFinding(finding)}
+                              >
+                                <Edit3 size={14} />
+                                <span>Edit</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>{finding.title}</div>
+                        <div style={{ fontSize: "0.85rem", color: "var(--text-secondary)" }}>{finding.description}</div>
+
+                        {finding.source_quote && (
+                          <div
+                            style={{
+                              fontSize: "0.8rem",
+                              padding: "6px 10px",
+                              borderRadius: 6,
+                              background: "var(--accent-soft)",
+                              border: "1px solid var(--border-subtle)",
+                            }}
+                          >
+                            <strong>Source wording:</strong> &ldquo;{finding.source_quote}&rdquo;
+                          </div>
+                        )}
+
+                        <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+                          <strong>Why flagged:</strong> {finding.reason}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
       )}
 
       {/* Alternative Interpretations Comparison Studio */}

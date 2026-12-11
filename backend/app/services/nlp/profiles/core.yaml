@@ -1,0 +1,149 @@
+name: General Business Management
+aliases:
+  - Core
+  - B2B SaaS & Enterprise Workflow
+  - General Web & Software Platform
+  - General Software
+  - General Software Platform
+subdomains:
+  - B2B SaaS Portal
+  - Internal Operations ERP
+default_roles:
+  - End Users
+  - Operations Staff
+  - Administrators
+keywords:
+  - business management
+  - workflow
+  - approval
+  - portal
+  - dashboard
+  - reporting
+  - saas
+  - crm
+  - erp
+  - notifications
+  - operations
+  - multi-tenant
+strong_keywords:
+  - business management
+  - workflow
+  - portal
+  - saas
+  - erp
+  - crm
+compliance_frameworks:
+  - Access Control & Audit Logging
+module_keywords:
+  User and access management:
+    - auth
+    - login
+    - role
+    - rbac
+    - user
+    - permission
+  Workflow and approvals:
+    - approval
+    - workflow
+    - review
+    - task
+    - escalation
+  Reporting and analytics:
+    - dashboard
+    - report
+    - analytics
+    - export
+    - csv
+  Notifications and integrations:
+    - notification
+    - email
+    - webhook
+    - api
+    - sync
+suggested_defaults:
+  - title: Role-Based Access & Activity Audit Trail
+    description: Isolate workspace permissions by role and maintain timestamped activity logs on key actions.
+    category: security_compliance
+    priority: medium
+    rationale: Recommended operational governance practice (requires confirmation).
+decision_slots:
+  - slot_name: auth_roles
+    category: users
+    priority: high
+    always_check: true
+    question_text: How should users sign in and be separated into roles and permissions?
+    reason: Prevents unauthorized data access and clarifies login + permission work before build.
+    skip_if_keywords:
+      - sso
+      - oauth
+      - rbac
+      - login
+      - password
+      - magic link
+      - no login
+      - role-based
+    options:
+      - Email and password accounts with role-based permissions
+      - Organization Single Sign-On (SSO / OAuth)
+      - Public browsing plus authenticated staff dashboard
+    contradiction_pairs:
+      - ["no login", "role-based"]
+      - ["no authentication", "sso"]
+  - slot_name: timeline
+    category: timeline
+    priority: high
+    always_check: true
+    question_text: What is the target launch date or milestone schedule?
+    reason: Release cadence determines MVP feature cut vs Phase 2 deferral.
+    skip_if_keywords:
+      - week
+      - weeks
+      - month
+      - months
+      - quarter
+      - deadline
+      - launch by
+    options:
+      - 4-6 weeks Lean MVP
+      - 8-12 weeks Production Release
+      - Flexible phased rollout
+  - slot_name: budget
+    category: budget
+    priority: high
+    always_check: true
+    question_text: What is the target budget guardrail for this release?
+    reason: Clarifies build scope, managed services, and integration trade-offs early.
+    skip_if_keywords:
+      - "$"
+      - "₹"
+      - usd
+      - inr
+      - budget
+      - lakh
+    options:
+      - Lean MVP budget
+      - Mid-tier standard build
+      - Full enterprise budget
+  - slot_name: integrations
+    category: integrations
+    priority: medium
+    trigger_keywords:
+      - api
+      - integrate
+      - integration
+      - webhook
+      - sync
+      - erp
+      - crm
+      - import
+    skip_if_keywords:
+      - rest api
+      - graphql
+      - webhook
+      - csv
+    question_text: Which external tools or APIs must exchange data with this system?
+    reason: Third-party API contracts drive setup effort and failure-handling design.
+    options:
+      - CSV / manual export only
+      - REST API & webhook sync
+      - Direct native connector to existing ERP/CRM

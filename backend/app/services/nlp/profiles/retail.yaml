@@ -1,0 +1,145 @@
+name: Retail and E-commerce
+aliases:
+  - Retail & E-Commerce
+  - E-Commerce & Marketplace
+  - Retail & Bookstore E-Commerce
+subdomains:
+  - B2B Wholesale Portal
+  - D2C Online Storefront
+  - Multi-Vendor Marketplace
+  - Point-of-Sale & Inventory
+default_roles:
+  - Buyers / Customers
+  - Store / Merchandising Staff
+  - Warehouse / Fulfillment Staff
+  - Store Administrators
+keywords:
+  - retail
+  - e-commerce
+  - ecommerce
+  - storefront
+  - wholesale
+  - shopping cart
+  - checkout
+  - catalog
+  - catalogue
+  - sku
+  - inventory
+  - gst invoice
+  - net-30
+  - bulk pricing
+  - bookstore
+  - shop
+strong_keywords:
+  - e-commerce
+  - storefront
+  - shopping cart
+  - checkout
+  - wholesale
+  - sku
+  - bookstore
+compliance_frameworks:
+  - PCI-DSS (if online card payments enabled)
+  - Tax / GST Invoicing Compliance
+module_keywords:
+  Product Catalogue & Pricing:
+    - catalog
+    - catalogue
+    - sku
+    - product
+    - tiered
+    - bulk pricing
+  Orders & Checkout:
+    - cart
+    - checkout
+    - order
+    - purchase order
+    - net-30
+  Inventory & Fulfillment:
+    - inventory
+    - stock
+    - reorder
+    - barcode
+    - invoice
+suggested_defaults:
+  - title: Low-Stock Reorder Threshold Alerts
+    description: Notify operations staff automatically when SKU stock drops below configured safety levels.
+    category: functional
+    priority: medium
+    rationale: Prevents overselling during high-demand periods (suggested feature).
+decision_slots:
+  - slot_name: payment_provider
+    category: payments
+    priority: high
+    trigger_keywords:
+      - payment
+      - checkout
+      - pay online
+      - billing
+      - buy
+      - net-30
+      - invoice
+    skip_if_keywords:
+      - stripe
+      - razorpay
+      - paypal
+      - paytm
+      - net-30
+      - cash on delivery
+    negated_patterns:
+      - no online payment
+      - cash only
+      - pay at pickup
+      - no payment gateway
+    question_text: Which payment methods or billing terms should checkout support (e.g., Stripe, Razorpay, Net-30 invoice, COD)?
+    reason: Payment settlement mode determines PCI scope, webhook retries, and refund handling.
+    options:
+      - Online card / UPI gateway (Stripe or Razorpay)
+      - B2B Net-30 / invoice approval only (no card gateway)
+      - Cash on Delivery / Pay at store
+    contradiction_pairs:
+      - ["no online payment", "stripe"]
+      - ["no online payment", "online checkout"]
+  - slot_name: fulfillment
+    category: logistics
+    priority: medium
+    trigger_keywords:
+      - shipping
+      - delivery
+      - fulfill
+      - dispatch
+      - courier
+    skip_if_keywords:
+      - shiprocket
+      - fedex
+      - ups
+      - local pickup
+      - digital download
+    question_text: How will orders be fulfilled (shipping carrier API, local delivery fleet, or in-store pickup)?
+    reason: Carrier rate calculation and label printing add external integration work.
+    options:
+      - Standard courier shipping integration (Shiprocket / FedEx / UPS)
+      - Store pickup / local dispatch only
+      - Mixed shipping and pickup
+  - slot_name: catalog_size
+    category: scope
+    priority: medium
+    trigger_keywords:
+      - sku
+      - catalog
+      - catalogue
+      - products
+      - bulk upload
+      - csv
+    skip_if_keywords:
+      - "100"
+      - "1000"
+      - "10,000"
+      - csv import
+      - erp sync
+    question_text: Roughly how many SKUs/products exist and how will product details be maintained?
+    reason: Large catalogues require CSV/ERP bulk sync and search indexing from day one.
+    options:
+      - Small catalog (< 250 SKUs, admin form)
+      - Medium catalog (250-5,000 SKUs, CSV bulk upload)
+      - Large catalog (5,000+ SKUs with ERP inventory sync)

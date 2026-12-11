@@ -211,6 +211,7 @@ class ClarificationResponse(BaseModel):
     question_text: str
     category: str
     priority: str
+    slot_name: str = ""
     reason: str
     options: list[str]
     status: str
@@ -221,6 +222,48 @@ class ClarificationResponse(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class FindingResponse(BaseModel):
+    id: str
+    project_id: str
+    requirement_id: str | None = None
+    request_id: str | None = None
+    finding_key: str
+    classification: str
+    title: str
+    description: str
+    source_quote: str = ""
+    reason: str = ""
+    severity: str = "medium"
+    confidence_band: str = "Medium"
+    review_status: str = "pending"
+    slot_name: str = ""
+    version: int = 1
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class FindingUpdate(BaseModel):
+    review_status: Literal["pending", "accepted", "rejected", "edited"] | None = None
+    title: str | None = Field(default=None, min_length=3, max_length=255)
+    description: str | None = Field(default=None, max_length=5000)
+    severity: RequirementPriority | None = None
+    expected_version: int | None = None
+
+
+class FindingsBulkAcceptRequest(BaseModel):
+    finding_ids: list[str] = Field(default_factory=list)
+
+
+class FindingsBulkAcceptResponse(BaseModel):
+    accepted_count: int
+    skipped_count: int
+    accepted_ids: list[str]
+    skipped_reasons: list[dict]
+    message: str
 
 
 class DeliverableCreate(BaseModel):
@@ -447,6 +490,7 @@ class ProjectSummaryResponse(BaseModel):
     assigned_team_id: str | None
     my_role: str = "owner"
     version: int = 1
+    slot_answers: dict = {}
     deleted_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
@@ -469,6 +513,7 @@ class ProjectSummaryResponse(BaseModel):
 class ProjectDetailResponse(ProjectSummaryResponse):
     requests: list[ProjectRequestResponse] = []
     requirements: list[RequirementResponse] = []
+    findings: list[FindingResponse] = []
     clarifications: list[ClarificationResponse] = []
     deliverables: list[DeliverableResponse] = []
     brief: ProjectBriefResponse | None = None

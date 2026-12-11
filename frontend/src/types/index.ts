@@ -237,6 +237,7 @@ export interface ProjectSummary {
   assigned_team_id: string | null;
   my_role?: "owner" | "developer" | string;
   version?: number;
+  slot_answers?: Record<string, { answer?: string; selected_option?: string; question_id?: string; updated_at?: string }>;
   deleted_at?: string | null;
   created_at: string;
   updated_at: string;
@@ -303,6 +304,7 @@ export interface ClarificationQuestion {
   question_text: string;
   category: string;
   priority: RequirementPriority;
+  slot_name?: string;
   reason: string;
   options: string[];
   status: QuestionStatus;
@@ -406,9 +408,50 @@ export interface NotificationItem {
   created_at: string;
 }
 
+export type FindingClassification =
+  | "confirmed"
+  | "ambiguous"
+  | "missing"
+  | "conflicting"
+  | "duplicate"
+  | "inferred"
+  | "incomplete_spec";
+
+export type ConfidenceBand = "High" | "Medium" | "Low";
+export type FindingReviewStatus = "pending" | "accepted" | "rejected" | "edited";
+
+export interface Finding {
+  id: string;
+  project_id: string;
+  requirement_id: string | null;
+  request_id: string | null;
+  finding_key: string;
+  classification: FindingClassification | string;
+  title: string;
+  description: string;
+  source_quote: string;
+  reason: string;
+  severity: RequirementPriority | string;
+  confidence_band: ConfidenceBand | string;
+  review_status: FindingReviewStatus | string;
+  slot_name?: string;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FindingsBulkAcceptResult {
+  accepted_count: number;
+  skipped_count: number;
+  accepted_ids: string[];
+  skipped_reasons: Array<{ id?: string; reason: string }>;
+  message: string;
+}
+
 export interface ProjectDetail extends ProjectSummary {
   requests: ProjectRequestDoc[];
   requirements: Requirement[];
+  findings?: Finding[];
   clarifications: ClarificationQuestion[];
   deliverables: Deliverable[];
   brief: ProjectBrief | null;
