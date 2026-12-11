@@ -112,6 +112,13 @@ export function ProjectRequestInputPage() {
   const [budgetRange, setBudgetRange] = useState("");
   const [preferredMode, setPreferredMode] = useState<ClarificationMode>("guided");
   const [replaceExisting, setReplaceExisting] = useState(false);
+  const [writeMode, setWriteMode] = useState<"free" | "guided_form">("free");
+  const [helpProblem, setHelpProblem] = useState("");
+  const [helpUsers, setHelpUsers] = useState("");
+  const [helpMustHaves, setHelpMustHaves] = useState("");
+  const [helpSuccess, setHelpSuccess] = useState("");
+  const [helpDeadline, setHelpDeadline] = useState("");
+  const [analysisPhase, setAnalysisPhase] = useState<string>("");
 
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(false);
@@ -229,6 +236,9 @@ export function ProjectRequestInputPage() {
     setResult(null);
     setAssessmentReady(false);
     setAnalyzing(true);
+    setAnalysisPhase("Reading request...");
+    const timer1 = window.setTimeout(() => setAnalysisPhase("Checking domain rules & gaps..."), 500);
+    const timer2 = window.setTimeout(() => setAnalysisPhase("Preparing clarification questions..."), 1100);
     try {
       const res = await api.submitProjectRequest(projectId, {
         raw_text: rawText,
@@ -251,6 +261,9 @@ export function ProjectRequestInputPage() {
       setAssessmentReady(false);
       setError(err instanceof Error ? err.message : "Analysis failed. Please try again.");
     } finally {
+      window.clearTimeout(timer1);
+      window.clearTimeout(timer2);
+      setAnalysisPhase("");
       setAnalyzing(false);
     }
   };
@@ -263,6 +276,16 @@ export function ProjectRequestInputPage() {
 
     if (rawText.trim().length < 15) {
       setError("Please enter at least 15 characters describing the client request before running analysis.");
+      return;
+    }
+
+    if (
+      latestAnalyzedText &&
+      rawText.trim() === latestAnalyzedText &&
+      !replaceExisting &&
+      !previewReport
+    ) {
+      setError("This exact request has already been analyzed. Update the wording or switch to Replace Unconfirmed Drafts to re-run.");
       return;
     }
 
@@ -399,22 +422,116 @@ export function ProjectRequestInputPage() {
         <form onSubmit={handleAnalyze} noValidate>
           <section className="card" style={{ marginBottom: 16 }}>
             <div className="card-header" style={{ flexWrap: "wrap", gap: 8 }}>
-              <h2 className="card-title">Client Request or Project Idea</h2>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {SAMPLE_PRESETS.map((preset) => (
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <h2 className="card-title" style={{ margin: 0 }}>Client Request or Project Idea</h2>
+                <div style={{ display: "inline-flex", gap: 4 }}>
                   <button
-                    key={preset.id}
                     type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => handleLoadSample(preset.id)}
-                    disabled={analyzing}
-                    title={`Load ${preset.label} sample request`}
+                    className={`btn btn-sm ${writeMode === "free" ? "btn-primary" : "btn-secondary"}`}
+                    onClick={() => setWriteMode("free")}
                   >
-                    <span>Sample: {preset.label}</span>
+                    Write freely
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${writeMode === "guided_form" ? "btn-primary" : "btn-secondary"}`}
+                    onClick={() => setWriteMode("guided_form")}
+                  >
+                    Help me write
+                  </button>
+                </div>
               </div>
+              <select
+                aria-label="Load sample request"
+                className="select"
+                style={{ width: 230, minHeight: 36, padding: "4px 8px", fontSize: "0.85rem" }}
+                defaultValue=""
+                disabled={analyzing}
+                onChange={(e) => {
+                  if (e.target.value) {
+                    handleLoadSample(e.target.value);
+                    e.target.value = "";
+                  }
+                }}
+              >
+                <option value="">Load a sample request...</option>
+                {SAMPLE_PRESETS.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.label}
+                  </option>
+                ))}
+              </select>
             </div>
+
+            {writeMode === "guided_form" && (
+              <div
+                style={{
+                  padding: 12,
+                  borderRadius: 8,
+                  background: "var(--accent-soft)",
+                  border: "1px solid var(--border-subtle)",
+                  marginBottom: 12,
+                  display: "grid",
+                  gap: 8,
+                }}
+              >
+                <strong style={{ fontSize: "0.88rem" }}>
+                  Answer any of these 5 helper prompts and click Compose into Request:
+                </strong>
+                <input
+                  className="input"
+                  placeholder="1. What problem are you trying to solve?"
+                  value={helpProblem}
+                  onChange={(e) => setHelpProblem(e.target.value)}
+                />
+                <input
+                  className="input"
+                  placeholder="2. Who are the users (e.g., customers, staff, managers)?"
+                  value={helpUsers}
+                  onChange={(e) => setHelpUsers(e.target.value)}
+                />
+                <input
+                  className="input"
+                  placeholder="3. Must-have features (e.g., bookings, invoices, alerts)?"
+                  value={helpMustHaves}
+                  onChange={(e) => setHelpMustHaves(e.target.value)}
+                />
+                <input
+                  className="input"
+                  placeholder="4. How will you measure success?"
+                  value={helpSuccess}
+                  onChange={(e) => setHelpSuccess(e.target.value)}
+                />
+                <input
+                  className="input"
+                  placeholder="5. Target deadline or rollout schedule?"
+                  value={helpDeadline}
+                  onChange={(e) => setHelpDeadline(e.target.value)}
+                />
+                <div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      const lines = [
+                        helpProblem.trim() && `Goal / Problem: ${helpProblem.trim()}.`,
+                        helpUsers.trim() && `Users: ${helpUsers.trim()}.`,
+                        helpMustHaves.trim() && `Must-have capabilities: ${helpMustHaves.trim()}.`,
+                        helpSuccess.trim() && `Success measure: ${helpSuccess.trim()}.`,
+                        helpDeadline.trim() && `Target deadline: ${helpDeadline.trim()}.`,
+                      ].filter(Boolean);
+                      if (lines.length > 0) {
+                        setRawText(lines.join("\n"));
+                        if (helpDeadline.trim() && !targetTimeline.trim()) setTargetTimeline(helpDeadline.trim());
+                        setWriteMode("free");
+                      }
+                    }}
+                  >
+                    Compose into Request Box
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="field" style={{ marginBottom: 8 }}>
               <label htmlFor="req-raw">
@@ -450,7 +567,7 @@ export function ProjectRequestInputPage() {
                   <Lock size={12} aria-hidden="true" />
                   Stored verbatim as received so team and client always share the same source text.
                 </span>
-                <span className="mono">{rawText.length} chars (min 15)</span>
+                <span className="mono">{rawText.length} / 80,000 chars (min 15)</span>
               </div>
             </div>
           </section>
@@ -660,7 +777,7 @@ export function ProjectRequestInputPage() {
                   <Sparkles size={16} />
                   <span>
                     {analyzing
-                      ? t("reqBtnAnalyzing")
+                      ? analysisPhase || t("reqBtnAnalyzing")
                       : project && project.requests.length > 0 && !previewReport
                         ? `${t("reqBtnPreview")} / ${t("reqBtnAnalyze")}`
                         : t("reqBtnAnalyze")}

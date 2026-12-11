@@ -173,7 +173,14 @@ export const api = {
   getTeamDashboard: () => request<DashboardData>("/dashboard/team"),
 
   // Projects
-  listProjects: () => request<ProjectSummary[]>("/projects"),
+  listProjects: (params?: { include_deleted?: boolean; limit?: number; offset?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.include_deleted) qs.set("include_deleted", "true");
+    if (params?.limit) qs.set("limit", String(params.limit));
+    if (params?.offset) qs.set("offset", String(params.offset));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<ProjectSummary[]>(`/projects${suffix}`);
+  },
   createProject: (payload: {
     title: string;
     client_name?: string;

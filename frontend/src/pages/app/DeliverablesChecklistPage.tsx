@@ -536,9 +536,13 @@ export function DeliverablesChecklistPage() {
                     <span className="mono">{d.related_requirement_codes.join(", ")}</span>
                   </div>
                 )}
-                {d.acceptance_criteria && (
-                  <div style={{ marginTop: 4, fontSize: "0.8rem", color: "var(--text-muted)" }}>
-                    <strong>Acceptance Criteria:</strong> {d.acceptance_criteria}
+                {d.acceptance_criteria ? (
+                  <div style={{ marginTop: 4, fontSize: "0.82rem", color: "var(--text-secondary)" }}>
+                    <strong>How you will know it is done:</strong> {d.acceptance_criteria}
+                  </div>
+                ) : (
+                  <div style={{ marginTop: 4 }}>
+                    <span className="badge badge-missing">Needs criteria</span>
                   </div>
                 )}
                 {d.dependencies && (
@@ -866,11 +870,11 @@ export function DeliverablesChecklistPage() {
             </div>
             <div className="form-two-col">
               <div className="field">
-                <label htmlFor="del-ac">Acceptance Criteria</label>
+                <label htmlFor="del-ac">How you will know it is done (Given / When / Then)</label>
                 <input
                   id="del-ac"
                   className="input"
-                  placeholder="Testable definition of done..."
+                  placeholder="Given [context], When [action], Then [measurable result]..."
                   value={acceptanceCriteria}
                   onChange={(e) => setAcceptanceCriteria(e.target.value)}
                 />

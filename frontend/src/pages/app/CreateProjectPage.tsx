@@ -1,3 +1,4 @@
+import { Building2, Factory, GraduationCap, HelpCircle, ShoppingBag, Stethoscope, Truck } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../../api/client";
@@ -45,6 +46,7 @@ export function CreateProjectPage() {
   const [customDomain, setCustomDomain] = useState("");
   const [secondaryDomains, setSecondaryDomains] = useState<string[]>([]);
   const [domainCatalog, setDomainCatalog] = useState<DomainCatalogItem[]>(FALLBACK_DOMAINS);
+  const [showMoreDomains, setShowMoreDomains] = useState(false);
   const [summary, setSummary] = useState("");
   const [loadingExisting, setLoadingExisting] = useState(Boolean(projectId));
   const [loadedProject, setLoadedProject] = useState<ProjectSummary | null>(existingProject);
@@ -237,25 +239,83 @@ export function CreateProjectPage() {
               </div>
 
               <div className="field">
-                <label htmlFor="proj-domain">Primary Domain Profile</label>
-                <select
-                  id="proj-domain"
-                  className="select"
-                  value={domain}
-                  onChange={(e) => {
-                    setDomain(e.target.value);
-                    setSubdomain("");
-                  }}
+                <label>What kind of business is this project for?</label>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: 8, marginBottom: 8 }}>
+                  {[
+                    { value: "Retail and E-commerce", label: "Shop / Retail", icon: ShoppingBag },
+                    { value: "Healthcare and Hospitals", label: "Hospital / Clinic", icon: Stethoscope },
+                    { value: "Logistics and Supply Chain", label: "Logistics", icon: Truck },
+                    { value: "Education, Schools and Colleges", label: "Education", icon: GraduationCap },
+                    { value: "Manufacturing and Industrial Operations", label: "Manufacturing", icon: Factory },
+                    { value: "Auto-detect", label: "Other / Not sure", icon: HelpCircle },
+                  ].map((tile) => {
+                    const TileIcon = tile.icon;
+                    const activeTile = domain === tile.value;
+                    return (
+                      <button
+                        key={tile.value}
+                        type="button"
+                        onClick={() => {
+                          setDomain(tile.value);
+                          setSubdomain("");
+                        }}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                          minHeight: 46,
+                          padding: "8px 10px",
+                          borderRadius: 10,
+                          border: activeTile ? "2px solid var(--accent)" : "1px solid var(--border-strong)",
+                          background: activeTile ? "var(--accent-soft)" : "var(--bg-surface)",
+                          color: "var(--text-primary)",
+                          fontWeight: activeTile ? 700 : 500,
+                          fontSize: "0.86rem",
+                          cursor: "pointer",
+                          textAlign: "left",
+                        }}
+                      >
+                        <TileIcon size={16} style={{ color: "var(--accent)", flexShrink: 0 }} />
+                        <span>{tile.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setShowMoreDomains((v) => !v)}
                 >
-                  {domainCatalog.map((opt) => (
-                    <option key={opt.name} value={opt.name}>
-                      {opt.name}
-                    </option>
-                  ))}
-                  {!domainCatalog.some((d) => d.name === domain) && domain && (
-                    <option value={domain}>{domain}</option>
-                  )}
-                </select>
+                  <Building2 size={14} />
+                  <span>{showMoreDomains ? "Hide extra domains" : "More options (other industries)"}</span>
+                </button>
+                {showMoreDomains && (
+                  <select
+                    id="proj-domain"
+                    className="select"
+                    style={{ marginTop: 8 }}
+                    value={domain}
+                    onChange={(e) => {
+                      setDomain(e.target.value);
+                      setSubdomain("");
+                    }}
+                  >
+                    {domainCatalog.map((opt) => (
+                      <option key={opt.name} value={opt.name}>
+                        {opt.name}
+                      </option>
+                    ))}
+                    {!domainCatalog.some((d) => d.name === domain) && domain && (
+                      <option value={domain}>{domain}</option>
+                    )}
+                  </select>
+                )}
+                {loadedProject && domain !== loadedProject.domain && (
+                  <div className="alert alert-info" style={{ marginTop: 8, marginBottom: 0 }}>
+                    <strong>Domain change preview:</strong> Saving will switch domain rules from{" "}
+                    <em>{loadedProject.domain}</em> to <em>{domain}</em>, updating clarification slots and compliance checks while preserving your confirmed requirements.
+                  </div>
+                )}
               </div>
             </div>
 

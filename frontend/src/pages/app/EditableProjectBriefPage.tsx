@@ -328,6 +328,26 @@ export function EditableProjectBriefPage() {
     }
   };
 
+  const handleDownloadMarkdown = () => {
+    const markdown = [
+      `# ${project.title} — ClarityFlow Project Brief`,
+      `Status: ${project.brief_reviewed ? "Approved" : "Draft"} | Domain: ${project.domain} | Revision: v${project.brief?.version ?? 1}`,
+      "",
+      ...BRIEF_SECTIONS.map((s) => `## ${s.number}. ${s.label}\n${form[s.key] || ""}\n`),
+    ].join("\n");
+    const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    const safeName = project.title.replace(/[^a-zA-Z0-9_-]+/g, "_") || "ClarityFlow";
+    a.download = `${safeName}_Brief.md`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setMessage("Downloaded Project Brief as Markdown (.md).");
+  };
+
   const handleCopy = async () => {
     const markdown = [
       `# ${project.title} — ClarityFlow Project Brief`,
@@ -408,7 +428,12 @@ export function EditableProjectBriefPage() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">{t("briefPageTitle")}</h1>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <h1 className="page-title">{t("briefPageTitle")}</h1>
+            <span className={`badge ${project.brief_reviewed ? "badge-confirmed" : "badge-unresolved"}`}>
+              {project.brief_reviewed ? "Approved" : "Draft"}
+            </span>
+          </div>
           <p className="page-subtitle">
             {project.title} · Revision v{project.brief?.version ?? 1} ·{" "}
             {project.confirmed_count} {t("statusConfirmed")} · {project.inferred_count ?? 0} {t("statusInferred")} ·{" "}
@@ -445,6 +470,14 @@ export function EditableProjectBriefPage() {
           >
             <RefreshCw size={14} />
             <span>{syncing ? "..." : t("briefBtnSync")}</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={handleDownloadMarkdown}
+          >
+            <FileDown size={14} />
+            <span>Download Markdown</span>
           </button>
           <button
             type="button"
@@ -608,6 +641,22 @@ export function EditableProjectBriefPage() {
               )}
             </div>
           </div>
+
+          {(() => {
+            const notices = (project.brief?.pending_sync_updates as Record<string, unknown> | undefined)?._impact_notices as
+              | Record<string, { severity?: string; reason?: string; trigger?: string }>
+              | undefined;
+            const secNotice = notices?.[activeSection.key];
+            if (!secNotice) return null;
+            return (
+              <div className="alert alert-warning" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4, marginBottom: 14 }}>
+                <strong>
+                  Review needed ({secNotice.trigger || "Linked requirement changed"})
+                </strong>
+                <span style={{ fontSize: "0.84rem" }}>{secNotice.reason}</span>
+              </div>
+            );
+          })()}
 
           {project.brief?.pending_sync_updates?.[activeSection.key] && (
             <div className="alert alert-warning" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8, marginBottom: 14 }}>
