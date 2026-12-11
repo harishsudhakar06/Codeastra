@@ -12,9 +12,11 @@ import { FinalReviewExportPage } from "./pages/app/FinalReviewExportPage";
 import { NotificationCentrePage } from "./pages/app/NotificationCentrePage";
 import { ProfileSettingsPage } from "./pages/app/ProfileSettingsPage";
 import { ProjectHistoryPage } from "./pages/app/ProjectHistoryPage";
+import { ProjectMembersPage } from "./pages/app/ProjectMembersPage";
 import { ProjectRequestInputPage } from "./pages/app/ProjectRequestInputPage";
 import { RequirementAnalysisPage } from "./pages/app/RequirementAnalysisPage";
 import { TeamDashboardPage } from "./pages/app/TeamDashboardPage";
+import { AcceptInvitePage } from "./pages/auth/AcceptInvitePage";
 import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage";
 import { LoginPage } from "./pages/auth/LoginPage";
 import { RegisterPage } from "./pages/auth/RegisterPage";
@@ -27,12 +29,7 @@ import { getStagePath } from "./utils/workflow";
 function RoleDashboardRedirect() {
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
-  return (
-    <Navigate
-      to={user.role === "team" ? "/app/team-dashboard" : "/app/client-dashboard"}
-      replace
-    />
-  );
+  return <Navigate to="/app/client-dashboard" replace />;
 }
 
 function StageGuard({ stage, children }: { stage: number; children: React.ReactNode }) {
@@ -83,11 +80,12 @@ export function App() {
             <Route path="/features" element={<FeaturesPage />} />
             <Route path="/how-it-works" element={<HowItWorksPage />} />
 
-            {/* Authentication pages */}
+            {/* Authentication & invites */}
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/invite/:token" element={<AcceptInvitePage />} />
 
             {/* Authenticated application */}
             <Route
@@ -109,11 +107,9 @@ export function App() {
             <Route
               path="/app/team-dashboard"
               element={
-                <ProtectedRoute allowedRoles={["team"]}>
-                  <AppShell>
-                    <TeamDashboardPage />
-                  </AppShell>
-                </ProtectedRoute>
+                <AppPage>
+                  <TeamDashboardPage />
+                </AppPage>
               }
             />
             <Route
@@ -249,6 +245,22 @@ export function App() {
               element={
                 <AppPage>
                   <ProjectHistoryPage />
+                </AppPage>
+              }
+            />
+            <Route
+              path="/app/projects/:projectId/members"
+              element={
+                <AppPage>
+                  <ProjectMembersPage />
+                </AppPage>
+              }
+            />
+            <Route
+              path="/app/members"
+              element={
+                <AppPage>
+                  <ProjectMembersPage />
                 </AppPage>
               }
             />

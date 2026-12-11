@@ -99,22 +99,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <span className="sidebar-link-main">
                   <LayoutDashboard size={17} />
-                  <span>Client Dashboard</span>
+                  <span>My Projects</span>
                 </span>
               </NavLink>
 
-              {user?.role === "team" && (
-                <NavLink
-                  to="/app/team-dashboard"
-                  className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
-                  onClick={closeMobile}
-                >
-                  <span className="sidebar-link-main">
-                    <Users size={17} />
-                    <span>Team Dashboard</span>
-                  </span>
-                </NavLink>
-              )}
+              <NavLink
+                to="/app/team-dashboard"
+                className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
+                onClick={closeMobile}
+              >
+                <span className="sidebar-link-main">
+                  <Users size={17} />
+                  <span>Shared With Me</span>
+                </span>
+              </NavLink>
 
               <NavLink
                 to="/app/projects/new"
@@ -232,8 +230,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div>
-            <div className="sidebar-section-label">Account</div>
+            <div className="sidebar-section-label">Account &amp; Access</div>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              {currentProjectId && (
+                <NavLink
+                  to={projectLink("members", "/app/members")}
+                  className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
+                  onClick={closeMobile}
+                >
+                  <span className="sidebar-link-main">
+                    <Users size={17} />
+                    <span>Team &amp; Invites</span>
+                  </span>
+                </NavLink>
+              )}
+
               <NavLink
                 to="/app/notifications"
                 className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
@@ -277,7 +288,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {user?.full_name}
             </div>
             <div style={{ fontSize: "0.75rem", color: "#94A3B8", textTransform: "capitalize" }}>
-              {user?.role === "team" ? "Project Team" : "Client"} Account
+              {activeProject?.my_role === "developer"
+                ? "Invited Collaborator"
+                : activeProject?.my_role === "owner"
+                  ? "Project Owner"
+                  : "ClarityFlow Account"}
             </div>
           </div>
           <button

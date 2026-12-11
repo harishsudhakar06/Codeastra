@@ -1,21 +1,31 @@
+import re
+import secrets
+import threading
+from datetime import timedelta
+from types import SimpleNamespace
+
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import BadRequestError, ForbiddenError, NotFoundError
-from app.core.security import utcnow
+from app.config import get_settings
+from app.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from app.core.security import hash_token, utcnow
 from app.models.project import (
     ActivityLog,
     ClarificationQuestion,
     Deliverable,
+    Invite,
     Notification,
     Project,
     ProjectBrief,
     ProjectBriefRevision,
+    ProjectMember,
     ProjectRequest,
     Requirement,
 )
 from app.models.user import User
 from app.schemas.project import (
+    AcceptInviteResponse,
     AlternativeActionRequest,
     AnalysisRunResponse,
     BriefSyncResolveRequest,
@@ -30,13 +40,20 @@ from app.schemas.project import (
     DeliverableCreate,
     DeliverableUpdate,
     DomainCorrectionRequest,
+    InviteCreateRequest,
+    InvitePreviewResponse,
+    InviteResponse,
     ProjectBriefUpdate,
     ProjectCreate,
+    ProjectMemberResponse,
     ProjectRequestCreate,
     ProjectRequestResponse,
     ProjectSummaryResponse,
     ProjectUpdate,
     PrototypeActionRequest,
+    RequestDiffChangeItem,
+    RequestDiffItem,
+    RequestPreviewResponse,
     RequirementBulkActionRequest,
     RequirementCreate,
     RequirementUpdate,
@@ -48,22 +65,102 @@ from app.services.nlp.intelligence_pipeline import IntelligencePipeline
 class ProjectService:
     pipeline = IntelligencePipeline()
     change_monitor = ChangeMonitorService()
+    _code_lock = threading.Lock()
+    _allocated_high_water: dict[tuple[str, str], int] = {}
 
     @staticmethod
-    def get_project_with_access(db: Session, project_id: str, user: User) -> Project:
+    def _parse_code_num(code: str, prefix: str) -> int:
+        m = re.match(rf"^{re.escape(prefix)}-(\d+)$", (code or "").strip(), flags=re.IGNORECASE)
+        return int(m.group(1)) if m else 0
+
+    @classmethod
+    def _allocate_codes(cls, db: Session, project_id: str, prefix: str, count: int) -> list[str]:
+        """Atomically reserves `count` strictly-increasing codes (`REQ-XXX` / `DEL-XXX`) for a project."""
+        if count <= 0:
+            return []
+        seq_attr = "next_req_seq" if prefix.upper() == "REQ" else "next_deliv_seq"
+        model = Requirement if prefix.upper() == "REQ" else Deliverable
+        with cls._code_lock:
+            query = db.query(Project).filter(Project.id == project_id)
+            dialect = db.bind.dialect.name if db.bind is not None else ""
+            if dialect == "postgresql":
+                query = query.with_for_update()
+            proj_row = query.first()
+            if not proj_row:
+                raise NotFoundError("Project")
+
+            existing_codes = [c for (c,) in db.query(model.code).filter(model.project_id == project_id).all()]
+            max_existing = max((cls._parse_code_num(c, prefix) for c in existing_codes), default=0)
+            current_seq = int(getattr(proj_row, seq_attr, 1) or 1)
+            key = (str(project_id), prefix.upper())
+            hw = cls._allocated_high_water.get(key, 0) if dialect != "postgresql" else 0
+            start = max(current_seq, max_existing + 1, hw + 1)
+            allocated = [f"{prefix.upper()}-{start + i:03d}" for i in range(count)]
+            if dialect != "postgresql":
+                cls._allocated_high_water[key] = start + count - 1
+            setattr(proj_row, seq_attr, start + count)
+            db.flush()
+            return allocated
+
+    @staticmethod
+    def get_project_with_access(
+        db: Session,
+        project_id: str,
+        user: User,
+        *,
+        require_owner: bool = False,
+        include_deleted: bool = False,
+    ) -> Project:
         project = db.query(Project).filter(Project.id == project_id).first()
-        if not project:
+        if not project or (project.deleted_at is not None and not include_deleted):
             raise NotFoundError("Project")
-        if user.role != "team" and project.owner_id != user.id:
+
+        member = (
+            db.query(ProjectMember)
+            .filter(ProjectMember.project_id == project.id, ProjectMember.user_id == user.id)
+            .first()
+        )
+        if not member:
             raise ForbiddenError("You do not have access to this project.")
+        if require_owner and member.role != "owner":
+            raise ForbiddenError("Only the project owner can perform this action.")
+
+        project._my_role = member.role  # type: ignore[attr-defined]
         return project
 
     @staticmethod
-    def list_accessible_projects(db: Session, user: User) -> list[Project]:
-        query = db.query(Project)
-        if user.role != "team":
-            query = query.filter(Project.owner_id == user.id)
-        return query.order_by(Project.updated_at.desc()).all()
+    def list_accessible_projects(
+        db: Session,
+        user: User,
+        *,
+        include_deleted: bool = False,
+        role_filter: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> tuple[list[Project], int]:
+        query = (
+            db.query(Project, ProjectMember.role)
+            .join(ProjectMember, ProjectMember.project_id == Project.id)
+            .filter(ProjectMember.user_id == user.id)
+        )
+        if not include_deleted:
+            query = query.filter(Project.deleted_at.is_(None))
+        if role_filter:
+            query = query.filter(ProjectMember.role == role_filter)
+
+        total = query.count()
+        ordered = query.order_by(Project.updated_at.desc())
+        if offset:
+            ordered = ordered.offset(offset)
+        if limit is not None:
+            ordered = ordered.limit(limit)
+
+        rows = ordered.all()
+        projects: list[Project] = []
+        for proj, m_role in rows:
+            proj._my_role = m_role  # type: ignore[attr-defined]
+            projects.append(proj)
+        return projects, total
 
     @classmethod
     def compute_workflow_state(cls, project: Project) -> dict:
@@ -191,6 +288,9 @@ class ProjectService:
             detected_context=project.detected_context or {},
             owner_id=project.owner_id,
             assigned_team_id=project.assigned_team_id,
+            my_role=getattr(project, "_my_role", "owner"),
+            version=int(getattr(project, "version", 1) or 1),
+            deleted_at=getattr(project, "deleted_at", None),
             created_at=project.created_at,
             updated_at=project.updated_at,
             confirmed_count=confirmed_count,
@@ -209,7 +309,6 @@ class ProjectService:
 
     @staticmethod
     def create_project(db: Session, user: User, payload: ProjectCreate) -> Project:
-        team_user = db.query(User).filter(User.role == "team").first()
         requested_domain = (payload.domain or "Auto-detect").strip() or "Auto-detect"
         custom_dom = (payload.custom_domain or "").strip()
         effective_domain = (
@@ -239,10 +338,22 @@ class ProjectService:
             brief_reviewed=False,
             detected_context=initial_ctx,
             owner_id=user.id,
-            assigned_team_id=team_user.id if team_user else None,
+            assigned_team_id=None,
+            version=1,
+            next_req_seq=1,
+            next_deliv_seq=1,
         )
         db.add(project)
         db.flush()
+
+        db.add(
+            ProjectMember(
+                project_id=project.id,
+                user_id=user.id,
+                role="owner",
+                invited_by_id=user.id,
+            )
+        )
 
         # Initialize empty brief skeleton
         brief = ProjectBrief(
@@ -269,10 +380,17 @@ class ProjectService:
         )
         db.commit()
         db.refresh(project)
+        project._my_role = "owner"  # type: ignore[attr-defined]
         return project
 
     @staticmethod
     def update_project(db: Session, project: Project, user: User, payload: ProjectUpdate) -> Project:
+        current_version = int(getattr(project, "version", 1) or 1)
+        if payload.expected_version is not None and payload.expected_version != current_version:
+            raise ConflictError(
+                f"Project was modified by another action (expected v{payload.expected_version}, current v{current_version}). Refresh and retry.",
+                current_version=current_version,
+            )
         if payload.title is not None:
             project.title = payload.title.strip()
         if payload.client_name is not None:
@@ -301,16 +419,229 @@ class ProjectService:
                 ctx["custom_domain"] = payload.custom_domain.strip()
             project.detected_context = ctx
 
+        project.version = current_version + 1
         ProjectService._log_activity(
             db,
             project_id=project.id,
             actor=user,
             action_type="project_updated",
-            summary=f"Updated project metadata/status ({project.status}).",
+            summary=f"Updated project metadata/status ({project.status}, v{project.version}).",
         )
         db.commit()
         db.refresh(project)
         return project
+
+    @staticmethod
+    def soft_delete_project(db: Session, project: Project, user: User, permanent: bool = False) -> None:
+        if permanent:
+            db.delete(project)
+            db.commit()
+            return
+        project.deleted_at = utcnow()
+        project.version = int(getattr(project, "version", 1) or 1) + 1
+        ProjectService._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type="project_deleted",
+            summary=f"Moved project '{project.title}' to trash.",
+        )
+        db.commit()
+
+    @staticmethod
+    def restore_project(db: Session, project: Project, user: User) -> Project:
+        project.deleted_at = None
+        project.version = int(getattr(project, "version", 1) or 1) + 1
+        ProjectService._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type="project_restored",
+            summary=f"Restored project '{project.title}' from trash.",
+        )
+        db.commit()
+        db.refresh(project)
+        return project
+
+    @staticmethod
+    def list_members(db: Session, project: Project) -> list[ProjectMemberResponse]:
+        rows = (
+            db.query(ProjectMember, User)
+            .join(User, User.id == ProjectMember.user_id)
+            .filter(ProjectMember.project_id == project.id)
+            .order_by(ProjectMember.created_at.asc())
+            .all()
+        )
+        return [
+            ProjectMemberResponse(
+                id=m.id,
+                project_id=m.project_id,
+                user_id=m.user_id,
+                full_name=u.full_name,
+                email=u.email,
+                role=m.role,
+                invited_by_id=m.invited_by_id,
+                created_at=m.created_at,
+            )
+            for m, u in rows
+        ]
+
+    @staticmethod
+    def list_invites(db: Session, project: Project) -> list[InviteResponse]:
+        rows = (
+            db.query(Invite)
+            .filter(Invite.project_id == project.id)
+            .order_by(Invite.created_at.desc())
+            .all()
+        )
+        return [
+            InviteResponse(
+                id=inv.id,
+                project_id=inv.project_id,
+                role=inv.role,
+                expires_at=inv.expires_at,
+                used_at=inv.used_at,
+                used_by_id=inv.used_by_id,
+                created_at=inv.created_at,
+            )
+            for inv in rows
+        ]
+
+    @classmethod
+    def create_invite(
+        cls, db: Session, project: Project, user: User, payload: InviteCreateRequest
+    ) -> InviteResponse:
+        settings = get_settings()
+        raw_token = secrets.token_urlsafe(24)
+        expires_at = utcnow() + timedelta(hours=payload.expires_hours or settings.INVITE_EXPIRE_HOURS)
+        invite = Invite(
+            project_id=project.id,
+            token_hash=hash_token(raw_token),
+            role=payload.role,
+            invited_by_id=user.id,
+            expires_at=expires_at,
+        )
+        db.add(invite)
+        cls._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type="invite_created",
+            summary=f"Created {payload.role} invite link (expires in {payload.expires_hours}h).",
+        )
+        db.commit()
+        db.refresh(invite)
+        invite_url = f"{settings.FRONTEND_URL.rstrip('/')}/invite/{raw_token}"
+        return InviteResponse(
+            id=invite.id,
+            project_id=invite.project_id,
+            role=invite.role,
+            expires_at=invite.expires_at,
+            used_at=invite.used_at,
+            used_by_id=invite.used_by_id,
+            created_at=invite.created_at,
+            invite_token=raw_token,
+            invite_url=invite_url,
+        )
+
+    @classmethod
+    def revoke_invite(cls, db: Session, project: Project, invite_id: str, user: User) -> None:
+        invite = db.query(Invite).filter(Invite.id == invite_id, Invite.project_id == project.id).first()
+        if not invite:
+            raise NotFoundError("Invite")
+        db.delete(invite)
+        cls._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type="invite_revoked",
+            summary="Revoked an unused project invite link.",
+        )
+        db.commit()
+
+    @classmethod
+    def remove_member(cls, db: Session, project: Project, member_user_id: str, user: User) -> None:
+        member = (
+            db.query(ProjectMember)
+            .filter(ProjectMember.project_id == project.id, ProjectMember.user_id == member_user_id)
+            .first()
+        )
+        if not member:
+            raise NotFoundError("Project member")
+        if member.role == "owner" or member.user_id == project.owner_id:
+            raise BadRequestError("Project owner cannot be removed from the project.")
+        db.delete(member)
+        cls._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type="member_removed",
+            summary="Removed a collaborator from the project.",
+        )
+        db.commit()
+
+    @staticmethod
+    def _validate_invite_token(db: Session, raw_token: str) -> tuple[Invite, Project]:
+        inv = db.query(Invite).filter(Invite.token_hash == hash_token(raw_token.strip())).first()
+        if not inv:
+            raise NotFoundError("Invite link")
+        now = utcnow()
+        exp = inv.expires_at if inv.expires_at.tzinfo is not None else inv.expires_at.replace(tzinfo=now.tzinfo)
+        if inv.used_at is not None:
+            raise BadRequestError("This invite link has already been used.")
+        if exp < now:
+            raise BadRequestError("This invite link has expired.")
+        proj = db.query(Project).filter(Project.id == inv.project_id, Project.deleted_at.is_(None)).first()
+        if not proj:
+            raise NotFoundError("Project")
+        return inv, proj
+
+    @classmethod
+    def preview_invite(cls, db: Session, raw_token: str) -> InvitePreviewResponse:
+        inv, proj = cls._validate_invite_token(db, raw_token)
+        inviter = db.query(User).filter(User.id == (inv.invited_by_id or proj.owner_id)).first()
+        return InvitePreviewResponse(
+            project_id=proj.id,
+            project_title=proj.title,
+            domain=proj.domain,
+            role=inv.role,
+            expires_at=inv.expires_at,
+            invited_by_name=inviter.full_name if inviter else "Project Owner",
+        )
+
+    @classmethod
+    def accept_invite(cls, db: Session, raw_token: str, user: User) -> AcceptInviteResponse:
+        inv, proj = cls._validate_invite_token(db, raw_token)
+        existing_member = (
+            db.query(ProjectMember)
+            .filter(ProjectMember.project_id == proj.id, ProjectMember.user_id == user.id)
+            .first()
+        )
+        if not existing_member:
+            db.add(
+                ProjectMember(
+                    project_id=proj.id,
+                    user_id=user.id,
+                    role=inv.role,
+                    invited_by_id=inv.invited_by_id,
+                )
+            )
+        inv.used_at = utcnow()
+        inv.used_by_id = user.id
+        cls._log_activity(
+            db,
+            project_id=proj.id,
+            actor=user,
+            action_type="invite_accepted",
+            summary=f"{user.full_name} joined the project as {inv.role}.",
+        )
+        db.commit()
+        return AcceptInviteResponse(
+            project_id=proj.id,
+            project_title=proj.title,
+            role=existing_member.role if existing_member else inv.role,
+            message=f"Joined '{proj.title}' cleanly.",
+        )
 
     @staticmethod
     def _append_approval_history(
@@ -404,37 +735,81 @@ class ProjectService:
 
         if payload.reanalyze and project.requests:
             latest_req = project.requests[0]
+            answered_qs_plain = [
+                {
+                    "question_text": q.question_text,
+                    "category": q.category,
+                    "selected_option": q.selected_option,
+                    "answer_text": q.answer_text,
+                    "status": q.status,
+                }
+                for q in (project.clarifications or [])
+                if q.status in {"answered", "approved", "not_applicable"}
+            ]
+            project_id = project.id
+            project_title = project.title
+            latest_raw_text = latest_req.raw_text
+            latest_notes = latest_req.stakeholder_notes or ""
+            latest_timeline = latest_req.target_timeline or ""
+            latest_budget = latest_req.budget_range or ""
+            project_summary = project.summary or ""
+            latest_req_id = latest_req.id
+            latest_req_ver = latest_req.version
+            db.commit()  # Release pooled connection before pipeline run
+
             result = cls.pipeline.run(
-                project_title=project.title,
-                raw_text=latest_req.raw_text,
+                project_title=project_title,
+                raw_text=latest_raw_text,
                 explicit_domain=new_domain,
-                stakeholder_notes=latest_req.stakeholder_notes or "",
-                target_timeline=latest_req.target_timeline or "",
-                budget_range=latest_req.budget_range or "",
-                project_summary=project.summary or "",
+                stakeholder_notes=latest_notes,
+                target_timeline=latest_timeline,
+                budget_range=latest_budget,
+                project_summary=project_summary,
+                answered_questions=answered_qs_plain,
             )
 
-            # Remove only unapproved/non-client-confirmed system items cleanly, preserving client-approved items
+            project = db.query(Project).filter(Project.id == project_id).first()
+            if not project:
+                raise NotFoundError("Project")
+
             protected_req_ids = {
                 r.id
                 for r in project.requirements
-                if r.approval_status in {"approved", "client_selected", "implemented", "verified"}
+                if r.status in {"confirmed", "client_selected"}
+                or r.approval_status in {"approved", "client_selected", "implemented", "verified"}
                 or r.source == "client_clarification"
             }
-            for r in list(project.requirements):
-                if r.id not in protected_req_ids:
-                    db.delete(r)
+            del_req_ids = {r.id for r in project.requirements if r.id not in protected_req_ids}
+            if del_req_ids:
+                db.query(Requirement).filter(
+                    Requirement.project_id == project.id,
+                    Requirement.conflict_with_id.in_(del_req_ids),
+                ).update({"conflict_with_id": None}, synchronize_session=False)
+                db.query(ClarificationQuestion).filter(
+                    ClarificationQuestion.project_id == project.id,
+                    ClarificationQuestion.requirement_id.in_(del_req_ids),
+                ).update({"requirement_id": None}, synchronize_session=False)
+                db.query(Deliverable).filter(
+                    Deliverable.project_id == project.id,
+                    Deliverable.requirement_id.in_(del_req_ids),
+                ).update({"requirement_id": None}, synchronize_session=False)
+                db.query(Requirement).filter(Requirement.id.in_(del_req_ids)).delete(
+                    synchronize_session=False
+                )
 
-            for q in list(project.clarifications):
-                if q.status == "pending":
-                    db.delete(q)
-
-            for d in list(project.deliverables):
-                if d.approval_status == "proposed" and not d.is_confirmed:
-                    db.delete(d)
+            db.query(ClarificationQuestion).filter(
+                ClarificationQuestion.project_id == project.id,
+                ClarificationQuestion.status == "pending",
+            ).delete(synchronize_session=False)
+            db.query(Deliverable).filter(
+                Deliverable.project_id == project.id,
+                Deliverable.approval_status == "proposed",
+                Deliverable.is_confirmed.is_(False),
+            ).delete(synchronize_session=False)
 
             db.flush()
-            db.refresh(project)
+            db.expire_all()
+            project = db.query(Project).filter(Project.id == project_id).first()
 
             merged_ctx = dict(result.detected_context or {})
             if ctx_existing.get("subdomain"):
@@ -451,20 +826,21 @@ class ProjectService:
             project.alternatives = result.alternatives
             project.prototype_concepts = result.prototype_concepts
             existing_titles_lower = {r.title.lower() for r in project.requirements}
-            existing_count = len(project.requirements)
+            reqs_to_add = [ext for ext in result.requirements if ext.title.lower() not in existing_titles_lower]
+            req_codes = cls._allocate_codes(db, project.id, "REQ", len(reqs_to_add))
             temp_to_db_req: dict[str, Requirement] = {}
-            added_idx = 0
 
-            for ext in result.requirements:
-                if ext.title.lower() in existing_titles_lower:
-                    continue
-                added_idx += 1
-                code = f"REQ-{existing_count + added_idx:03d}"
+            for ext, code in zip(reqs_to_add, req_codes):
                 safe_status = "suggested" if ext.source == "system_suggested" and ext.status in {"confirmed", "client_selected"} else ext.status
                 app_status = "suggested" if safe_status == "suggested" else ("extracted" if safe_status in {"confirmed", "client_selected"} else safe_status)
+                client_quote = (
+                    ext.source_statement
+                    if ext.source in {"client_explicit", "client_clarification"} and ext.source_start >= 0
+                    else ""
+                )
                 db_req = Requirement(
                     project_id=project.id,
-                    request_id=latest_req.id,
+                    request_id=latest_req_id,
                     code=code,
                     title=ext.title,
                     description=ext.description,
@@ -474,11 +850,13 @@ class ProjectService:
                     source=ext.source,
                     rationale=ext.rationale,
                     confidence=ext.confidence,
-                    source_statement=ext.source_statement or ext.description,
-                    source_location=ext.source_location or f"Request v{latest_req.version}",
+                    source_statement=client_quote,
+                    source_location=ext.source_location or f"Request v{latest_req_ver}",
+                    source_start=ext.source_start,
+                    source_end=ext.source_end,
                     stakeholder_role=ext.stakeholder_role,
                     requirement_type=ext.requirement_type,
-                    provenance=ext.provenance,
+                    provenance=ext.provenance or ("suggested" if ext.source == "system_suggested" else "client_stated"),
                     approval_status=app_status,
                     priority_rationale=ext.priority_rationale,
                     dependencies=list(ext.dependencies or []),
@@ -506,10 +884,9 @@ class ProjectService:
                 )
 
             existing_deliv_titles = {d.title.lower() for d in project.deliverables}
-            deliv_offset = len(project.deliverables)
-            for idx, d in enumerate(result.deliverables, start=1):
-                if d["title"].lower() in existing_deliv_titles:
-                    continue
+            delivs_to_add = [d for d in result.deliverables if d["title"].lower() not in existing_deliv_titles]
+            deliv_codes = cls._allocate_codes(db, project.id, "DEL", len(delivs_to_add))
+            for d, deliv_code in zip(delivs_to_add, deliv_codes):
                 linked_req = temp_to_db_req.get(d["linked_temp_id"]) if d.get("linked_temp_id") else None
                 rel_codes = [
                     temp_to_db_req[tid].code
@@ -520,7 +897,7 @@ class ProjectService:
                     Deliverable(
                         project_id=project.id,
                         requirement_id=linked_req.id if linked_req else None,
-                        code=f"DEL-{deliv_offset + idx:03d}",
+                        code=deliv_code,
                         title=d["title"],
                         description=d["description"],
                         phase=d["phase"],
@@ -541,7 +918,9 @@ class ProjectService:
                     )
                 )
 
-            latest_req.analysis_metadata = result.metadata
+            latest_row = db.query(ProjectRequest).filter(ProjectRequest.id == latest_req_id).first()
+            if latest_row:
+                latest_row.analysis_metadata = result.metadata
             db.flush()
             db.refresh(project)
             cls._recalculate_project_state(db, project)
@@ -558,6 +937,162 @@ class ProjectService:
         return project
 
     @classmethod
+    def _build_resubmission_diff(
+        cls,
+        prior_reqs_plain: list[SimpleNamespace],
+        new_reqs: list,
+        replace_existing: bool,
+    ) -> dict:
+        added: list[dict] = []
+        changed: list[dict] = []
+        removed: list[dict] = []
+        possible_duplicates: list[dict] = []
+        protected_kept: list[dict] = []
+
+        def _norm(s: str) -> str:
+            return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+
+        prior_by_norm = {_norm(r.title): r for r in prior_reqs_plain}
+        new_norms = {_norm(ext.title) for ext in new_reqs}
+
+        for r in prior_reqs_plain:
+            is_protected = (
+                r.status in {"confirmed", "client_selected"}
+                or r.approval_status in {"approved", "client_selected", "implemented", "verified"}
+                or r.source == "client_clarification"
+            )
+            if is_protected:
+                protected_kept.append(
+                    {"code": r.code, "title": r.title, "status": r.status, "priority": r.priority, "reason": "Confirmed/approved requirement is preserved."}
+                )
+            elif replace_existing and _norm(r.title) not in new_norms:
+                removed.append(
+                    {"code": r.code, "title": r.title, "status": r.status, "priority": r.priority, "reason": "Unconfirmed draft absent from updated request."}
+                )
+
+        if prior_reqs_plain:
+            vecs_old = cls.pipeline.embeddings.embed_texts([f"{r.title}. {r.description}" for r in prior_reqs_plain])
+            vecs_new = cls.pipeline.embeddings.embed_texts([f"{e.title}. {e.description}" for e in new_reqs]) if new_reqs else []
+        else:
+            vecs_old, vecs_new = [], []
+
+        for idx, ext in enumerate(new_reqs):
+            k = _norm(ext.title)
+            matched = prior_by_norm.get(k)
+            if matched:
+                if _norm(matched.description) != _norm(ext.description):
+                    changed.append(
+                        {
+                            "code": matched.code,
+                            "existing_title": matched.title,
+                            "new_title": ext.title,
+                            "detail": "Wording or scope detail changed in resubmitted request.",
+                        }
+                    )
+                continue
+
+            dup_hit = None
+            if vecs_old and idx < len(vecs_new):
+                best_sim = 0.0
+                best_r = None
+                for old_r, old_v in zip(prior_reqs_plain, vecs_old):
+                    sim = cls.pipeline.embeddings.cosine_similarity(vecs_new[idx], old_v)
+                    if sim > best_sim:
+                        best_sim = sim
+                        best_r = old_r
+                if best_r and best_sim >= 0.80:
+                    dup_hit = (best_r, best_sim)
+
+            if dup_hit and dup_hit[1] < 0.94:
+                possible_duplicates.append(
+                    {
+                        "code": dup_hit[0].code,
+                        "existing_title": dup_hit[0].title,
+                        "new_title": ext.title,
+                        "detail": f"Possible duplicate ({round(dup_hit[1] * 100)}% similarity) with {dup_hit[0].code} — kept separate for review.",
+                    }
+                )
+            elif not dup_hit:
+                added.append(
+                    {"code": None, "title": ext.title, "status": ext.status, "priority": ext.priority, "reason": "New item detected in updated request."}
+                )
+
+        return {
+            "added": added,
+            "changed": changed,
+            "removed": removed,
+            "possible_duplicates": possible_duplicates,
+            "protected_kept": protected_kept,
+        }
+
+    @classmethod
+    def preview_request_diff(
+        cls,
+        db: Session,
+        project: Project,
+        user: User,
+        payload: ProjectRequestCreate,
+    ) -> RequestPreviewResponse:
+        project_title = project.title
+        project_domain = project.domain
+        project_summary = project.summary or ""
+        prior_reqs_plain = [
+            SimpleNamespace(
+                id=r.id,
+                code=r.code,
+                title=r.title,
+                description=r.description,
+                status=r.status,
+                approval_status=r.approval_status,
+                source=r.source,
+                category=r.category,
+                priority=r.priority,
+                rationale=r.rationale,
+                confidence=r.confidence,
+                source_statement=r.source_statement,
+                stakeholder_role=r.stakeholder_role,
+                requirement_type=r.requirement_type,
+            )
+            for r in (project.requirements or [])
+        ]
+        answered_qs_plain = [
+            {
+                "question_text": q.question_text,
+                "category": q.category,
+                "selected_option": q.selected_option,
+                "answer_text": q.answer_text,
+                "status": q.status,
+            }
+            for q in (project.clarifications or [])
+            if q.status in {"answered", "approved", "not_applicable"}
+        ]
+        db.commit()  # Release pooled DB connection before heavy NLP run
+
+        result = cls.pipeline.run(
+            project_title=project_title,
+            raw_text=payload.raw_text,
+            explicit_domain=project_domain,
+            stakeholder_notes=payload.stakeholder_notes,
+            target_timeline=payload.target_timeline,
+            budget_range=payload.budget_range,
+            project_summary=project_summary,
+            answered_questions=answered_qs_plain,
+        )
+        diff = cls._build_resubmission_diff(prior_reqs_plain, result.requirements, payload.replace_existing)
+        cov = result.metadata.get("input_coverage") or {}
+        return RequestPreviewResponse(
+            added=[RequestDiffItem(**i) for i in diff["added"]],
+            changed=[RequestDiffChangeItem(**i) for i in diff["changed"]],
+            removed=[RequestDiffItem(**i) for i in diff["removed"]],
+            possible_duplicates=[RequestDiffChangeItem(**i) for i in diff["possible_duplicates"]],
+            protected_kept=[RequestDiffItem(**i) for i in diff["protected_kept"]],
+            answered_questions_skipped=len(answered_qs_plain),
+            sentences_total=int(cov.get("total_sentences", 0)),
+            sentences_processed=int(cov.get("sentences_processed", 0)),
+            was_truncated=bool(cov.get("was_truncated", False)),
+        )
+
+    @classmethod
     def submit_and_analyze_request(
         cls,
         db: Session,
@@ -565,44 +1100,131 @@ class ProjectService:
         user: User,
         payload: ProjectRequestCreate,
     ) -> AnalysisRunResponse:
-        next_version = (max((r.version for r in project.requests), default=0) + 1)
-        prior_reqs_snapshot = list(project.requirements or [])
-        prior_delivs_snapshot = list(project.deliverables or [])
+        project_id = project.id
+        user_id = user.id
+        my_role = getattr(project, "_my_role", "owner")
+        project_title = project.title
+        project_domain = project.domain
+        project_summary = project.summary or ""
+        prior_ctx = dict(project.detected_context or {})
+        next_version = max((r.version for r in project.requests), default=0) + 1
+
+        prior_reqs_plain = [
+            SimpleNamespace(
+                id=r.id,
+                code=r.code,
+                title=r.title,
+                description=r.description,
+                status=r.status,
+                approval_status=r.approval_status,
+                source=r.source,
+                category=r.category,
+                priority=r.priority,
+                rationale=r.rationale,
+                confidence=r.confidence,
+                source_statement=r.source_statement,
+                stakeholder_role=r.stakeholder_role,
+                requirement_type=r.requirement_type,
+            )
+            for r in (project.requirements or [])
+        ]
+        prior_delivs_plain = [
+            SimpleNamespace(
+                id=d.id,
+                code=d.code,
+                title=d.title,
+                description=d.description,
+                approval_status=d.approval_status,
+                is_confirmed=d.is_confirmed,
+                related_requirement_codes=list(d.related_requirement_codes or []),
+                phase=d.phase,
+            )
+            for d in (project.deliverables or [])
+        ]
+        answered_qs_plain = [
+            {
+                "question_text": q.question_text,
+                "category": q.category,
+                "selected_option": q.selected_option,
+                "answer_text": q.answer_text,
+                "status": q.status,
+            }
+            for q in (project.clarifications or [])
+            if q.status in {"answered", "approved", "not_applicable"}
+        ]
+
+        # Release pooled DB connection while CPU/HTTP NLP pipeline executes (Bug 5n)
+        db.commit()
+
+        result = cls.pipeline.run(
+            project_title=project_title,
+            raw_text=payload.raw_text,
+            explicit_domain=project_domain,
+            stakeholder_notes=payload.stakeholder_notes,
+            target_timeline=payload.target_timeline,
+            budget_range=payload.budget_range,
+            project_summary=project_summary,
+            answered_questions=answered_qs_plain,
+        )
+
+        diff_report = cls._build_resubmission_diff(
+            prior_reqs_plain, result.requirements, payload.replace_existing
+        )
+        change_report: dict | None = None
+        if next_version > 1 and prior_reqs_plain:
+            change_report = cls.change_monitor.compare_requests(
+                existing_requirements=prior_reqs_plain,
+                existing_deliverables=prior_delivs_plain,
+                new_requirements=result.requirements,
+                new_relationships=result.relationships,
+            )
+            result.metadata["change_monitoring"] = change_report
+            result.detected_context["change_monitoring"] = change_report
+        result.metadata["diff_report"] = diff_report
+
+        project = db.query(Project).filter(Project.id == project_id).first()
+        user = db.query(User).filter(User.id == user_id).first()
+        if not project or not user:
+            raise NotFoundError("Project")
 
         if payload.replace_existing:
             db.query(ClarificationQuestion).filter(
                 ClarificationQuestion.project_id == project.id,
                 ClarificationQuestion.status == "pending",
             ).delete(synchronize_session=False)
-            db.query(Requirement).filter(
-                Requirement.project_id == project.id,
-                Requirement.status.notin_(["confirmed", "client_selected"]),
-                Requirement.approval_status.notin_(["approved", "client_selected", "implemented", "verified"]),
-            ).delete(synchronize_session=False)
+            del_req_ids = [
+                r.id
+                for r in db.query(Requirement)
+                .filter(
+                    Requirement.project_id == project.id,
+                    Requirement.status.notin_(["confirmed", "client_selected"]),
+                    Requirement.approval_status.notin_(
+                        ["approved", "client_selected", "implemented", "verified"]
+                    ),
+                    Requirement.source != "client_clarification",
+                )
+                .all()
+            ]
+            if del_req_ids:
+                db.query(Requirement).filter(
+                    Requirement.project_id == project.id,
+                    Requirement.conflict_with_id.in_(del_req_ids),
+                ).update({"conflict_with_id": None}, synchronize_session=False)
+                db.query(ClarificationQuestion).filter(
+                    ClarificationQuestion.project_id == project.id,
+                    ClarificationQuestion.requirement_id.in_(del_req_ids),
+                ).update({"requirement_id": None}, synchronize_session=False)
+                db.query(Deliverable).filter(
+                    Deliverable.project_id == project.id,
+                    Deliverable.requirement_id.in_(del_req_ids),
+                ).update({"requirement_id": None}, synchronize_session=False)
+                db.query(Requirement).filter(Requirement.id.in_(del_req_ids)).delete(
+                    synchronize_session=False
+                )
             db.flush()
-            db.refresh(project)
-
-        result = cls.pipeline.run(
-            project_title=project.title,
-            raw_text=payload.raw_text,
-            explicit_domain=project.domain,
-            stakeholder_notes=payload.stakeholder_notes,
-            target_timeline=payload.target_timeline,
-            budget_range=payload.budget_range,
-            project_summary=project.summary or "",
-        )
-
-        # Real-time Change Monitoring when subsequent requests arrive (v2+)
-        change_report: dict | None = None
-        if next_version > 1 and prior_reqs_snapshot:
-            change_report = cls.change_monitor.compare_requests(
-                existing_requirements=prior_reqs_snapshot,
-                existing_deliverables=prior_delivs_snapshot,
-                new_requirements=result.requirements,
-                new_relationships=result.relationships,
-            )
-            result.metadata["change_monitoring"] = change_report
-            result.detected_context["change_monitoring"] = change_report
+            db.expire_all()
+            project = db.query(Project).filter(Project.id == project_id).first()
+            user = db.query(User).filter(User.id == user_id).first()
 
         req_record = ProjectRequest(
             project_id=project.id,
@@ -617,7 +1239,6 @@ class ProjectService:
         db.add(req_record)
         db.flush()
 
-        prior_ctx = dict(project.detected_context or {})
         project.domain = result.domain
         merged_req_ctx = dict(result.detected_context or {})
         if prior_ctx.get("subdomain") and not merged_req_ctx.get("subdomain"):
@@ -633,16 +1254,46 @@ class ProjectService:
         project.detected_context = merged_req_ctx
         project.alternatives = result.alternatives
         project.prototype_concepts = result.prototype_concepts
-        if not project.summary:
-            project.summary = result.brief_sections["executive_summary"]
+        # Bug 5j: Never overwrite user-entered project.summary ("High-Level Goal")
 
-        existing_count = len(project.requirements)
+        existing_sig = {
+            (
+                re.sub(r"[^a-z0-9]+", " ", (r.title or "").lower()).strip(),
+                re.sub(r"[^a-z0-9]+", " ", (r.description or "").lower()).strip(),
+            ): r
+            for r in (project.requirements or [])
+        }
+        existing_by_title = {
+            re.sub(r"[^a-z0-9]+", " ", (r.title or "").lower()).strip(): r
+            for r in (project.requirements or [])
+        }
+        reqs_to_create = []
         temp_to_db_req: dict[str, Requirement] = {}
+        for ext in result.requirements:
+            title_key = re.sub(r"[^a-z0-9]+", " ", ext.title.lower()).strip()
+            desc_key = re.sub(r"[^a-z0-9]+", " ", ext.description.lower()).strip()
+            sig = (title_key, desc_key)
+            if sig in existing_sig:
+                temp_to_db_req[ext.temp_id] = existing_sig[sig]
+                continue
+            existing_same_title = existing_by_title.get(title_key)
+            if existing_same_title is not None:
+                existing_desc_key = re.sub(
+                    r"[^a-z0-9]+", " ", (existing_same_title.description or "").lower()
+                ).strip()
+                if (
+                    ext.title.lower().startswith("missing specification:")
+                    or existing_same_title.status in {"confirmed", "client_selected"}
+                    or (desc_key and desc_key in existing_desc_key)
+                ):
+                    temp_to_db_req[ext.temp_id] = existing_same_title
+                    continue
+            reqs_to_create.append(ext)
+
+        req_codes = cls._allocate_codes(db, project.id, "REQ", len(reqs_to_create))
         created_reqs: list[Requirement] = []
 
-        for idx, ext in enumerate(result.requirements, start=1):
-            code = f"REQ-{existing_count + idx:03d}"
-            # Safety guard: system_suggested items can NEVER enter as confirmed or approved
+        for ext, code in zip(reqs_to_create, req_codes):
             safe_status = ext.status
             if ext.source == "system_suggested" and safe_status in {"confirmed", "client_selected"}:
                 safe_status = "suggested"
@@ -652,6 +1303,12 @@ class ProjectService:
                 app_status = "suggested"
             elif safe_status in {"conflicting", "missing", "ambiguous", "unresolved"}:
                 app_status = "unresolved" if safe_status in {"missing", "ambiguous", "conflicting"} else safe_status
+
+            client_quote = (
+                ext.source_statement
+                if ext.source in {"client_explicit", "client_clarification"} and ext.source_start >= 0
+                else ""
+            )
 
             db_req = Requirement(
                 project_id=project.id,
@@ -665,7 +1322,7 @@ class ProjectService:
                 source=ext.source,
                 rationale=ext.rationale,
                 confidence=ext.confidence,
-                source_statement=ext.source_statement or ext.description,
+                source_statement=client_quote,
                 source_location=ext.source_location or f"Request v{next_version}",
                 source_start=ext.source_start,
                 source_end=ext.source_end,
@@ -682,12 +1339,10 @@ class ProjectService:
 
         db.flush()
 
-        # Link conflicting requirement IDs
         for ext in result.requirements:
             if ext.conflict_temp_id and ext.temp_id in temp_to_db_req and ext.conflict_temp_id in temp_to_db_req:
                 temp_to_db_req[ext.temp_id].conflict_with_id = temp_to_db_req[ext.conflict_temp_id].id
 
-        # Map detected requirement relationships to concrete DB requirement IDs and codes
         mapped_relationships: list[dict] = []
         for rel in result.relationships:
             src_req = temp_to_db_req.get(rel.source_temp_id)
@@ -711,9 +1366,16 @@ class ProjectService:
         ctx_copy["relationships"] = mapped_relationships
         project.detected_context = ctx_copy
 
-        # Create adaptive clarification questions with concrete REQ-XXX references
+        existing_q_norms = {
+            re.sub(r"[^a-z0-9]+", " ", (q.question_text or "").lower()).strip()
+            for q in (project.clarifications or [])
+        }
         created_questions: list[ClarificationQuestion] = []
         for q in result.questions:
+            q_norm = re.sub(r"[^a-z0-9]+", " ", q.question_text.lower()).strip()
+            if q_norm in existing_q_norms:
+                continue
+            existing_q_norms.add(q_norm)
             linked_req = temp_to_db_req.get(q.linked_temp_id) if q.linked_temp_id else None
             ref_codes = [
                 temp_to_db_req[tid].code
@@ -739,13 +1401,13 @@ class ProjectService:
             db.add(db_q)
             created_questions.append(db_q)
 
-        # Create initial deliverables as `proposed` (NEVER auto-approved!)
         existing_deliv_titles = {d.title.lower() for d in project.deliverables}
-        existing_deliv_count = len(project.deliverables)
+        delivs_to_create = [
+            d for d in result.deliverables if d["title"].lower() not in existing_deliv_titles
+        ]
+        deliv_codes = cls._allocate_codes(db, project.id, "DEL", len(delivs_to_create))
         created_delivs = 0
-        for d in result.deliverables:
-            if d["title"].lower() in existing_deliv_titles:
-                continue
+        for d, deliv_code in zip(delivs_to_create, deliv_codes):
             created_delivs += 1
             linked_req = temp_to_db_req.get(d["linked_temp_id"]) if d.get("linked_temp_id") else None
             rel_codes = [
@@ -753,11 +1415,6 @@ class ProjectService:
                 for tid in d.get("linked_temp_ids", [])
                 if tid in temp_to_db_req
             ]
-            deliv_code = (
-                d["code"]
-                if existing_deliv_count == 0 and d.get("code")
-                else f"DEL-{existing_deliv_count + created_delivs:03d}"
-            )
             db_d = Deliverable(
                 project_id=project.id,
                 requirement_id=linked_req.id if linked_req else None,
@@ -792,6 +1449,7 @@ class ProjectService:
         project.deliverables_confirmed = False
         project.brief_reviewed = False
         project.workflow_stage = 3
+        project.version = int(getattr(project, "version", 1) or 1) + 1
 
         db.flush()
         db.refresh(project)
@@ -818,15 +1476,15 @@ class ProjectService:
             details={
                 "request_version": next_version,
                 "domain": project.domain,
+                "rules_triggered": result.metadata.get("rules_triggered", []),
                 "certainty_score": project.certainty_score,
                 "change_monitoring": change_report,
+                "diff_report": diff_report,
             },
         )
 
-        # Notify owner and assigned team member
-        recipient_ids = {project.owner_id}
-        if project.assigned_team_id:
-            recipient_ids.add(project.assigned_team_id)
+        member_rows = db.query(ProjectMember.user_id).filter(ProjectMember.project_id == project.id).all()
+        recipient_ids = {uid for (uid,) in member_rows} | {project.owner_id}
         for uid in recipient_ids:
             db.add(
                 Notification(
@@ -856,6 +1514,7 @@ class ProjectService:
         db.commit()
         db.refresh(project)
         db.refresh(req_record)
+        project._my_role = my_role  # type: ignore[attr-defined]
 
         return AnalysisRunResponse(
             project=cls.to_summary(project),
@@ -871,6 +1530,7 @@ class ProjectService:
             deliverables_generated=created_delivs,
             certainty_score=project.certainty_score,
             nlp_pipeline_mode=result.metadata.get("nlp_provider", "rule-based"),
+            diff_report=diff_report,
         )
 
     @classmethod
@@ -1005,7 +1665,7 @@ class ProjectService:
                             .first()
                         )
                         if not existing_deliv:
-                            deliv_code = f"DEL-{len(project.deliverables) + 1:03d}"
+                            deliv_code = cls._allocate_codes(db, project.id, "DEL", 1)[0]
                             db.add(
                                 Deliverable(
                                     project_id=project.id,
@@ -1034,7 +1694,7 @@ class ProjectService:
                                 )
                             )
             else:
-                next_code = f"REQ-{len(project.requirements) + 1:03d}"
+                next_code = cls._allocate_codes(db, project.id, "REQ", 1)[0]
                 new_req = Requirement(
                     project_id=project.id,
                     code=next_code,
@@ -1152,7 +1812,7 @@ class ProjectService:
                 None,
             )
             if not existing:
-                next_code = f"REQ-{len(project.requirements) + 1:03d}"
+                next_code = cls._allocate_codes(db, project.id, "REQ", 1)[0]
                 db.add(
                     Requirement(
                         project_id=project.id,
@@ -1164,7 +1824,7 @@ class ProjectService:
                         status="client_selected",
                         source="client_clarification",
                         rationale=f"Explicitly selected from AI-generated alternatives by {user.full_name}.",
-                        source_statement="Selected from AI-Generated Alternatives (not invented automatically).",
+                        source_statement="",
                         source_location="Alternative Interpretation Engine",
                         requirement_type="functional",
                         provenance="client_clarification",
@@ -1239,8 +1899,9 @@ class ProjectService:
     def add_requirement(
         cls, db: Session, project: Project, user: User, payload: RequirementCreate
     ) -> Requirement:
-        code = f"REQ-{len(project.requirements) + 1:03d}"
-        source = "client_explicit" if user.role == "client" else "team_refined"
+        code = cls._allocate_codes(db, project.id, "REQ", 1)[0]
+        member_role = getattr(project, "_my_role", "owner")
+        source = "client_explicit" if member_role == "owner" else "team_refined"
         req = Requirement(
             project_id=project.id,
             code=code,
@@ -1257,7 +1918,13 @@ class ProjectService:
         db.flush()
         db.refresh(project)
         cls._recalculate_project_state(db, project)
-        cls._sync_project_brief(db, project, user)
+        cls._sync_project_brief(
+            db,
+            project,
+            user,
+            create_revision=True,
+            revision_summary=f"Added {code}: {req.title}",
+        )
         cls._log_activity(
             db,
             project_id=project.id,
@@ -1286,6 +1953,22 @@ class ProjectService:
         if not req:
             raise NotFoundError("Requirement")
 
+        current_ver = int(getattr(req, "version", 1) or 1)
+        if payload.expected_version is not None and payload.expected_version != current_ver:
+            raise ConflictError(
+                f"{req.code} was updated elsewhere (expected v{payload.expected_version}, current v{current_ver}). Refresh and retry.",
+                current_version=current_ver,
+            )
+
+        member_role = getattr(project, "_my_role", "owner")
+        prev_snapshot = {
+            "title": req.title,
+            "description": req.description,
+            "category": req.category,
+            "priority": req.priority,
+            "status": req.status,
+            "version": current_ver,
+        }
         prev_status = req.status
         if payload.title is not None:
             req.title = payload.title.strip()
@@ -1296,28 +1979,38 @@ class ProjectService:
         if payload.priority is not None:
             req.priority = payload.priority
         if payload.status is not None:
+            if payload.status in {"confirmed", "client_selected"} and member_role != "owner":
+                raise ForbiddenError("Only the project owner can approve or confirm requirement scope.")
             req.status = payload.status
             if payload.status in {"confirmed", "client_selected"}:
                 req.approval_status = "approved" if payload.status == "confirmed" else "client_selected"
             elif payload.status in {"suggested", "unresolved"}:
                 req.approval_status = payload.status
             if prev_status == "suggested" and payload.status in {"confirmed", "client_selected"}:
-                req.source = "client_clarification" if user.role == "client" else "team_refined"
+                req.source = "client_clarification" if member_role == "owner" else "team_refined"
                 req.provenance = req.source
                 req.rationale = f"Approved from system suggestion by {user.full_name}."
         if payload.rationale is not None:
             req.rationale = payload.rationale.strip()
 
+        req.version = current_ver + 1
         db.flush()
         db.refresh(project)
         cls._recalculate_project_state(db, project)
-        cls._sync_project_brief(db, project, user)
+        cls._sync_project_brief(
+            db,
+            project,
+            user,
+            create_revision=True,
+            revision_summary=f"Edited {req.code} ({prev_status} -> {req.status}, v{req.version}).",
+        )
         cls._log_activity(
             db,
             project_id=project.id,
             actor=user,
             action_type="requirement_updated",
-            summary=f"Updated {req.code} status ({prev_status} -> {req.status}): {req.title}",
+            summary=f"Updated {req.code} status ({prev_status} -> {req.status}, v{req.version}): {req.title}",
+            details={"requirement_id": req.id, "code": req.code, "previous": prev_snapshot},
         )
         db.commit()
         db.refresh(req)
@@ -1335,11 +2028,20 @@ class ProjectService:
         if not req:
             raise NotFoundError("Requirement")
         title = f"{req.code}: {req.title}"
+        db.query(Requirement).filter(
+            Requirement.project_id == project.id, Requirement.conflict_with_id == req.id
+        ).update({"conflict_with_id": None}, synchronize_session=False)
         db.delete(req)
         db.flush()
         db.refresh(project)
         cls._recalculate_project_state(db, project)
-        cls._sync_project_brief(db, project, user)
+        cls._sync_project_brief(
+            db,
+            project,
+            user,
+            create_revision=True,
+            revision_summary=f"Removed requirement {title} from brief.",
+        )
         cls._log_activity(
             db,
             project_id=project.id,
@@ -1402,7 +2104,7 @@ class ProjectService:
             if is_conf:
                 approval_state = "approved"
 
-        code = f"DEL-{len(project.deliverables) + 1:03d}"
+        code = cls._allocate_codes(db, project.id, "DEL", 1)[0]
         deliv = Deliverable(
             project_id=project.id,
             code=code,
@@ -1524,6 +2226,8 @@ class ProjectService:
         user: User,
         payload: DeliverableApprovalRequest,
     ) -> Deliverable:
+        if payload.approval_status == "approved" and getattr(project, "_my_role", "owner") != "owner":
+            raise ForbiddenError("Only the project owner can approve deliverables into committed scope.")
         deliv = (
             db.query(Deliverable)
             .filter(Deliverable.id == deliverable_id, Deliverable.project_id == project.id)
@@ -1567,6 +2271,8 @@ class ProjectService:
     def confirm_deliverables_review(
         cls, db: Session, project: Project, user: User
     ) -> Project:
+        if getattr(project, "_my_role", "owner") != "owner":
+            raise ForbiddenError("Only the project owner can finalize deliverables scope approval.")
         wf = cls.compute_workflow_state(project)
         if wf.get("critical_pending_count", 0) > 0:
             raise BadRequestError(
@@ -1613,6 +2319,8 @@ class ProjectService:
         user: User,
         payload: RequirementBulkActionRequest,
     ) -> BulkActionResultResponse:
+        if payload.action in {"confirm_explicit", "authorize_inferred"} and getattr(project, "_my_role", "owner") != "owner":
+            raise ForbiddenError("Only the project owner can approve or confirm requirement scope.")
         target_ids = set(payload.requirement_ids or [])
         candidates = [
             r
@@ -1776,6 +2484,8 @@ class ProjectService:
         user: User,
         payload: DeliverableBulkActionRequest,
     ) -> BulkActionResultResponse:
+        if payload.action == "approve" and getattr(project, "_my_role", "owner") != "owner":
+            raise ForbiddenError("Only the project owner can approve deliverables into committed scope.")
         target_ids = set(payload.deliverable_ids or [])
         phase_filter = (payload.phase or "").strip().lower()
         candidates = [
@@ -1858,6 +2568,16 @@ class ProjectService:
             raise NotFoundError("Deliverable")
         title = deliv.title
         db.delete(deliv)
+        db.flush()
+        db.refresh(project)
+        cls._recalculate_project_state(db, project)
+        cls._sync_project_brief(
+            db,
+            project,
+            user,
+            create_revision=True,
+            revision_summary=f"Removed deliverable '{title}' from brief.",
+        )
         cls._log_activity(
             db,
             project_id=project.id,
@@ -1876,6 +2596,15 @@ class ProjectService:
             brief = ProjectBrief(project_id=project.id, version=1)
             db.add(brief)
             db.flush()
+
+        current_ver = int(brief.version or 1)
+        if payload.expected_version is not None and payload.expected_version != current_ver:
+            raise ConflictError(
+                f"Project Brief was modified elsewhere (expected v{payload.expected_version}, current v{current_ver}). Reload to merge changes.",
+                current_version=current_ver,
+            )
+        if payload.mark_reviewed and getattr(project, "_my_role", "owner") != "owner":
+            raise ForbiddenError("Only the project owner can mark the final Project Brief approved.")
 
         manual_sections = list(brief.manual_edited_sections or [])
         pending_sync = dict(brief.pending_sync_updates or {})
@@ -2067,13 +2796,8 @@ class ProjectService:
 
     @classmethod
     def build_dashboard(cls, db: Session, user: User, role_view: str | None = None) -> DashboardResponse:
-        if role_view == "team" and user.role != "team":
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Project Team dashboard is restricted to project-team accounts.",
-            )
-
-        projects = cls.list_accessible_projects(db, user)
+        role_filter = "developer" if role_view == "shared" else None
+        projects, _ = cls.list_accessible_projects(db, user, role_filter=role_filter)
         summaries = [cls.to_summary(p) for p in projects]
 
         total_projects = len(projects)

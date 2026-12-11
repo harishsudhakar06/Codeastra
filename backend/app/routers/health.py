@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.rate_limit import rate_limit
 from app.core.security import get_current_user
 from app.database import get_db
 from app.models.user import User
@@ -97,7 +98,7 @@ def list_supported_domains() -> list[dict]:
     return domains
 
 
-@router.post("/public/demo-analyze")
+@router.post("/public/demo-analyze", dependencies=[Depends(rate_limit("public_sample", 15, 60))])
 def public_demo_analyze(payload: PublicDemoAnalyzeRequest) -> dict:
     """
     Runs the live IntelligencePipeline statelessly for landing-page / judge exploration.

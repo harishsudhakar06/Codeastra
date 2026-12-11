@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api } from "../../api/client";
+import { ApiError, api } from "../../api/client";
 import { IntelligenceScorePanel } from "../../components/CertaintyMeter";
 import { EmptyState } from "../../components/EmptyState";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
@@ -196,6 +196,7 @@ export function EditableProjectBriefPage() {
           reviewed_sections: sectionsToSave,
           mark_reviewed: opts.markReviewed,
           is_autosave: Boolean(opts.isAutosave),
+          expected_version: !opts.isAutosave ? project.brief?.version : undefined,
         });
         const savedSnapshot = extractForm(updatedBrief);
         setBaselineForm(savedSnapshot);
@@ -220,7 +221,13 @@ export function EditableProjectBriefPage() {
         }
         return true;
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to save brief.");
+        if (err instanceof ApiError && err.status === 409) {
+          setError(
+            `${err.message} Click "Sync Latest Analysis" or reload the page before saving again.`
+          );
+        } else {
+          setError(err instanceof Error ? err.message : "Failed to save brief.");
+        }
         return false;
       } finally {
         setAutosaving(false);

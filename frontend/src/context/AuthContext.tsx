@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api, getStoredToken, setStoredToken } from "../api/client";
-import type { User, UserRole } from "../types";
+import type { User } from "../types";
 
 interface AuthContextValue {
   user: User | null;
@@ -10,7 +10,6 @@ interface AuthContextValue {
     email: string;
     full_name: string;
     password: string;
-    role: UserRole;
     organization?: string;
     job_title?: string;
   }) => Promise<User>;
@@ -59,7 +58,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       email: string;
       full_name: string;
       password: string;
-      role: UserRole;
       organization?: string;
       job_title?: string;
     }) => {

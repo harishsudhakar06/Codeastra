@@ -45,7 +45,7 @@ class AuthService:
             email=normalized_email,
             full_name=payload.full_name.strip(),
             password_hash=hash_password(payload.password),
-            role=payload.role,
+            role="client",
             organization=payload.organization.strip(),
             job_title=payload.job_title.strip(),
         )
@@ -141,16 +141,29 @@ class AuthService:
 
         reset_url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?token={raw_token}"
 
-        if settings.SMTP_HOST:
+        email_configured = bool(settings.SMTP_HOST.strip())
+        if email_configured:
             AuthService._send_reset_email(user.email, reset_url)
 
         if settings.EXPOSE_DEV_RESET_TOKEN:
             return ForgotPasswordResponse(
                 message=generic_message,
+                email_delivery_configured=email_configured,
                 dev_reset_token=raw_token,
                 reset_url=reset_url,
             )
-        return ForgotPasswordResponse(message=generic_message)
+        if not email_configured:
+            return ForgotPasswordResponse(
+                message=(
+                    "Password reset email delivery is not configured on this server. "
+                    "Please contact the workspace administrator."
+                ),
+                email_delivery_configured=False,
+            )
+        return ForgotPasswordResponse(
+            message=generic_message,
+            email_delivery_configured=True,
+        )
 
     @staticmethod
     def reset_password(db: Session, payload: ResetPasswordRequest) -> None:
@@ -198,13 +211,23 @@ class AuthService:
         return user
 
     @staticmethod
-    def change_password(db: Session, user: User, payload: ChangePasswordRequest) -> None:
+    def change_password(
+        db: Session, user: User, payload: ChangePasswordRequest, current_jti: str | None = None
+    ) -> None:
         if not verify_password(payload.current_password, user.password_hash):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Current password is incorrect.",
             )
         user.password_hash = hash_password(payload.new_password)
+        now = utcnow()
+        q = db.query(UserSession).filter(
+            UserSession.user_id == user.id,
+            UserSession.revoked_at.is_(None),
+        )
+        if current_jti:
+            q = q.filter(UserSession.jti != current_jti)
+        q.update({"revoked_at": now}, synchronize_session=False)
         db.commit()
 
     @staticmethod

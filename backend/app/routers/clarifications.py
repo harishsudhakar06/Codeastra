@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_user
@@ -19,11 +19,16 @@ router = APIRouter(prefix="/projects/{project_id}/clarifications", tags=["Clarif
 @router.get("", response_model=list[ClarificationResponse])
 def list_clarifications(
     project_id: str,
+    response: Response,
+    limit: int = Query(default=200, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ClarificationResponse]:
     project = ProjectService.get_project_with_access(db, project_id, current_user)
-    return [ClarificationResponse.model_validate(q) for q in project.clarifications]
+    items = list(project.clarifications or [])
+    response.headers["X-Total-Count"] = str(len(items))
+    return [ClarificationResponse.model_validate(q) for q in items[offset : offset + limit]]
 
 
 @router.post("/batch-answer", response_model=list[ClarificationResponse])

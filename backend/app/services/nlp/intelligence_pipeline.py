@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+import re
 
 from app.services.nlp.embeddings_service import EmbeddingsService
 from app.services.nlp.llm_service import LLMService
@@ -49,6 +50,7 @@ class IntelligencePipeline:
         target_timeline: str = "",
         budget_range: str = "",
         project_summary: str = "",
+        answered_questions: list[dict] | None = None,
     ) -> PipelineOutput:
         rule_result = self.rule_engine.analyze(
             raw_text=raw_text,
@@ -58,6 +60,7 @@ class IntelligencePipeline:
             budget_range=budget_range,
             project_title=project_title,
             project_summary=project_summary,
+            answered_questions=answered_questions,
         )
 
         requirements = list(rule_result.requirements)
@@ -89,7 +92,7 @@ class IntelligencePipeline:
                                 item.get("rationale", "System-generated LLM suggestion requiring client review.")
                             ),
                             confidence=0.72,
-                            source_statement="LLM-generated suggestion derived from client brief context.",
+                            source_statement="",
                             source_location="System suggestion",
                             stakeholder_role="",
                             requirement_type="system_suggestion",
@@ -163,6 +166,7 @@ class IntelligencePipeline:
             "embedding_provider": self.embeddings.active_provider,
             "rules_triggered": rule_result.rules_triggered,
             "missing_dimensions": rule_result.missing_dimensions,
+            "input_coverage": rule_result.detected_context.get("input_coverage", {}),
             "intelligence_metrics": metrics,
             "relationships_count": len(rule_result.relationships),
             "alternatives_count": len(alternatives),
@@ -209,8 +213,13 @@ class IntelligencePipeline:
                 if req.requirement_type != k_req.requirement_type:
                     continue
                 sim = self.embeddings.cosine_similarity(vec, k_vec)
-                if sim >= 0.90:
-                    # Consolidate without losing source references from either statement
+                same_polarity = (
+                    ("no " in req.description.lower() or "without " in req.description.lower())
+                    == ("no " in k_req.description.lower() or "without " in k_req.description.lower())
+                )
+                exact_title_match = req.title.strip().lower() == k_req.title.strip().lower()
+                if (sim >= 0.96 or (exact_title_match and sim >= 0.85)) and same_polarity:
+                    # Auto-merge ONLY near-identical statements with matching polarity
                     if req.source_statement and req.source_statement not in k_req.source_statement:
                         k_req.source_statement = (
                             f"{k_req.source_statement} | {req.source_statement}"
@@ -225,10 +234,19 @@ class IntelligencePipeline:
                         )
                     if req.source_location and req.source_location not in k_req.rationale:
                         k_req.rationale = (
-                            f"{k_req.rationale} [Consolidated duplicate from {req.source_location}]"
+                            f"{k_req.rationale} [Consolidated exact duplicate from {req.source_location}]"
                         )
                     is_dup = True
                     break
+                elif sim >= 0.82:
+                    nums_a = re.findall(r"\b\d+\b", req.description)
+                    nums_b = re.findall(r"\b\d+\b", k_req.description)
+                    if nums_a and nums_b and nums_a != nums_b:
+                        continue
+                    # Uncertain duplicate: NEVER auto-merge! Flag as Possible duplicate for review.
+                    note = f"[Possible duplicate ({round(sim * 100)}%) of '{k_req.title}' — review manually]"
+                    if note not in req.rationale:
+                        req.rationale = f"{req.rationale} {note}".strip()
             if not is_dup:
                 kept.append(req)
                 kept_vecs.append(vec)
@@ -1119,8 +1137,10 @@ class AlternativeEngine:
         low = raw_text.lower()
         dom = domain.lower()
 
-        if any(k in dom for k in ("bookstore", "e-commerce", "marketplace")) or any(
-            k in low for k in ("buy books", "purchase books", "order online", "shopping", "store", "shop")
+        is_medical = any(k in dom for k in ("health", "hospital", "clinic", "medical"))
+        if not is_medical and (
+            any(k in dom for k in ("bookstore", "e-commerce", "marketplace"))
+            or any(k in low for k in ("bookstore", "bookshop", "buy books", "purchase books", "order online", "shopping cart", "storefront"))
         ):
             return [
                 {
@@ -1345,7 +1365,8 @@ class PrototypeEngine:
             ][:3]
             return (matched, True) if matched else ([fallback], False)
 
-        if any(k in low_domain for k in ("bookstore", "e-commerce", "marketplace")):
+        is_medical_dom = any(k in low_domain for k in ("health", "hospital", "clinic", "medical"))
+        if not is_medical_dom and any(k in low_domain for k in ("bookstore", "e-commerce", "marketplace")):
             buy_items, buy_conf = _req_items(("buy", "book", "order", "purchase", "cart"), "Online book purchasing flow")
             return [
                 {

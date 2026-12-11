@@ -1,4 +1,5 @@
 import type {
+  AcceptInviteResult,
   ActivityLog,
   AnalysisRunResponse,
   ApprovalState,
@@ -11,18 +12,21 @@ import type {
   DemoSample,
   DomainCatalogItem,
   ForgotPasswordResponse,
+  InvitePreview,
   NotificationItem,
   ProjectBrief,
   ProjectBriefRevision,
   ProjectDetail,
+  ProjectInvite,
+  ProjectMember,
   ProjectSummary,
   PublicDemoAnalysis,
   QuestionStatus,
+  RequestPreviewResponse,
   Requirement,
   RequirementPriority,
   RequirementStatus,
   User,
-  UserRole,
 } from "../types";
 
 function resolveApiBase(raw?: string): string {
@@ -107,13 +111,12 @@ export const api = {
     email: string;
     full_name: string;
     password: string;
-    role: UserRole;
     organization?: string;
     job_title?: string;
   }) =>
     request<AuthTokenResponse>("/auth/register", {
       method: "POST",
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, role: "client" }),
     }),
 
   login: (payload: { email: string; password: string }) =>
@@ -182,14 +185,54 @@ export const api = {
       subdomain?: string;
       secondary_domains?: string[];
       custom_domain?: string;
+      expected_version?: number;
     }
   ) =>
     request<ProjectSummary>(`/projects/${projectId}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
-  deleteProject: (projectId: string) =>
-    request<void>(`/projects/${projectId}`, { method: "DELETE" }),
+  deleteProject: (projectId: string, permanent = false) =>
+    request<void>(`/projects/${projectId}?permanent=${permanent ? "true" : "false"}`, {
+      method: "DELETE",
+    }),
+  restoreProject: (projectId: string) =>
+    request<ProjectSummary>(`/projects/${projectId}/restore`, { method: "POST" }),
+
+  listMembers: (projectId: string) =>
+    request<ProjectMember[]>(`/projects/${projectId}/members`),
+  removeMember: (projectId: string, memberUserId: string) =>
+    request<void>(`/projects/${projectId}/members/${memberUserId}`, { method: "DELETE" }),
+  listInvites: (projectId: string) =>
+    request<ProjectInvite[]>(`/projects/${projectId}/invites`),
+  createInvite: (projectId: string, expiresHours = 72) =>
+    request<ProjectInvite>(`/projects/${projectId}/invites`, {
+      method: "POST",
+      body: JSON.stringify({ role: "developer", expires_hours: expiresHours }),
+    }),
+  revokeInvite: (projectId: string, inviteId: string) =>
+    request<void>(`/projects/${projectId}/invites/${inviteId}`, { method: "DELETE" }),
+  previewInvite: (token: string) =>
+    request<InvitePreview>(`/invites/${encodeURIComponent(token)}`),
+  acceptInvite: (token: string) =>
+    request<AcceptInviteResult>(`/invites/${encodeURIComponent(token)}/accept`, {
+      method: "POST",
+    }),
+
+  previewProjectRequest: (
+    projectId: string,
+    payload: {
+      raw_text: string;
+      stakeholder_notes?: string;
+      target_timeline?: string;
+      budget_range?: string;
+      replace_existing?: boolean;
+    }
+  ) =>
+    request<RequestPreviewResponse>(`/projects/${projectId}/requests/preview`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   submitProjectRequest: (
     projectId: string,
@@ -252,7 +295,9 @@ export const api = {
   updateRequirement: (
     projectId: string,
     reqId: string,
-    payload: Partial<Pick<Requirement, "title" | "description" | "category" | "priority" | "status" | "rationale">>
+    payload: Partial<Pick<Requirement, "title" | "description" | "category" | "priority" | "status" | "rationale">> & {
+      expected_version?: number;
+    }
   ) =>
     request<Requirement>(`/projects/${projectId}/requirements/${reqId}`, {
       method: "PATCH",
@@ -394,6 +439,7 @@ export const api = {
       mark_reviewed?: boolean;
       is_autosave?: boolean;
       change_summary?: string;
+      expected_version?: number;
     }
   ) =>
     request<ProjectBrief>(`/projects/${projectId}/brief`, {

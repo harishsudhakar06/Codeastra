@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.core.security import get_current_user, require_role
+from app.core.security import get_current_user
 from app.database import get_db
 from app.models.user import User
 from app.schemas.project import DashboardResponse
@@ -20,7 +20,8 @@ def get_client_dashboard(
 
 @router.get("/team", response_model=DashboardResponse)
 def get_team_dashboard(
-    current_user: User = Depends(require_role("team")),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> DashboardResponse:
-    return ProjectService.build_dashboard(db, current_user, role_view="team")
+    # Returns only projects the signed-in user was invited to via project_members (no global bypass).
+    return ProjectService.build_dashboard(db, current_user, role_view="shared")

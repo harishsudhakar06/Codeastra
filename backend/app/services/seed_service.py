@@ -8,6 +8,7 @@ from app.models.project import (
     Notification,
     Project,
     ProjectBrief,
+    ProjectMember,
     ProjectRequest,
     Requirement,
 )
@@ -69,6 +70,22 @@ def seed_demo_data(db: Session) -> None:
     )
     db.add(proj1)
     db.flush()
+    db.add(
+        ProjectMember(
+            project_id=proj1.id,
+            user_id=client_user.id,
+            role="owner",
+            invited_by_id=client_user.id,
+        )
+    )
+    db.add(
+        ProjectMember(
+            project_id=proj1.id,
+            user_id=team_user.id,
+            role="developer",
+            invited_by_id=client_user.id,
+        )
+    )
 
     req_doc1 = ProjectRequest(
         project_id=proj1.id,
@@ -391,6 +408,14 @@ def seed_demo_data(db: Session) -> None:
     )
     db.add(proj2)
     db.flush()
+    db.add(
+        ProjectMember(
+            project_id=proj2.id,
+            user_id=client_user.id,
+            role="owner",
+            invited_by_id=client_user.id,
+        )
+    )
 
     req_doc2 = ProjectRequest(
         project_id=proj2.id,

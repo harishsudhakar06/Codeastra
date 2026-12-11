@@ -33,8 +33,7 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
   }
 
   if (allowedRoles && !allowedRoles.includes(user.role)) {
-    const fallback = user.role === "team" ? "/app/team-dashboard" : "/app/client-dashboard";
-    return <Navigate to={fallback} replace />;
+    return <Navigate to="/app/client-dashboard" replace />;
   }
 
   return <>{children}</>;

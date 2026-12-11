@@ -235,6 +235,9 @@ export interface ProjectSummary {
   prototype_concepts?: PrototypeConcept[];
   owner_id: string;
   assigned_team_id: string | null;
+  my_role?: "owner" | "developer" | string;
+  version?: number;
+  deleted_at?: string | null;
   created_at: string;
   updated_at: string;
   confirmed_count: number;
@@ -288,6 +291,7 @@ export interface Requirement {
   dependencies?: string[];
   conflict_with_id: string | null;
   confidence: number;
+  version?: number;
   created_at: string;
   updated_at: string;
 }
@@ -340,6 +344,7 @@ export interface Deliverable {
   estimated_effort?: string;
   source: string;
   due_label: string;
+  version?: number;
   created_at: string;
   updated_at: string;
 }
@@ -410,6 +415,72 @@ export interface ProjectDetail extends ProjectSummary {
   activities: ActivityLog[];
 }
 
+export interface RequestDiffItem {
+  code: string | null;
+  title: string;
+  status: string;
+  priority: string;
+  reason: string;
+}
+
+export interface RequestDiffChangeItem {
+  code: string | null;
+  existing_title: string;
+  new_title: string;
+  detail: string;
+}
+
+export interface RequestPreviewResponse {
+  added: RequestDiffItem[];
+  changed: RequestDiffChangeItem[];
+  removed: RequestDiffItem[];
+  possible_duplicates: RequestDiffChangeItem[];
+  protected_kept: RequestDiffItem[];
+  answered_questions_skipped: number;
+  sentences_total: number;
+  sentences_processed: number;
+  was_truncated: boolean;
+}
+
+export interface ProjectMember {
+  id: string;
+  project_id: string;
+  user_id: string;
+  full_name: string;
+  email: string;
+  role: "owner" | "developer" | string;
+  invited_by_id: string | null;
+  created_at: string;
+}
+
+export interface ProjectInvite {
+  id: string;
+  project_id: string;
+  role: string;
+  expires_at: string;
+  used_at: string | null;
+  used_by_id: string | null;
+  created_at: string;
+  invite_token?: string | null;
+  invite_url?: string | null;
+}
+
+export interface InvitePreview {
+  project_id: string;
+  project_title: string;
+  domain: string;
+  role: string;
+  expires_at: string;
+  invited_by_name: string;
+}
+
+export interface AcceptInviteResult {
+  project_id: string;
+  project_title: string;
+  role: string;
+  message: string;
+}
+
 export interface AnalysisRunResponse {
   project: ProjectSummary;
   request: ProjectRequestDoc;
@@ -424,6 +495,7 @@ export interface AnalysisRunResponse {
   deliverables_generated: number;
   certainty_score: number;
   nlp_pipeline_mode: string;
+  diff_report?: RequestPreviewResponse | null;
 }
 
 export interface DashboardData {
