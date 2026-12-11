@@ -2,7 +2,6 @@ import {
   AlertTriangle,
   Bell,
   CheckCircle2,
-  FilePlus2,
   FolderKanban,
   Gauge,
   HelpCircle,
@@ -69,9 +68,8 @@ export function TeamDashboardPage() {
             {t("dashTeamSubtitle")}
           </p>
         </div>
-        <Link to="/app/projects/new" className="btn btn-primary">
-          <FilePlus2 size={16} />
-          <span>{t("topNewProject")}</span>
+        <Link to="/app/client-dashboard" className="btn btn-secondary">
+          Switch to Customer Projects
         </Link>
       </div>
 
@@ -178,7 +176,7 @@ export function TeamDashboardPage() {
                         {proj.title}
                       </Link>
                       <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
-                        {proj.client_name} · {translateDomain(proj.domain)} · {proj.workflow_stage}/7
+                        {proj.client_name} · {translateDomain(proj.domain)} · Step {proj.workflow_stage >= 6 ? 5 : proj.workflow_stage}/5
                       </div>
                     </td>
                     <td>
@@ -195,21 +193,26 @@ export function TeamDashboardPage() {
                     <td>
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                         <Link
-                          to={getResumeStagePath(proj)}
+                          to={`/app/projects/${proj.id}/analysis`}
                           onClick={() => setActiveProjectId(proj.id)}
                           className="btn btn-primary btn-sm"
                         >
-                          Resume ({proj.workflow_stage}/7)
+                          Tech Scope &amp; Graph
                         </Link>
-                        {proj.max_unlocked_stage >= 3 && (
-                          <Link
-                            to={`/app/projects/${proj.id}/analysis`}
-                            onClick={() => setActiveProjectId(proj.id)}
-                            className="btn btn-secondary btn-sm"
-                          >
-                            Analysis
-                          </Link>
-                        )}
+                        <Link
+                          to={`/app/projects/${proj.id}/deliverables`}
+                          onClick={() => setActiveProjectId(proj.id)}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          Criteria ({proj.deliverables_total})
+                        </Link>
+                        <Link
+                          to={`/app/projects/${proj.id}/history`}
+                          onClick={() => setActiveProjectId(proj.id)}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          Snapshots
+                        </Link>
                       </div>
                     </td>
                   </tr>
@@ -253,29 +256,6 @@ export function TeamDashboardPage() {
             </div>
           </div>
 
-          <div className="card">
-            <div className="card-header">
-              <h2 className="card-title">Recent Team & Client Activity</h2>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {data.recent_activity.slice(0, 6).map((act) => (
-                <div
-                  key={act.id}
-                  style={{
-                    paddingBottom: 10,
-                    borderBottom: "1px solid var(--border-subtle)",
-                    fontSize: "0.84rem",
-                  }}
-                >
-                  <div style={{ fontWeight: 600 }}>{act.actor_name}</div>
-                  <div style={{ color: "var(--text-secondary)" }}>{act.summary}</div>
-                  <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: 2 }}>
-                    {new Date(act.created_at).toLocaleString()}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
         </div>
       </div>
     </div>

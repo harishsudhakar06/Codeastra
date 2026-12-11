@@ -363,6 +363,7 @@ export function ClientDashboardPage() {
                         onClick={() => void handleDeleteProject(proj)}
                       >
                         <Trash2 size={14} />
+                        <span>Delete</span>
                       </button>
                     </div>
                   </div>
@@ -465,35 +466,25 @@ export function ClientDashboardPage() {
 
           <div className="card">
             <div className="card-header">
-              <h2 className="card-title">Recent Project Activity</h2>
-              <Link to="/app/history" style={{ fontSize: "0.8125rem", color: "var(--accent)", fontWeight: 600 }}>
-                Full history
+              <h2 className="card-title">How Roles &amp; Workflows Work</h2>
+            </div>
+            <div style={{ display: "grid", gap: 10, fontSize: "0.86rem", color: "var(--text-secondary)" }}>
+              <div style={{ padding: 10, borderRadius: 8, background: "var(--accent-soft)", border: "1px solid var(--border-subtle)" }}>
+                <strong style={{ color: "var(--accent)", display: "block", marginBottom: 2 }}>
+                  Customer / Project Owner Workflow
+                </strong>
+                Describe goals, review plain-English findings, confirm scope (&ldquo;Looks right&rdquo;), answer topic sets of 3, approve deliverables, and export the final PDF brief.
+              </div>
+              <div style={{ padding: 10, borderRadius: 8, background: "var(--bg-page)", border: "1px solid var(--border-subtle)" }}>
+                <strong style={{ color: "var(--text-primary)", display: "block", marginBottom: 2 }}>
+                  Developer / Stakeholder Workflow (Invited via Link)
+                </strong>
+                Access technical REQ IDs, source span quotes, cycle-checked dependency links, change-impact paths, Given/When/Then criteria, and full snapshot history—without owner scope sign-off authority.
+              </div>
+              <Link to="/app/team-dashboard" className="btn btn-secondary btn-sm">
+                Open Developer / Stakeholder Workspace
               </Link>
             </div>
-            {data.recent_activity.length === 0 ? (
-              <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--text-muted)" }}>
-                Activity logs will appear once a project request is analyzed.
-              </p>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                {data.recent_activity.slice(0, 6).map((act) => (
-                  <div
-                    key={act.id}
-                    style={{
-                      paddingBottom: 10,
-                      borderBottom: "1px solid var(--border-subtle)",
-                      fontSize: "0.84rem",
-                    }}
-                  >
-                    <div style={{ fontWeight: 600 }}>{act.actor_name}</div>
-                    <div style={{ color: "var(--text-secondary)" }}>{act.summary}</div>
-                    <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: 2 }}>
-                      {new Date(act.created_at).toLocaleString()}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
         </div>
       </div>

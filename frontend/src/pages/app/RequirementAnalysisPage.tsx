@@ -289,6 +289,19 @@ export function RequirementAnalysisPage() {
     return Array.from(buckets.entries()).map(([groupTitle, items]) => ({ groupTitle, items }));
   }, [filteredRequirements, groupBy]);
 
+  const filteredFindings = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = project?.findings || [];
+    return list.filter((f) => {
+      if (classificationFilter !== "all" && f.classification !== classificationFilter) return false;
+      if (q) {
+        const hay = `${f.title} ${f.description} ${f.reason} ${f.source_quote} ${f.classification}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [project?.findings, classificationFilter, search]);
+
   if (!projectId) {
     return (
       <EmptyState
@@ -689,18 +702,6 @@ export function RequirementAnalysisPage() {
       setFindingBusyId(null);
     }
   };
-
-  const filteredFindings = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return findings.filter((f) => {
-      if (classificationFilter !== "all" && f.classification !== classificationFilter) return false;
-      if (q) {
-        const hay = `${f.title} ${f.description} ${f.reason} ${f.source_quote} ${f.classification}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [findings, classificationFilter, search]);
 
   const relationships = ctx.relationships || [];
   const identifiedRisks = ctx.identified_risks || [];
@@ -1217,7 +1218,8 @@ export function RequirementAnalysisPage() {
         </div>
       )}
 
-      <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button
           type="button"
           className={`btn btn-sm ${activeWorkspaceTab === "requirements" ? "btn-primary" : "btn-secondary"}`}
@@ -1232,17 +1234,19 @@ export function RequirementAnalysisPage() {
         >
           Validation Findings ({findings.length})
         </button>
-        <button
-          type="button"
-          className={`btn btn-sm ${activeWorkspaceTab === "dependencies" ? "btn-primary" : "btn-secondary"}`}
-          onClick={() => setActiveWorkspaceTab("dependencies")}
-        >
-          <GitCompareArrows size={14} />
-          <span>
-            Dependencies &amp; Impact ({links.length}
-            {openImpactFlags.length > 0 ? ` · ${openImpactFlags.length} flagged` : ""})
-          </span>
-        </button>
+        {(technicalView || !isOwner) && (
+          <button
+            type="button"
+            className={`btn btn-sm ${activeWorkspaceTab === "dependencies" ? "btn-primary" : "btn-secondary"}`}
+            onClick={() => setActiveWorkspaceTab("dependencies")}
+          >
+            <GitCompareArrows size={14} />
+            <span>
+              Dependencies &amp; Impact ({links.length}
+              {openImpactFlags.length > 0 ? ` · ${openImpactFlags.length} flagged` : ""})
+            </span>
+          </button>
+        )}
         {(alternatives.length > 0 || prototypeConcepts.length > 0) && (
           <button
             type="button"
@@ -1252,6 +1256,14 @@ export function RequirementAnalysisPage() {
             Approach Alternatives &amp; Wireframes ({alternatives.length + prototypeConcepts.length})
           </button>
         )}
+        </div>
+        <span className="badge badge-neutral">
+          {!isOwner
+            ? "Developer / Stakeholder View — Propose edits, links & criteria (Owner approves scope)"
+            : technicalView
+            ? "Technical View ON (showing IDs, confidence & dependencies)"
+            : "Customer View (plain language)"}
+        </span>
       </div>
 
       {/* Three Review Groups: Looks right / Needs your answer / Suggestions */}

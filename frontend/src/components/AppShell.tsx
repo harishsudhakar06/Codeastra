@@ -131,15 +131,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div>
-            <div className="sidebar-section-label">{t("sideScopingJourney")}</div>
+            <div className="sidebar-section-label">
+              {activeProject?.my_role === "developer"
+                ? "Developer / Stakeholder Workflow"
+                : `Customer Workflow · ${t("sideScopingJourney")}`}
+            </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              {[
-                { stage: 1, label: `1. ${t("step1Short")}`, to: projectLink("setup", "/app/projects/new"), icon: FilePlus2 },
-                { stage: 2, label: `2. ${t("step2Short")}`, to: projectLink("request", "/app/request-input"), icon: FileText },
-                { stage: 3, label: `3. ${t("step3Short")}`, to: projectLink("analysis", "/app/analysis"), icon: ListChecks },
-                { stage: 4, label: `4. ${t("step4Short")}`, to: projectLink("clarifications", "/app/clarifications"), icon: MessageSquareMore, badge: activeProject?.pending_questions_count },
-                { stage: 6, label: `5. ${t("step6Short")}`, to: projectLink("brief", "/app/brief"), icon: FileEdit },
-              ].map((item) => {
+              {(activeProject?.my_role === "developer"
+                ? [
+                    { stage: 3, label: "1. Technical Scope & Graph", to: projectLink("analysis", "/app/analysis"), icon: ListChecks },
+                    { stage: 5, label: "2. Criteria & Deliverables", to: projectLink("deliverables", "/app/deliverables"), icon: CheckSquare },
+                    { stage: 6, label: "3. Project Brief (Review)", to: projectLink("brief", "/app/brief"), icon: FileEdit },
+                    { stage: 3, label: "4. Full Change Snapshots", to: projectLink("history", "/app/history"), icon: History },
+                  ]
+                : [
+                    { stage: 1, label: `1. ${t("step1Short")}`, to: projectLink("setup", "/app/projects/new"), icon: FilePlus2 },
+                    { stage: 2, label: `2. ${t("step2Short")}`, to: projectLink("request", "/app/request-input"), icon: FileText },
+                    { stage: 3, label: `3. ${t("step3Short")}`, to: projectLink("analysis", "/app/analysis"), icon: ListChecks },
+                    { stage: 4, label: `4. ${t("step4Short")}`, to: projectLink("clarifications", "/app/clarifications"), icon: MessageSquareMore, badge: activeProject?.pending_questions_count },
+                    { stage: 6, label: `5. ${t("step6Short")}`, to: projectLink("brief", "/app/brief"), icon: FileEdit },
+                  ]
+              ).map((item, idx) => {
                 const Icon = item.icon;
                 const isLocked =
                   item.stage === 1
@@ -148,7 +160,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 if (isLocked) {
                   return (
                     <span
-                      key={item.stage}
+                      key={`${item.stage}-${idx}`}
                       className="sidebar-link"
                       style={{ opacity: 0.45, cursor: "not-allowed" }}
                       title="Complete the current required input or essential clarification first"
@@ -163,7 +175,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }
                 return (
                   <NavLink
-                    key={item.stage}
+                    key={`${item.stage}-${idx}`}
                     to={item.to}
                     className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
                     onClick={closeMobile}
@@ -179,7 +191,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 );
               })}
 
-              {!activeProject || maxUnlocked < 3 ? (
+              {activeProject?.my_role !== "developer" && (!activeProject || maxUnlocked < 3) ? (
                 <>
                   <span
                     className="sidebar-link"
@@ -204,7 +216,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <Lock size={13} aria-hidden="true" />
                   </span>
                 </>
-              ) : (
+              ) : activeProject?.my_role !== "developer" ? (
                 <>
                   <NavLink
                     to={projectLink("deliverables", "/app/deliverables")}
@@ -228,14 +240,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </span>
                   </NavLink>
                 </>
-              )}
+              ) : null}
             </div>
           </div>
 
           <div>
             <div className="sidebar-section-label">{t("sideAccountAccess")}</div>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              {currentProjectId && (
+              {currentProjectId && activeProject?.my_role !== "developer" && (
                 <NavLink
                   to={projectLink("members", "/app/members")}
                   className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
@@ -348,7 +360,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            {activeProject && (
+            {activeProject && activeProject.my_role === "developer" ? (
+              <span className="badge badge-confirmed">Developer / Stakeholder Access</span>
+            ) : activeProject ? (
               <div
                 role="group"
                 aria-label="Detail view toggle"
@@ -377,7 +391,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   Technical view
                 </button>
               </div>
-            )}
+            ) : null}
 
             <PreferencesBar compact />
 
