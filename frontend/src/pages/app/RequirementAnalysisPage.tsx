@@ -1,6 +1,6 @@
 import { AlertTriangle, Check, Edit3, Eye, GitCompareArrows, HelpCircle, Layers, LayoutGrid, ListChecks, Plus, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ApiError, api } from "../../api/client";
 import { IntelligenceScorePanel } from "../../components/CertaintyMeter";
 import { EmptyState } from "../../components/EmptyState";
@@ -19,10 +19,15 @@ import type {
   DomainCatalogItem,
   Finding,
   FindingsBulkAcceptResult,
+  ImpactFlag,
+  ImpactPreview,
+  LinkType,
+  NodeType,
   ProjectDetail,
   PrototypeConcept,
   Requirement,
   RequirementCategory,
+  RequirementLink,
   RequirementPriority,
   RequirementRelationship,
   RequirementStatus,
@@ -117,8 +122,9 @@ function getImpactNote(req: Requirement): string | null {
 
 export function RequirementAnalysisPage() {
   const { projectId: routeId } = useParams();
+  const [searchParams] = useSearchParams();
   const { t, translateDomain, translateSystemText, translateCategory } = useI18n();
-  const { activeProjectId, projects, refreshWorkspace, syncProjectSummary } = useProjectWorkspace();
+  const { activeProjectId, projects, refreshWorkspace, syncProjectSummary, technicalView } = useProjectWorkspace();
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
@@ -131,7 +137,7 @@ export function RequirementAnalysisPage() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkResult, setBulkResult] = useState<BulkActionResult | null>(null);
   const [showStatusGuide, setShowStatusGuide] = useState(false);
-  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<"requirements" | "findings" | "options">("requirements");
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<"requirements" | "findings" | "dependencies" | "options">("requirements");
   const [confirmAllBusy, setConfirmAllBusy] = useState(false);
   const [classificationFilter, setClassificationFilter] = useState<FindingClassificationFilter>("all");
   const [editingFindingId, setEditingFindingId] = useState<string | null>(null);
@@ -140,6 +146,23 @@ export function RequirementAnalysisPage() {
   const [findingBusyId, setFindingBusyId] = useState<string | null>(null);
   const [findingsFeedback, setFindingsFeedback] = useState("");
   const [findingsBulkResult, setFindingsBulkResult] = useState<FindingsBulkAcceptResult | null>(null);
+  // Stage 3 Dependency & Impact Graph state
+  const [impactPreview, setImpactPreview] = useState<ImpactPreview | null>(null);
+  const [linkSrcType, setLinkSrcType] = useState<NodeType>("requirement");
+  const [linkSrcId, setLinkSrcId] = useState("");
+  const [linkTgtType, setLinkTgtType] = useState<NodeType>("requirement");
+  const [linkTgtId, setLinkTgtId] = useState("");
+  const [linkType, setLinkType] = useState<LinkType>("depends_on");
+  const [linkReason, setLinkReason] = useState("");
+  const [depBusy, setDepBusy] = useState(false);
+  const [depError, setDepError] = useState("");
+  const [depSuccess, setDepSuccess] = useState("");
+
+  useEffect(() => {
+    if (searchParams.get("impact")) {
+      setActiveWorkspaceTab("dependencies");
+    }
+  }, [searchParams]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [conflictReloadNeeded, setConflictReloadNeeded] = useState(false);
@@ -312,6 +335,13 @@ export function RequirementAnalysisPage() {
     setEditTitle(req.title);
     setEditDesc(req.description);
     setEditStatus(req.status);
+    setImpactPreview(null);
+    if (project) {
+      api
+        .previewRequirementImpact(project.id, req.id)
+        .then((res) => setImpactPreview(res))
+        .catch(() => setImpactPreview(null));
+    }
   };
 
   const handleSaveReqEdit = async (req: Requirement) => {
@@ -456,6 +486,98 @@ export function RequirementAnalysisPage() {
       setError(err instanceof Error ? err.message : "Bulk operation failed.");
     } finally {
       setBulkBusy(false);
+    }
+  };
+
+  const links: RequirementLink[] = project.links || [];
+  const impactFlags: ImpactFlag[] = project.impact_flags || [];
+  const openImpactFlags = impactFlags.filter((f) => f.status === "open");
+
+  const getNodeOptions = (nType: NodeType): Array<{ id: string; label: string }> => {
+    if (nType === "requirement") {
+      return project.requirements.map((r) => ({ id: r.id, label: `${r.code}: ${r.title}` }));
+    }
+    if (nType === "deliverable") {
+      return project.deliverables.map((d) => ({ id: d.id, label: `${d.code}: ${d.title}` }));
+    }
+    if (nType === "decision") {
+      return project.clarifications.map((q) => ({
+        id: q.id,
+        label: `${q.slot_name ? `[${q.slot_name}] ` : ""}${q.question_text.slice(0, 70)}`,
+      }));
+    }
+    return [
+      { id: "confirmed_scope", label: "Brief: Confirmed Scope" },
+      { id: "deliverables_summary", label: "Brief: Deliverables & Acceptance Criteria" },
+      { id: "open_questions_summary", label: "Brief: Open Clarification Questions" },
+      { id: "risks_and_conflicts", label: "Brief: Risks & Conflicts" },
+    ];
+  };
+
+  const handleAddDependencyLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!linkSrcId || !linkTgtId || depBusy) return;
+    setDepBusy(true);
+    setDepError("");
+    setDepSuccess("");
+    try {
+      await api.createDependency(project.id, {
+        source_type: linkSrcType,
+        source_id: linkSrcId,
+        target_type: linkTgtType,
+        target_id: linkTgtId,
+        link_type: linkType,
+        reason: linkReason.trim() || undefined,
+      });
+      setLinkReason("");
+      setDepSuccess("Dependency link saved and added to change-impact traversal.");
+      await loadProject({ silent: true });
+    } catch (err) {
+      setDepError(err instanceof Error ? err.message : "Failed to create dependency link.");
+    } finally {
+      setDepBusy(false);
+    }
+  };
+
+  const handleUpdateLinkStatus = async (link: RequirementLink, nextStatus: "confirmed" | "rejected") => {
+    if (depBusy) return;
+    setDepBusy(true);
+    setDepError("");
+    try {
+      await api.updateDependency(project.id, link.id, { status: nextStatus });
+      await loadProject({ silent: true });
+    } catch (err) {
+      setDepError(err instanceof Error ? err.message : "Failed to update link status.");
+    } finally {
+      setDepBusy(false);
+    }
+  };
+
+  const handleDeleteLink = async (linkId: string) => {
+    if (depBusy) return;
+    setDepBusy(true);
+    setDepError("");
+    try {
+      await api.deleteDependency(project.id, linkId);
+      await loadProject({ silent: true });
+    } catch (err) {
+      setDepError(err instanceof Error ? err.message : "Failed to remove link.");
+    } finally {
+      setDepBusy(false);
+    }
+  };
+
+  const handleResolveImpact = async (flagId: string, nextStatus: "resolved" | "dismissed") => {
+    if (depBusy) return;
+    setDepBusy(true);
+    setDepError("");
+    try {
+      await api.resolveImpactFlag(project.id, flagId, nextStatus);
+      await loadProject({ silent: true });
+    } catch (err) {
+      setDepError(err instanceof Error ? err.message : "Failed to update impact flag.");
+    } finally {
+      setDepBusy(false);
     }
   };
 
@@ -1106,6 +1228,17 @@ export function RequirementAnalysisPage() {
         >
           Validation Findings ({findings.length})
         </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${activeWorkspaceTab === "dependencies" ? "btn-primary" : "btn-secondary"}`}
+          onClick={() => setActiveWorkspaceTab("dependencies")}
+        >
+          <GitCompareArrows size={14} />
+          <span>
+            Dependencies &amp; Impact ({links.length}
+            {openImpactFlags.length > 0 ? ` · ${openImpactFlags.length} flagged` : ""})
+          </span>
+        </button>
         {(alternatives.length > 0 || prototypeConcepts.length > 0) && (
           <button
             type="button"
@@ -1574,6 +1707,26 @@ export function RequirementAnalysisPage() {
                       onChange={(e) => setEditDesc(e.target.value)}
                     />
                   </div>
+                  {impactPreview && impactPreview.affected_count > 0 && (
+                    <div
+                      className="alert alert-info"
+                      style={{ margin: 0, flexDirection: "column", gap: 4, fontSize: "0.82rem" }}
+                    >
+                      <strong>
+                        Before saving: {impactPreview.affected_count} linked item(s) will be flagged for review
+                      </strong>
+                      <ul style={{ margin: 0, paddingLeft: 18 }}>
+                        {impactPreview.impacts.slice(0, 4).map((imp, idx) => (
+                          <li key={`${imp.target_id}-${idx}`}>
+                            <strong>
+                              {imp.severity_flag === "review_needed" ? "Review needed" : "Possibly affected"}:
+                            </strong>{" "}
+                            {imp.target_label} — {imp.path_explanation}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                   <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
                     <button
                       type="button"
@@ -1922,6 +2075,254 @@ export function RequirementAnalysisPage() {
               })}
             </div>
           )}
+        </section>
+      )}
+
+      {/* Dependencies & Impact Tab (Stage 3 Graph Engine) */}
+      {activeWorkspaceTab === "dependencies" && (
+        <section style={{ display: "grid", gap: 16, marginTop: 12 }}>
+          {depError && <div className="alert alert-error">{depError}</div>}
+          {depSuccess && <div className="alert alert-success">{depSuccess}</div>}
+
+          <div className="card">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+              <div>
+                <h2 className="card-title" style={{ margin: 0 }}>
+                  Open Change-Impact Alerts ({openImpactFlags.length})
+                </h2>
+                <p style={{ margin: "4px 0 0", fontSize: "0.82rem", color: "var(--text-secondary)" }}>
+                  Only items connected by explicit dependency links are flagged when a requirement changes. Confirmed paths require review; proposed paths are marked possibly affected.
+                </p>
+              </div>
+            </div>
+            {openImpactFlags.length === 0 ? (
+              <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--text-muted)" }}>
+                No unreviewed dependency impacts currently flagged. Editing or removing a linked requirement will trace affected items and show why here.
+              </p>
+            ) : (
+              <div style={{ display: "grid", gap: 10 }}>
+                {openImpactFlags.map((flag) => (
+                  <div
+                    key={flag.id}
+                    className="card card-compact"
+                    style={{
+                      borderLeft:
+                        flag.severity_flag === "review_needed"
+                          ? "4px solid var(--danger)"
+                          : "4px solid var(--warning)",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                        <span
+                          className={`badge ${
+                            flag.severity_flag === "review_needed" ? "badge-conflicting" : "badge-missing"
+                          }`}
+                        >
+                          {flag.severity_flag === "review_needed" ? "Review needed" : "Possibly affected"}
+                        </span>
+                        <strong>{flag.target_label}</strong>
+                      </div>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={depBusy}
+                          onClick={() => void handleResolveImpact(flag.id, "resolved")}
+                        >
+                          <Check size={14} />
+                          <span>Mark Reviewed</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={depBusy}
+                          onClick={() => void handleResolveImpact(flag.id, "dismissed")}
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    </div>
+                    <div style={{ marginTop: 6, fontSize: "0.82rem", color: "var(--text-secondary)" }}>
+                      <strong>Trigger:</strong> {flag.trigger_code} · <strong>Path:</strong> {flag.path_explanation}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <h2 className="card-title" style={{ marginBottom: 8 }}>
+              Add Explicit Dependency Link (Cycle-Protected)
+            </h2>
+            <p style={{ margin: "0 0 12px", fontSize: "0.82rem", color: "var(--text-secondary)" }}>
+              Connect requirements, decisions, deliverables, or brief sections. Circular loops are checked with depth-first search and rejected.
+            </p>
+            <form onSubmit={handleAddDependencyLink} style={{ display: "grid", gap: 10 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 8 }}>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label>Source Type</label>
+                  <select
+                    className="select"
+                    value={linkSrcType}
+                    onChange={(e) => {
+                      const next = e.target.value as NodeType;
+                      setLinkSrcType(next);
+                      setLinkSrcId(getNodeOptions(next)[0]?.id || "");
+                    }}
+                  >
+                    <option value="requirement">Requirement</option>
+                    <option value="decision">Clarification Decision</option>
+                    <option value="deliverable">Deliverable</option>
+                    <option value="brief_section">Brief Section</option>
+                  </select>
+                </div>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label>Source Item</label>
+                  <select className="select" value={linkSrcId} onChange={(e) => setLinkSrcId(e.target.value)}>
+                    <option value="">Select source...</option>
+                    {getNodeOptions(linkSrcType).map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label>Relationship</label>
+                  <select className="select" value={linkType} onChange={(e) => setLinkType(e.target.value as LinkType)}>
+                    <option value="depends_on">depends on (target changes impact source)</option>
+                    <option value="requires">requires (target changes impact source)</option>
+                    <option value="implements">implements (source changes impact target)</option>
+                    <option value="informs">informs (source changes impact target)</option>
+                    <option value="blocks">blocks (source changes impact target)</option>
+                  </select>
+                </div>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label>Target Type</label>
+                  <select
+                    className="select"
+                    value={linkTgtType}
+                    onChange={(e) => {
+                      const next = e.target.value as NodeType;
+                      setLinkTgtType(next);
+                      setLinkTgtId(getNodeOptions(next)[0]?.id || "");
+                    }}
+                  >
+                    <option value="requirement">Requirement</option>
+                    <option value="decision">Clarification Decision</option>
+                    <option value="deliverable">Deliverable</option>
+                    <option value="brief_section">Brief Section</option>
+                  </select>
+                </div>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label>Target Item</label>
+                  <select className="select" value={linkTgtId} onChange={(e) => setLinkTgtId(e.target.value)}>
+                    <option value="">Select target...</option>
+                    {getNodeOptions(linkTgtType).map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <input
+                  className="input"
+                  style={{ flex: "1 1 260px" }}
+                  placeholder="Why does this dependency exist? (shown in impact explanations)"
+                  value={linkReason}
+                  onChange={(e) => setLinkReason(e.target.value)}
+                />
+                <button type="submit" className="btn btn-primary btn-sm" disabled={depBusy || !linkSrcId || !linkTgtId}>
+                  <Plus size={14} />
+                  <span>{depBusy ? "Saving..." : "Add Link"}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div className="card">
+            <h2 className="card-title" style={{ marginBottom: 10 }}>
+              Stored Dependency Links ({links.length})
+            </h2>
+            {links.length === 0 ? (
+              <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--text-muted)" }}>
+                No dependency links recorded yet.
+              </p>
+            ) : (
+              <div style={{ display: "grid", gap: 8 }}>
+                {links.map((lk) => (
+                  <div
+                    key={lk.id}
+                    className="card card-compact"
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 10,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <div style={{ flex: 1, minWidth: 240 }}>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 4 }}>
+                        <span
+                          className={`badge ${
+                            lk.status === "confirmed"
+                              ? "badge-confirmed"
+                              : lk.status === "rejected"
+                              ? "badge-conflicting"
+                              : "badge-neutral"
+                          }`}
+                        >
+                          {lk.status}
+                        </span>
+                        <span className="badge badge-neutral">{lk.link_type.replace("_", " ")}</span>
+                        {technicalView && <span className="badge badge-neutral">Origin: {lk.origin}</span>}
+                      </div>
+                      <div style={{ fontSize: "0.86rem", fontWeight: 600 }}>
+                        {lk.source_label} &rarr; {lk.target_label}
+                      </div>
+                      <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>{lk.reason}</div>
+                    </div>
+                    <div style={{ display: "flex", gap: 6 }}>
+                      {lk.status !== "confirmed" && (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={depBusy}
+                          onClick={() => void handleUpdateLinkStatus(lk, "confirmed")}
+                        >
+                          Confirm Link
+                        </button>
+                      )}
+                      {lk.status !== "rejected" && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={depBusy}
+                          onClick={() => void handleUpdateLinkStatus(lk, "rejected")}
+                        >
+                          Reject
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        disabled={depBusy}
+                        onClick={() => void handleDeleteLink(lk.id)}
+                        aria-label="Delete link"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </section>
       )}
 

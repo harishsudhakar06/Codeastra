@@ -80,6 +80,15 @@ class Project(Base):
     activities: Mapped[list["ActivityLog"]] = relationship(
         back_populates="project", cascade="all, delete-orphan", order_by="ActivityLog.created_at.desc()"
     )
+    links: Mapped[list["RequirementLink"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan", order_by="RequirementLink.created_at.asc()"
+    )
+    requirement_versions: Mapped[list["RequirementVersion"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan", order_by="RequirementVersion.created_at.desc()"
+    )
+    impact_flags: Mapped[list["ImpactFlag"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan", order_by="ImpactFlag.created_at.desc()"
+    )
 
 
 class ProjectRequest(Base):
@@ -417,3 +426,115 @@ class Invite(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     project: Mapped["Project"] = relationship(back_populates="invites")
+
+
+class RequirementLink(Base):
+    __tablename__ = "requirement_links"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    project_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    source_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="requirement"
+    )  # requirement | decision | deliverable | brief_section
+    source_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    source_label: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    target_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="requirement"
+    )  # requirement | decision | deliverable | brief_section
+    target_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    target_label: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    link_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="depends_on"
+    )  # depends_on | requires | implements | informs | blocks
+    origin: Mapped[str] = mapped_column(String(24), nullable=False, default="auto")  # auto | developer | owner
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="proposed"
+    )  # proposed | confirmed | rejected
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_req_links_project_source", "project_id", "source_type", "source_id"),
+        Index("ix_req_links_project_target", "project_id", "target_type", "target_id"),
+        Index(
+            "uq_req_links_edge",
+            "project_id",
+            "source_type",
+            "source_id",
+            "target_type",
+            "target_id",
+            "link_type",
+            unique=True,
+        ),
+    )
+
+    project: Mapped["Project"] = relationship(back_populates="links")
+
+
+class RequirementVersion(Base):
+    __tablename__ = "requirement_versions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    project_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    requirement_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    requirement_code: Mapped[str] = mapped_column(String(24), nullable=False, default="")
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    action: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="updated"
+    )  # created | updated | status_changed | deleted
+    title: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="confirmed")
+    priority: Mapped[str] = mapped_column(String(20), nullable=False, default="medium")
+    changed_by_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    changed_by_name: Mapped[str] = mapped_column(String(120), nullable=False, default="System")
+    change_summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    __table_args__ = (
+        Index("ix_req_versions_proj_req", "project_id", "requirement_id", "version_number"),
+    )
+
+    project: Mapped["Project"] = relationship(back_populates="requirement_versions")
+
+
+class ImpactFlag(Base):
+    __tablename__ = "impact_flags"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    project_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    trigger_requirement_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    trigger_code: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    target_type: Mapped[str] = mapped_column(String(32), nullable=False, default="requirement")
+    target_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    target_label: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    severity_flag: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="possibly_affected"
+    )  # review_needed | possibly_affected
+    path_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    path_explanation: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="open"
+    )  # open | resolved | dismissed
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ix_impact_flags_proj_status", "project_id", "status"),
+    )
+
+    project: Mapped["Project"] = relationship(back_populates="impact_flags")

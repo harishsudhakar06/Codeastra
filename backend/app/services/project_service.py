@@ -15,6 +15,7 @@ from app.models.project import (
     ClarificationQuestion,
     Deliverable,
     Finding,
+    ImpactFlag,
     Invite,
     Notification,
     Project,
@@ -23,6 +24,8 @@ from app.models.project import (
     ProjectMember,
     ProjectRequest,
     Requirement,
+    RequirementLink,
+    RequirementVersion,
 )
 from app.models.user import User
 from app.schemas.project import (
@@ -45,6 +48,8 @@ from app.schemas.project import (
     FindingsBulkAcceptRequest,
     FindingsBulkAcceptResponse,
     FindingUpdate,
+    ImpactFlagUpdate,
+    ImpactPreviewResponse,
     InviteCreateRequest,
     InvitePreviewResponse,
     InviteResponse,
@@ -61,8 +66,11 @@ from app.schemas.project import (
     RequestPreviewResponse,
     RequirementBulkActionRequest,
     RequirementCreate,
+    RequirementLinkCreate,
+    RequirementLinkUpdate,
     RequirementUpdate,
 )
+from app.services.graph_service import DependencyGraphService
 from app.services.nlp.change_monitor import ChangeMonitorService
 from app.services.nlp.intelligence_pipeline import IntelligencePipeline
 
@@ -1543,6 +1551,18 @@ class ProjectService:
             },
         )
 
+        db.refresh(project)
+        for new_req in created_reqs:
+            DependencyGraphService.record_requirement_snapshot(
+                db,
+                project,
+                new_req,
+                "created",
+                user,
+                f"Extracted in request v{next_version} ({new_req.status}).",
+            )
+        DependencyGraphService.sync_structural_links(db, project, actor=user)
+
         member_rows = db.query(ProjectMember.user_id).filter(ProjectMember.project_id == project.id).all()
         recipient_ids = {uid for (uid,) in member_rows} | {project.owner_id}
         for uid in recipient_ids:
@@ -1989,6 +2009,10 @@ class ProjectService:
         db.add(req)
         db.flush()
         db.refresh(project)
+        DependencyGraphService.record_requirement_snapshot(
+            db, project, req, "created", user, f"Added {req.code}: {req.title}"
+        )
+        DependencyGraphService.sync_structural_links(db, project, actor=user)
         cls._recalculate_project_state(db, project)
         cls._sync_project_brief(
             db,
@@ -2068,6 +2092,15 @@ class ProjectService:
         req.version = current_ver + 1
         db.flush()
         db.refresh(project)
+        DependencyGraphService.record_requirement_snapshot(
+            db,
+            project,
+            req,
+            "updated",
+            user,
+            f"Edited {req.code} ({prev_status} -> {req.status}, v{req.version}).",
+        )
+        impacted = DependencyGraphService.flag_downstream_impacts(db, project, req, "updated", user)
         cls._recalculate_project_state(db, project)
         cls._sync_project_brief(
             db,
@@ -2082,7 +2115,12 @@ class ProjectService:
             actor=user,
             action_type="requirement_updated",
             summary=f"Updated {req.code} status ({prev_status} -> {req.status}, v{req.version}): {req.title}",
-            details={"requirement_id": req.id, "code": req.code, "previous": prev_snapshot},
+            details={
+                "requirement_id": req.id,
+                "code": req.code,
+                "previous": prev_snapshot,
+                "impacted_count": len(impacted),
+            },
         )
         db.commit()
         db.refresh(req)
@@ -2100,6 +2138,17 @@ class ProjectService:
         if not req:
             raise NotFoundError("Requirement")
         title = f"{req.code}: {req.title}"
+        DependencyGraphService.record_requirement_snapshot(
+            db, project, req, "deleted", user, f"Removed requirement {title}"
+        )
+        DependencyGraphService.flag_downstream_impacts(db, project, req, "deleted", user)
+        db.query(RequirementLink).filter(
+            RequirementLink.project_id == project.id,
+            (
+                ((RequirementLink.source_type == "requirement") & (RequirementLink.source_id == req.id))
+                | ((RequirementLink.target_type == "requirement") & (RequirementLink.target_id == req.id))
+            ),
+        ).delete(synchronize_session=False)
         db.query(Requirement).filter(
             Requirement.project_id == project.id, Requirement.conflict_with_id == req.id
         ).update({"conflict_with_id": None}, synchronize_session=False)
@@ -2452,8 +2501,32 @@ class ProjectService:
             elif payload.action == "delete_selected":
                 if not target_ids:
                     raise BadRequestError("Select specific requirement IDs before bulk delete.")
+                DependencyGraphService.record_requirement_snapshot(
+                    db, project, req, "deleted", user, f"Bulk deleted {req.code}: {req.title}"
+                )
+                DependencyGraphService.flag_downstream_impacts(db, project, req, "deleted", user)
+                db.query(RequirementLink).filter(
+                    RequirementLink.project_id == project.id,
+                    (
+                        ((RequirementLink.source_type == "requirement") & (RequirementLink.source_id == req.id))
+                        | ((RequirementLink.target_type == "requirement") & (RequirementLink.target_id == req.id))
+                    ),
+                ).delete(synchronize_session=False)
                 db.delete(req)
                 updated_ids.append(req.id)
+                continue
+
+            if req.id in updated_ids:
+                req.version = int(getattr(req, "version", 1) or 1) + 1
+                DependencyGraphService.record_requirement_snapshot(
+                    db,
+                    project,
+                    req,
+                    "status_changed",
+                    user,
+                    f"Bulk action '{payload.action}' -> {req.status} / {req.priority}",
+                )
+                DependencyGraphService.flag_downstream_impacts(db, project, req, payload.action, user)
 
         if updated_ids:
             db.flush()
@@ -3193,3 +3266,265 @@ class ProjectService:
             skipped_reasons=skipped_reasons[:20],
             message=f"Accepted {len(accepted_ids)} confirmed finding(s) ({len(skipped_reasons)} protected/skipped).",
         )
+
+    # ── Stage 3: Dependency Links, Cycles, Impact Flags & Role History ──
+
+    @classmethod
+    def list_links(cls, db: Session, project: Project) -> list[RequirementLink]:
+        return (
+            db.query(RequirementLink)
+            .filter(RequirementLink.project_id == project.id)
+            .order_by(RequirementLink.created_at.asc())
+            .all()
+        )
+
+    @classmethod
+    def create_link(
+        cls,
+        db: Session,
+        project: Project,
+        user: User,
+        payload: RequirementLinkCreate,
+    ) -> RequirementLink:
+        labels = DependencyGraphService.build_label_lookup(project)
+        existing_links = cls.list_links(db, project)
+
+        dup = next(
+            (
+                l
+                for l in existing_links
+                if l.source_type == payload.source_type
+                and l.source_id == payload.source_id
+                and l.target_type == payload.target_type
+                and l.target_id == payload.target_id
+                and l.link_type == payload.link_type
+            ),
+            None,
+        )
+        if dup:
+            if dup.status == "rejected":
+                dup.status = "proposed" if getattr(project, "_my_role", "owner") != "owner" else "confirmed"
+                dup.reason = payload.reason.strip() or dup.reason
+                db.commit()
+                db.refresh(dup)
+                return dup
+            raise ConflictError("Dependency link already exists between these items.")
+
+        cycle = DependencyGraphService.detect_cycle(
+            existing_links,
+            payload.source_type,
+            payload.source_id,
+            payload.target_type,
+            payload.target_id,
+            payload.link_type,
+            label_lookup=labels,
+        )
+        if cycle:
+            raise BadRequestError(
+                f"Cannot create link: circular dependency loop detected ({' -> '.join(cycle)})."
+            )
+
+        member_role = getattr(project, "_my_role", "owner")
+        link = RequirementLink(
+            project_id=project.id,
+            source_type=payload.source_type,
+            source_id=payload.source_id,
+            source_label=labels.get((payload.source_type, payload.source_id), f"{payload.source_type}:{payload.source_id}"),
+            target_type=payload.target_type,
+            target_id=payload.target_id,
+            target_label=labels.get((payload.target_type, payload.target_id), f"{payload.target_type}:{payload.target_id}"),
+            link_type=payload.link_type,
+            origin=member_role,
+            status="confirmed" if member_role == "owner" else "proposed",
+            reason=payload.reason.strip() or "Explicit dependency recorded for change-impact tracking.",
+            created_by_id=user.id,
+        )
+        db.add(link)
+        cls._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type="dependency_link_added",
+            summary=f"Linked {link.source_label} [{link.link_type}] -> {link.target_label}.",
+        )
+        db.commit()
+        db.refresh(link)
+        return link
+
+    @classmethod
+    def update_link(
+        cls,
+        db: Session,
+        project: Project,
+        link_id: str,
+        user: User,
+        payload: RequirementLinkUpdate,
+    ) -> RequirementLink:
+        link = (
+            db.query(RequirementLink)
+            .filter(RequirementLink.id == link_id, RequirementLink.project_id == project.id)
+            .first()
+        )
+        if not link:
+            raise NotFoundError("Dependency link")
+        if payload.status is not None:
+            if payload.status != "rejected":
+                other_links = [l for l in cls.list_links(db, project) if l.id != link.id]
+                labels = DependencyGraphService.build_label_lookup(project)
+                cycle = DependencyGraphService.detect_cycle(
+                    other_links,
+                    link.source_type,
+                    link.source_id,
+                    link.target_type,
+                    link.target_id,
+                    link.link_type,
+                    label_lookup=labels,
+                )
+                if cycle:
+                    raise BadRequestError(
+                        f"Cannot restore link: creates circular dependency ({' -> '.join(cycle)})."
+                    )
+            link.status = payload.status
+        if payload.reason is not None:
+            link.reason = payload.reason.strip()
+        cls._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type="dependency_link_updated",
+            summary=f"Dependency link {link.source_label} -> {link.target_label} marked {link.status}.",
+        )
+        db.commit()
+        db.refresh(link)
+        return link
+
+    @classmethod
+    def delete_link(
+        cls, db: Session, project: Project, link_id: str, user: User
+    ) -> None:
+        link = (
+            db.query(RequirementLink)
+            .filter(RequirementLink.id == link_id, RequirementLink.project_id == project.id)
+            .first()
+        )
+        if not link:
+            raise NotFoundError("Dependency link")
+        summary = f"Removed dependency link {link.source_label} -> {link.target_label}."
+        db.delete(link)
+        cls._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type="dependency_link_removed",
+            summary=summary,
+        )
+        db.commit()
+
+    @classmethod
+    def preview_requirement_impact(
+        cls, db: Session, project: Project, requirement_id: str
+    ) -> ImpactPreviewResponse:
+        req = (
+            db.query(Requirement)
+            .filter(Requirement.id == requirement_id, Requirement.project_id == project.id)
+            .first()
+        )
+        if not req:
+            raise NotFoundError("Requirement")
+        links = cls.list_links(db, project)
+        labels = DependencyGraphService.build_label_lookup(project)
+        impacts = DependencyGraphService.traverse_downstream_impact(
+            links, "requirement", req.id, label_lookup=labels, max_depth=4
+        )
+        return ImpactPreviewResponse(
+            trigger_id=req.id,
+            trigger_label=f"{req.code}: {req.title}",
+            affected_count=len(impacts),
+            impacts=impacts,
+        )
+
+    @classmethod
+    def list_impact_flags(cls, db: Session, project: Project) -> list[ImpactFlag]:
+        return (
+            db.query(ImpactFlag)
+            .filter(ImpactFlag.project_id == project.id)
+            .order_by(ImpactFlag.created_at.desc())
+            .all()
+        )
+
+    @classmethod
+    def resolve_impact_flag(
+        cls,
+        db: Session,
+        project: Project,
+        flag_id: str,
+        user: User,
+        payload: ImpactFlagUpdate,
+    ) -> ImpactFlag:
+        flag = (
+            db.query(ImpactFlag)
+            .filter(ImpactFlag.id == flag_id, ImpactFlag.project_id == project.id)
+            .first()
+        )
+        if not flag:
+            raise NotFoundError("Impact flag")
+        flag.status = payload.status
+        flag.resolved_at = utcnow() if payload.status in {"resolved", "dismissed"} else None
+
+        if flag.target_type == "brief_section" and project.brief and payload.status in {"resolved", "dismissed"}:
+            remaining = (
+                db.query(ImpactFlag)
+                .filter(
+                    ImpactFlag.project_id == project.id,
+                    ImpactFlag.target_type == "brief_section",
+                    ImpactFlag.target_id == flag.target_id,
+                    ImpactFlag.id != flag.id,
+                    ImpactFlag.status == "open",
+                )
+                .count()
+            )
+            if remaining == 0:
+                pending = dict(project.brief.pending_sync_updates or {})
+                notices = dict(pending.get("_impact_notices") or {})
+                notices.pop(flag.target_id, None)
+                pending["_impact_notices"] = notices
+                project.brief.pending_sync_updates = pending
+
+        cls._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type="impact_flag_updated",
+            summary=f"Marked impact on {flag.target_label} as {payload.status}.",
+        )
+        db.commit()
+        db.refresh(flag)
+        return flag
+
+    @classmethod
+    def list_requirement_versions(
+        cls, db: Session, project: Project
+    ) -> list[RequirementVersion]:
+        return (
+            db.query(RequirementVersion)
+            .filter(RequirementVersion.project_id == project.id)
+            .order_by(RequirementVersion.created_at.desc())
+            .all()
+        )
+
+    @classmethod
+    def list_history(
+        cls, project: Project, view_mode: str = "customer"
+    ) -> list[ActivityLog]:
+        items = list(project.activities or [])
+        if view_mode == "customer":
+            internal_events = {
+                "clarification_mode_changed",
+                "interaction_preferences_updated",
+                "brief_exported_pdf",
+                "dependency_link_added",
+                "dependency_link_updated",
+                "dependency_link_removed",
+            }
+            return [a for a in items if a.action_type not in internal_events]
+        return items

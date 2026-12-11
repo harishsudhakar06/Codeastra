@@ -28,7 +28,7 @@ import { PreferencesBar } from "./PreferencesBar";
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
   const { t } = useI18n();
-  const { projects, activeProjectId, setActiveProjectId, unreadNotifications } =
+  const { projects, activeProjectId, setActiveProjectId, unreadNotifications, technicalView, setTechnicalView } =
     useProjectWorkspace();
   const { projectId: routeProjectId } = useParams();
   const location = useLocation();
@@ -348,15 +348,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <PreferencesBar compact />
+            {activeProject && (
+              <div
+                role="group"
+                aria-label="Detail view toggle"
+                style={{
+                  display: "inline-flex",
+                  borderRadius: 8,
+                  border: "1px solid var(--border-subtle)",
+                  overflow: "hidden",
+                  background: "var(--bg-page)",
+                }}
+              >
+                <button
+                  type="button"
+                  className={`btn btn-sm ${!technicalView ? "btn-primary" : "btn-ghost"}`}
+                  style={{ borderRadius: 0, minHeight: 34, padding: "4px 10px" }}
+                  onClick={() => setTechnicalView(false)}
+                >
+                  Customer view
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${technicalView ? "btn-primary" : "btn-ghost"}`}
+                  style={{ borderRadius: 0, minHeight: 34, padding: "4px 10px" }}
+                  onClick={() => setTechnicalView(true)}
+                >
+                  Technical view
+                </button>
+              </div>
+            )}
 
-            <Link
-              to="/app/projects/new"
-              className="btn btn-primary btn-sm"
-            >
-              <FilePlus2 size={15} />
-              <span>{t("topNewProject")}</span>
-            </Link>
+            <PreferencesBar compact />
 
             <Link
               to="/app/notifications"

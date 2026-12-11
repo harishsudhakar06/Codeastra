@@ -448,6 +448,78 @@ export interface FindingsBulkAcceptResult {
   message: string;
 }
 
+export type NodeType = "requirement" | "decision" | "deliverable" | "brief_section";
+export type LinkType = "depends_on" | "requires" | "implements" | "informs" | "blocks";
+export type LinkStatus = "proposed" | "confirmed" | "rejected";
+
+export interface RequirementLink {
+  id: string;
+  project_id: string;
+  source_type: NodeType | string;
+  source_id: string;
+  source_label: string;
+  target_type: NodeType | string;
+  target_id: string;
+  target_label: string;
+  link_type: LinkType | string;
+  origin: string;
+  status: LinkStatus | string;
+  reason: string;
+  created_by_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RequirementVersion {
+  id: string;
+  project_id: string;
+  requirement_id: string;
+  requirement_code: string;
+  version_number: number;
+  action: "created" | "updated" | "status_changed" | "deleted" | string;
+  title: string;
+  description: string;
+  status: string;
+  priority: string;
+  changed_by_id: string | null;
+  changed_by_name: string;
+  change_summary: string;
+  created_at: string;
+}
+
+export interface ImpactFlag {
+  id: string;
+  project_id: string;
+  trigger_requirement_id: string | null;
+  trigger_code: string;
+  target_type: NodeType | string;
+  target_id: string;
+  target_label: string;
+  severity_flag: "review_needed" | "possibly_affected" | string;
+  path_json: Array<Record<string, unknown>>;
+  path_explanation: string;
+  status: "open" | "resolved" | "dismissed" | string;
+  created_at: string;
+  resolved_at: string | null;
+}
+
+export interface ImpactPreviewItem {
+  target_type: string;
+  target_id: string;
+  target_label: string;
+  severity_flag: "review_needed" | "possibly_affected" | string;
+  depth: number;
+  path_json: Array<Record<string, unknown>>;
+  path_explanation: string;
+}
+
+export interface ImpactPreview {
+  trigger_id: string;
+  trigger_label: string;
+  affected_count: number;
+  impacts: ImpactPreviewItem[];
+}
+
 export interface ProjectDetail extends ProjectSummary {
   requests: ProjectRequestDoc[];
   requirements: Requirement[];
@@ -456,6 +528,9 @@ export interface ProjectDetail extends ProjectSummary {
   deliverables: Deliverable[];
   brief: ProjectBrief | null;
   activities: ActivityLog[];
+  links?: RequirementLink[];
+  requirement_versions?: RequirementVersion[];
+  impact_flags?: ImpactFlag[];
 }
 
 export interface RequestDiffItem {

@@ -14,7 +14,12 @@ import type {
   Finding,
   FindingsBulkAcceptResult,
   ForgotPasswordResponse,
+  ImpactFlag,
+  ImpactPreview,
   InvitePreview,
+  LinkStatus,
+  LinkType,
+  NodeType,
   NotificationItem,
   ProjectBrief,
   ProjectBriefRevision,
@@ -26,8 +31,10 @@ import type {
   QuestionStatus,
   RequestPreviewResponse,
   Requirement,
+  RequirementLink,
   RequirementPriority,
   RequirementStatus,
+  RequirementVersion,
   User,
 } from "../types";
 
@@ -274,8 +281,53 @@ export const api = {
       }),
     }),
 
-  getProjectHistory: (projectId: string) =>
-    request<ActivityLog[]>(`/projects/${projectId}/history`),
+  getProjectHistory: (projectId: string, view: "customer" | "developer" = "customer") =>
+    request<ActivityLog[]>(`/projects/${projectId}/history?view=${view}`),
+
+  // Stage 3: Dependencies, Cycle Check & Impact Preview
+  listDependencies: (projectId: string) =>
+    request<RequirementLink[]>(`/projects/${projectId}/dependencies`),
+  createDependency: (
+    projectId: string,
+    payload: {
+      source_type: NodeType;
+      source_id: string;
+      target_type: NodeType;
+      target_id: string;
+      link_type: LinkType;
+      reason?: string;
+    }
+  ) =>
+    request<RequirementLink>(`/projects/${projectId}/dependencies`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateDependency: (
+    projectId: string,
+    linkId: string,
+    payload: { status?: LinkStatus; reason?: string }
+  ) =>
+    request<RequirementLink>(`/projects/${projectId}/dependencies/${linkId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteDependency: (projectId: string, linkId: string) =>
+    request<void>(`/projects/${projectId}/dependencies/${linkId}`, { method: "DELETE" }),
+  listImpactFlags: (projectId: string) =>
+    request<ImpactFlag[]>(`/projects/${projectId}/dependencies/impact`),
+  resolveImpactFlag: (
+    projectId: string,
+    flagId: string,
+    status: "open" | "resolved" | "dismissed"
+  ) =>
+    request<ImpactFlag>(`/projects/${projectId}/dependencies/impact/${flagId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
+  previewRequirementImpact: (projectId: string, reqId: string) =>
+    request<ImpactPreview>(`/projects/${projectId}/dependencies/requirements/${reqId}/preview`),
+  listRequirementVersions: (projectId: string) =>
+    request<RequirementVersion[]>(`/projects/${projectId}/dependencies/versions`),
 
   // Requirements
   createRequirement: (

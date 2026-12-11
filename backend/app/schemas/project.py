@@ -518,6 +518,9 @@ class ProjectDetailResponse(ProjectSummaryResponse):
     deliverables: list[DeliverableResponse] = []
     brief: ProjectBriefResponse | None = None
     activities: list[ActivityLogResponse] = []
+    links: list["RequirementLinkResponse"] = []
+    requirement_versions: list["RequirementVersionResponse"] = []
+    impact_flags: list["ImpactFlagResponse"] = []
 
 
 class AnalysisRunResponse(BaseModel):
@@ -572,6 +575,103 @@ class InvitePreviewResponse(BaseModel):
     role: str
     expires_at: datetime
     invited_by_name: str
+
+
+NodeType = Literal["requirement", "decision", "deliverable", "brief_section"]
+LinkType = Literal["depends_on", "requires", "implements", "informs", "blocks"]
+LinkStatus = Literal["proposed", "confirmed", "rejected"]
+
+
+class RequirementLinkCreate(BaseModel):
+    source_type: NodeType = "requirement"
+    source_id: str = Field(..., min_length=1, max_length=80)
+    target_type: NodeType = "requirement"
+    target_id: str = Field(..., min_length=1, max_length=80)
+    link_type: LinkType = "depends_on"
+    reason: str = Field(default="", max_length=1000)
+
+
+class RequirementLinkUpdate(BaseModel):
+    status: LinkStatus | None = None
+    reason: str | None = Field(default=None, max_length=1000)
+
+
+class RequirementLinkResponse(BaseModel):
+    id: str
+    project_id: str
+    source_type: str
+    source_id: str
+    source_label: str
+    target_type: str
+    target_id: str
+    target_label: str
+    link_type: str
+    origin: str
+    status: str
+    reason: str
+    created_by_id: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class RequirementVersionResponse(BaseModel):
+    id: str
+    project_id: str
+    requirement_id: str
+    requirement_code: str
+    version_number: int
+    action: str
+    title: str
+    description: str
+    status: str
+    priority: str
+    changed_by_id: str | None = None
+    changed_by_name: str
+    change_summary: str
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class ImpactFlagResponse(BaseModel):
+    id: str
+    project_id: str
+    trigger_requirement_id: str | None = None
+    trigger_code: str
+    target_type: str
+    target_id: str
+    target_label: str
+    severity_flag: str
+    path_json: list[dict] = []
+    path_explanation: str
+    status: str
+    created_at: datetime
+    resolved_at: datetime | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class ImpactFlagUpdate(BaseModel):
+    status: Literal["open", "resolved", "dismissed"]
+
+
+class ImpactPreviewItemResponse(BaseModel):
+    target_type: str
+    target_id: str
+    target_label: str
+    severity_flag: str
+    depth: int
+    path_json: list[dict] = []
+    path_explanation: str
+
+
+class ImpactPreviewResponse(BaseModel):
+    trigger_id: str
+    trigger_label: str
+    affected_count: int
+    impacts: list[ImpactPreviewItemResponse] = []
 
 
 class AcceptInviteResponse(BaseModel):

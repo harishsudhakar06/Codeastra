@@ -9,6 +9,8 @@ interface ProjectContextValue {
   setActiveProjectId: (id: string | null) => void;
   unreadNotifications: number;
   loadingProjects: boolean;
+  technicalView: boolean;
+  setTechnicalView: (val: boolean) => void;
   refreshWorkspace: (options?: { silent?: boolean }) => Promise<void>;
   syncProjectSummary: (updated: ProjectSummary) => void;
 }
@@ -23,6 +25,14 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   );
   const [unreadNotifications, setUnreadNotifications] = useState<number>(0);
   const [loadingProjects, setLoadingProjects] = useState<boolean>(false);
+  const [technicalView, setTechnicalViewState] = useState<boolean>(
+    localStorage.getItem("clarityflow_technical_view") === "true"
+  );
+
+  const setTechnicalView = useCallback((val: boolean) => {
+    setTechnicalViewState(val);
+    localStorage.setItem("clarityflow_technical_view", val ? "true" : "false");
+  }, []);
 
   const setActiveProjectId = useCallback((id: string | null) => {
     setActiveProjectIdState(id);
@@ -96,6 +106,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         setActiveProjectId,
         unreadNotifications,
         loadingProjects,
+        technicalView,
+        setTechnicalView,
         refreshWorkspace,
         syncProjectSummary,
       }}

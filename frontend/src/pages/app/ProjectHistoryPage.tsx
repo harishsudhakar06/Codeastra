@@ -1,20 +1,21 @@
-import { History } from "lucide-react";
+import { GitCommitHorizontal, History } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { EmptyState } from "../../components/EmptyState";
 import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
-import type { ActivityLog, ProjectDetail } from "../../types";
+import type { ActivityLog, ProjectDetail, RequirementVersion } from "../../types";
 
 export function ProjectHistoryPage() {
   const { projectId: routeId } = useParams();
   const { t } = useI18n();
-  const { activeProjectId, projects } = useProjectWorkspace();
+  const { activeProjectId, projects, technicalView, setTechnicalView } = useProjectWorkspace();
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
   const activeProject = projects.find((p) => p.id === projectId);
 
   const [logs, setLogs] = useState<ActivityLog[]>([]);
+  const [reqVersions, setReqVersions] = useState<RequirementVersion[]>([]);
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -26,14 +27,20 @@ export function ProjectHistoryPage() {
     }
     setLoading(true);
     setError("");
-    Promise.all([api.getProjectHistory(projectId), api.getProjectDetail(projectId)])
-      .then(([hist, proj]) => {
+    const viewParam = technicalView ? "developer" : "customer";
+    Promise.all([
+      api.getProjectHistory(projectId, viewParam),
+      api.getProjectDetail(projectId),
+      api.listRequirementVersions(projectId),
+    ])
+      .then(([hist, proj, vers]) => {
         setLogs(hist);
         setDetail(proj);
+        setReqVersions(vers);
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load history."))
       .finally(() => setLoading(false));
-  }, [projectId]);
+  }, [projectId, technicalView]);
 
   if (!projectId) {
     return (
@@ -83,7 +90,14 @@ export function ProjectHistoryPage() {
               : "Project version history"}
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setTechnicalView(!technicalView)}
+          >
+            {technicalView ? "Switch to Customer View" : "Show Technical Details"}
+          </button>
           <Link to={`/app/projects/${projectId}/brief`} className="btn btn-secondary btn-sm">
             Project Brief
           </Link>
@@ -99,6 +113,64 @@ export function ProjectHistoryPage() {
         <div className="card">Loading version history...</div>
       ) : (
         <div style={{ display: "grid", gap: 20 }}>
+          {reqVersions.length > 0 && (
+            <div className="card">
+              <div className="card-header">
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <GitCommitHorizontal size={18} color="var(--accent)" />
+                  <h2 className="card-title" style={{ margin: 0 }}>
+                    Requirement Version Snapshots ({reqVersions.length})
+                  </h2>
+                </div>
+                <span className="badge badge-neutral">
+                  {technicalView ? "Full Technical History" : "Customer Milestone Summary"}
+                </span>
+              </div>
+              <div style={{ display: "grid", gap: 10 }}>
+                {reqVersions.slice(0, technicalView ? 60 : 20).map((snap) => (
+                  <div
+                    key={snap.id}
+                    style={{
+                      padding: 12,
+                      borderRadius: 6,
+                      background: "var(--bg-page)",
+                      border: "1px solid var(--border-subtle)",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        {technicalView && <span className="badge badge-neutral mono">{snap.requirement_code} v{snap.version_number}</span>}
+                        <span
+                          className={`badge ${
+                            snap.action === "deleted"
+                              ? "badge-conflicting"
+                              : snap.action === "created"
+                              ? "badge-confirmed"
+                              : "badge-client_selected"
+                          }`}
+                        >
+                          {snap.action.replace("_", " ")}
+                        </span>
+                        <strong>{snap.title}</strong>
+                      </div>
+                      <span className="mono" style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                        {snap.changed_by_name} · {new Date(snap.created_at).toLocaleString()}
+                      </span>
+                    </div>
+                    <div style={{ marginTop: 4, fontSize: "0.84rem", color: "var(--text-secondary)" }}>
+                      {snap.change_summary}
+                    </div>
+                    {technicalView && snap.description && (
+                      <div style={{ marginTop: 6, fontSize: "0.8rem", color: "var(--text-muted)" }}>
+                        Snapshot ({snap.status}, {snap.priority}): {snap.description}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {briefRevisions.length > 0 && (
             <div className="card">
               <div className="card-header">

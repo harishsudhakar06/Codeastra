@@ -68,6 +68,9 @@ def get_project_detail(
         deliverables=project.deliverables,
         brief=project.brief,
         activities=project.activities,
+        links=project.links,
+        requirement_versions=project.requirement_versions,
+        impact_flags=project.impact_flags,
     )
 
 
@@ -167,13 +170,14 @@ def update_workflow_stage(
 def get_project_history(
     project_id: str,
     response: Response,
+    view: str = Query(default="customer", pattern="^(customer|developer)$"),
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ActivityLogResponse]:
     project = ProjectService.get_project_with_access(db, project_id, current_user)
-    items = list(project.activities or [])
+    items = ProjectService.list_history(project, view_mode=view)
     response.headers["X-Total-Count"] = str(len(items))
     sliced = items[offset : offset + limit]
     return [ActivityLogResponse.model_validate(item) for item in sliced]
