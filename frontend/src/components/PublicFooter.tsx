@@ -6,7 +6,7 @@ export function PublicFooter() {
     <footer
       style={{
         borderTop: "1px solid var(--border-subtle)",
-        background: "#FFFFFF",
+        background: "var(--bg-surface)",
         padding: "40px 0",
         marginTop: 48,
       }}

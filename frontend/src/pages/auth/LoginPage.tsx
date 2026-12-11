@@ -34,12 +34,6 @@ export function LoginPage() {
     }
   };
 
-  const fillDemo = (role: "client" | "team") => {
-    setEmail(role === "client" ? "client@clarityflow.demo" : "team@clarityflow.demo");
-    setPassword("ClarityDemo123!");
-    setError("");
-  };
-
   return (
     <div className="auth-shell">
       <PublicNavbar />
@@ -98,44 +92,6 @@ export function LoginPage() {
               {submitting ? t("authSigningIn") : t("authSignInBtn")}
             </button>
           </form>
-
-          <div
-            style={{
-              marginTop: 20,
-              paddingTop: 16,
-              borderTop: "1px solid var(--border-subtle)",
-            }}
-          >
-            <div
-              style={{
-                fontSize: "0.75rem",
-                fontWeight: 700,
-                color: "var(--text-muted)",
-                textTransform: "uppercase",
-                marginBottom: 8,
-              }}
-            >
-              {t("authDemoHeading")}
-            </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ flex: 1 }}
-                onClick={() => fillDemo("client")}
-              >
-                {t("authFillClientDemo")}
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ flex: 1 }}
-                onClick={() => fillDemo("team")}
-              >
-                {t("authFillCollabDemo")}
-              </button>
-            </div>
-          </div>
 
           <p
             style={{
