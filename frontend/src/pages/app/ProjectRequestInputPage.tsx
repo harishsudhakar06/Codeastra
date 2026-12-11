@@ -15,7 +15,7 @@ import { EmptyState } from "../../components/EmptyState";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
 import { ProjectStatusBadge } from "../../components/StatusBadge";
 import { useProjectWorkspace } from "../../context/ProjectContext";
-import type { AnalysisRunResponse, ClarificationMode, ProjectDetail } from "../../types";
+import type { AnalysisRunResponse, ClarificationMode, ProjectDetail, RequestPreviewResponse } from "../../types";
 
 const SAMPLE_PRESETS: Array<{
   id: string;
@@ -114,10 +114,12 @@ export function ProjectRequestInputPage() {
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const [assessmentReady, setAssessmentReady] = useState(false);
   const [error, setError] = useState("");
   const [sampleNotice, setSampleNotice] = useState("");
   const [result, setResult] = useState<AnalysisRunResponse | null>(null);
+  const [previewReport, setPreviewReport] = useState<RequestPreviewResponse | null>(null);
 
   useEffect(() => {
     if (!projectId) return;
@@ -130,6 +132,7 @@ export function ProjectRequestInputPage() {
     setBudgetRange("");
     setError("");
     setResult(null);
+    setPreviewReport(null);
     setSampleNotice("");
     setAssessmentReady(false);
 
@@ -183,31 +186,48 @@ export function ProjectRequestInputPage() {
     const preset = SAMPLE_PRESETS.find((p) => p.id === presetId) || SAMPLE_PRESETS[0];
     setError("");
     setSampleNotice(
-      `Loaded "${preset.label}" sample request into the editor below. Review or edit the text, then click "Run Requirements Intelligence" when ready.`
+      `Loaded "${preset.label}" sample request into the editor below. Review or edit the text, then click "Analyze Request" when ready.`
     );
+    setPreviewReport(null);
     setRawText(preset.raw_text);
     setStakeholderNotes(preset.stakeholder_notes);
     setTargetTimeline(preset.target_timeline);
     setBudgetRange(preset.budget_range);
   };
 
-  const handleAnalyze = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handlePreviewChanges = async () => {
+    if (previewing || analyzing) return;
+    setError("");
+    setSampleNotice("");
+    if (rawText.trim().length < 15) {
+      setError("Please enter at least 15 characters describing the client request before previewing changes.");
+      return;
+    }
+    setPreviewing(true);
+    try {
+      const preview = await api.previewProjectRequest(projectId, {
+        raw_text: rawText,
+        stakeholder_notes: stakeholderNotes,
+        target_timeline: targetTimeline,
+        budget_range: budgetRange,
+        replace_existing: replaceExisting,
+      });
+      setPreviewReport(preview);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to preview request changes.");
+    } finally {
+      setPreviewing(false);
+    }
+  };
+
+  const runSubmitAnalysis = async () => {
     if (analyzing) return;
     setError("");
     setSampleNotice("");
-
-    if (rawText.trim().length < 15) {
-      setError("Please enter at least 15 characters describing the client request before running analysis.");
-      return;
-    }
-
-    // Invalidate access to outdated assessment results while new analysis runs
     setResult(null);
     setAssessmentReady(false);
     setAnalyzing(true);
     try {
-      // Send rawText verbatim so the original client request is preserved exactly
       const res = await api.submitProjectRequest(projectId, {
         raw_text: rawText,
         stakeholder_notes: stakeholderNotes,
@@ -221,6 +241,7 @@ export function ProjectRequestInputPage() {
       await refreshWorkspace();
       const updated = await api.getProjectDetail(projectId);
       setProject(updated);
+      setPreviewReport(null);
       const valid = res.extracted_count > 0 && updated.requirements.length > 0;
       setResult(res);
       setAssessmentReady(valid);
@@ -230,6 +251,25 @@ export function ProjectRequestInputPage() {
     } finally {
       setAnalyzing(false);
     }
+  };
+
+  const handleAnalyze = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (analyzing || previewing) return;
+    setError("");
+    setSampleNotice("");
+
+    if (rawText.trim().length < 15) {
+      setError("Please enter at least 15 characters describing the client request before running analysis.");
+      return;
+    }
+
+    if (project && project.requests.length > 0 && !previewReport) {
+      await handlePreviewChanges();
+      return;
+    }
+
+    await runSubmitAnalysis();
   };
 
   const latestAnalyzedText = project?.requests?.[0]?.raw_text?.trim() || "";
@@ -390,7 +430,10 @@ export function ProjectRequestInputPage() {
                 aria-describedby="req-raw-hint"
                 placeholder="Paste the client's email, RFP excerpt, meeting notes, or rough product idea..."
                 value={rawText}
-                onChange={(e) => setRawText(e.target.value)}
+                onChange={(e) => {
+                  setRawText(e.target.value);
+                  setPreviewReport(null);
+                }}
               />
               <div
                 id="req-raw-hint"
@@ -487,7 +530,10 @@ export function ProjectRequestInputPage() {
                       type="radio"
                       name="reanalysis-mode"
                       checked={!replaceExisting}
-                      onChange={() => setReplaceExisting(false)}
+                      onChange={() => {
+                        setReplaceExisting(false);
+                        setPreviewReport(null);
+                      }}
                     />
                     <span>Compare new request against prior version (track impact)</span>
                   </label>
@@ -496,10 +542,96 @@ export function ProjectRequestInputPage() {
                       type="radio"
                       name="reanalysis-mode"
                       checked={replaceExisting}
-                      onChange={() => setReplaceExisting(true)}
+                      onChange={() => {
+                        setReplaceExisting(true);
+                        setPreviewReport(null);
+                      }}
                     />
                     <span>Replace unconfirmed draft items cleanly</span>
                   </label>
+                </div>
+              </div>
+            )}
+
+            {previewReport && (
+              <div
+                style={{
+                  marginTop: 14,
+                  padding: "14px",
+                  borderRadius: 8,
+                  background: "var(--accent-soft)",
+                  border: "1px solid var(--border-strong)",
+                }}
+              >
+                <div style={{ fontWeight: 700, marginBottom: 8, color: "var(--text-primary)" }}>
+                  Resubmission Change Preview ({replaceExisting ? "Replace unconfirmed drafts" : "Incremental comparison"})
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+                  <span className="badge badge-confirmed">Added: {previewReport.added.length}</span>
+                  <span className="badge badge-ambiguous">Changed: {previewReport.changed.length}</span>
+                  <span className="badge badge-conflicting">Removed: {previewReport.removed.length}</span>
+                  <span className="badge badge-neutral">
+                    Possible duplicates: {previewReport.possible_duplicates.length}
+                  </span>
+                </div>
+                <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)", marginBottom: 10 }}>
+                  {previewReport.protected_kept.length} approved/confirmed item(s) protected (never auto-deleted) ·{" "}
+                  {previewReport.answered_questions_skipped} answered question(s) preserved ·{" "}
+                  {previewReport.sentences_processed}/{previewReport.sentences_total} sentences parsed
+                </div>
+
+                {previewReport.added.length > 0 && (
+                  <div style={{ marginBottom: 8, fontSize: "0.82rem" }}>
+                    <strong>Added:</strong>{" "}
+                    {previewReport.added.slice(0, 6).map((item) => item.title).join(" · ")}
+                    {previewReport.added.length > 6 ? ` (+${previewReport.added.length - 6} more)` : ""}
+                  </div>
+                )}
+                {previewReport.changed.length > 0 && (
+                  <div style={{ marginBottom: 8, fontSize: "0.82rem" }}>
+                    <strong>Changed:</strong>{" "}
+                    {previewReport.changed
+                      .slice(0, 6)
+                      .map((item) => `${item.code ? `${item.code}: ` : ""}${item.new_title}`)
+                      .join(" · ")}
+                    {previewReport.changed.length > 6 ? ` (+${previewReport.changed.length - 6} more)` : ""}
+                  </div>
+                )}
+                {previewReport.removed.length > 0 && (
+                  <div style={{ marginBottom: 8, fontSize: "0.82rem" }}>
+                    <strong>Removed (unconfirmed only):</strong>{" "}
+                    {previewReport.removed.slice(0, 6).map((item) => item.title).join(" · ")}
+                    {previewReport.removed.length > 6 ? ` (+${previewReport.removed.length - 6} more)` : ""}
+                  </div>
+                )}
+                {previewReport.possible_duplicates.length > 0 && (
+                  <div style={{ marginBottom: 10, fontSize: "0.82rem", color: "#92400E" }}>
+                    <strong>Possible duplicates (kept separate for review):</strong>{" "}
+                    {previewReport.possible_duplicates
+                      .slice(0, 4)
+                      .map((d) => `"${d.new_title}" ~ ${d.code || d.existing_title}`)
+                      .join(" · ")}
+                  </div>
+                )}
+
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => void runSubmitAnalysis()}
+                    disabled={analyzing}
+                  >
+                    <Sparkles size={14} />
+                    <span>{analyzing ? "Applying Changes..." : "Confirm & Apply Analysis"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setPreviewReport(null)}
+                    disabled={analyzing}
+                  >
+                    Edit Request Further
+                  </button>
                 </div>
               </div>
             )}
@@ -508,15 +640,33 @@ export function ProjectRequestInputPage() {
           {/* Primary Action */}
           <div className="card">
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
-              <button
-                type="submit"
-                className="btn btn-primary"
-                style={{ padding: "11px 22px", fontSize: "0.95rem" }}
-                disabled={analyzing || loading}
-              >
-                <Sparkles size={16} />
-                <span>{analyzing ? "Analyzing Request..." : "Analyze Request"}</span>
-              </button>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {project && project.requests.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => void handlePreviewChanges()}
+                    disabled={previewing || analyzing || loading}
+                  >
+                    <span>{previewing ? "Comparing Changes..." : "Preview Changes"}</span>
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{ padding: "11px 22px", fontSize: "0.95rem" }}
+                  disabled={analyzing || previewing || loading}
+                >
+                  <Sparkles size={16} />
+                  <span>
+                    {analyzing
+                      ? "Analyzing Request..."
+                      : project && project.requests.length > 0 && !previewReport
+                        ? "Preview & Analyze Changes"
+                        : "Analyze Request"}
+                  </span>
+                </button>
+              </div>
 
               {effectiveAssessmentReady && (
                 <button

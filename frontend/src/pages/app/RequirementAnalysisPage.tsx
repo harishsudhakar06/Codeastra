@@ -1,7 +1,7 @@
 import { Check, Edit3, Eye, GitCompareArrows, HelpCircle, Layers, LayoutGrid, ListChecks, Plus, Sparkles, Trash2 } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api } from "../../api/client";
+import { ApiError, api } from "../../api/client";
 import { IntelligenceScorePanel } from "../../components/CertaintyMeter";
 import { EmptyState } from "../../components/EmptyState";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
@@ -97,6 +97,7 @@ export function RequirementAnalysisPage() {
   const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<"requirements" | "options">("requirements");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [conflictReloadNeeded, setConflictReloadNeeded] = useState(false);
   const [domainCatalog, setDomainCatalog] = useState<DomainCatalogItem[]>([]);
 
   // Inline edit requirement state
@@ -257,18 +258,27 @@ export function RequirementAnalysisPage() {
     if (!editTitle.trim() || !editDesc.trim() || savingEdit) return;
     setSavingEdit(true);
     setError("");
+    setConflictReloadNeeded(false);
     try {
       await api.updateRequirement(project.id, req.id, {
         title: editTitle.trim(),
         description: editDesc.trim(),
         status: editStatus,
+        expected_version: req.version,
       });
       setEditingReqId(null);
       await loadProject({ silent: true });
       void refreshWorkspace({ silent: true });
       setStudioFeedback(`Updated ${req.code} ("${editTitle.trim()}").`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save requirement edit.");
+      if (err instanceof ApiError && err.status === 409) {
+        setConflictReloadNeeded(true);
+        setError(
+          `${err.message} Click "Reload Latest" before saving your edit so concurrent changes are not lost.`
+        );
+      } else {
+        setError(err instanceof Error ? err.message : "Failed to save requirement edit.");
+      }
     } finally {
       setSavingEdit(false);
     }
@@ -920,6 +930,30 @@ export function RequirementAnalysisPage() {
         </div>
       )}
 
+      {error && (
+        <div
+          className="alert alert-error"
+          role="alert"
+          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}
+        >
+          <span>{error}</span>
+          {conflictReloadNeeded && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setError("");
+                setConflictReloadNeeded(false);
+                setEditingReqId(null);
+                void loadProject({ silent: true });
+              }}
+            >
+              Reload Latest
+            </button>
+          )}
+        </div>
+      )}
+
       {studioFeedback && (
         <div className="alert alert-success" role="status">
           {studioFeedback}
@@ -1265,7 +1299,7 @@ export function RequirementAnalysisPage() {
                   <p style={{ margin: 0, fontSize: "0.9rem", color: "var(--text-secondary)", whiteSpace: "pre-line" }}>
                     {req.description}
                   </p>
-                  {req.source_statement && req.source_statement !== req.description && (
+                  {req.source !== "system_suggested" && req.source_statement && req.source_statement !== req.description && (
                     <div style={{ marginTop: 6, fontSize: "0.78rem", color: "var(--text-muted)" }}>
                       <strong>Client Wording:</strong> &ldquo;{req.source_statement}&rdquo;
                     </div>

@@ -149,6 +149,7 @@ class RuleEngine:
         budget_range: str = "",
         project_title: str = "",
         project_summary: str = "",
+        answered_questions: list[dict] | None = None,
     ) -> RuleAnalysisResult:
         combined_text = "\n".join(
             part
@@ -181,11 +182,21 @@ class RuleEngine:
             budget_range=budget_range,
         )
 
-        raw_sentences = self._split_sentences(raw_text, source_label="Client Request")
+        raw_sentences, raw_total, raw_truncated = self._split_sentences_with_stats(
+            raw_text, source_label="Client Request"
+        )
+        notes_total = 0
+        notes_truncated = False
         if stakeholder_notes.strip():
-            raw_sentences.extend(
-                self._split_sentences(stakeholder_notes, source_label="Stakeholder Notes")
+            note_sents, notes_total, notes_truncated = self._split_sentences_with_stats(
+                stakeholder_notes, source_label="Stakeholder Notes"
             )
+            raw_sentences.extend(note_sents)
+        detected_context["input_coverage"] = {
+            "total_sentences": raw_total + notes_total,
+            "sentences_processed": len(raw_sentences),
+            "was_truncated": bool(raw_truncated or notes_truncated),
+        }
 
         requirements: list[ExtractedRequirement] = []
         questions: list[GeneratedQuestion] = []
@@ -486,8 +497,11 @@ class RuleEngine:
                         )
                     )
 
-        # 3. Context-dependent missing-information detection (avoiding irrelevant enterprise spam)
-        # Check if budget or timeline were already captured as explicit unresolved decisions
+        # 3. Context-dependent missing-information detection (avoiding irrelevant enterprise & domain leaks)
+        # Check if budget, timeline, or answered clarification slots were already covered
+        answered_dims, answered_q_norms = self._extract_answered_coverage(answered_questions or [])
+        prereq_covered_dims.update(answered_dims)
+
         unresolved_has_budget = any(
             r.requirement_type == "budget_constraint" and r.status == "unresolved"
             for r in requirements
@@ -517,9 +531,19 @@ class RuleEngine:
                 len(requirements) + 1,
                 explicit_personas=detected_context.get("explicit_personas") or [],
                 project_title=project_title,
+                lowered=lowered,
             )
             requirements.append(m_req)
             questions.append(m_q)
+
+        # Do not re-ask already answered questions (Bug 5d) unless conflicting
+        if answered_q_norms:
+            questions = [
+                q
+                for q in questions
+                if self._normalize_q_key(q.question_text) not in answered_q_norms
+                and not self._is_answered_topic_match(q, answered_questions or [])
+            ]
 
         # 4. System-suggested domain best practices (strictly status='suggested', provenance='suggested')
         seen_suggestion_titles: set[str] = set()
@@ -582,8 +606,9 @@ class RuleEngine:
             score = 0
             hits: list[str] = []
             for kw in profile.keywords:
-                in_title = kw in title_goal_lowered
-                in_text = kw in lowered_all
+                kw_pat = rf"\b{re.escape(kw)}\b" if " " not in kw else re.escape(kw)
+                in_title = bool(re.search(kw_pat, title_goal_lowered))
+                in_text = bool(re.search(kw_pat, lowered_all))
                 if in_title or in_text:
                     hits.append(kw)
                     weight = 2 if kw in profile.strong_keywords else 1
@@ -596,10 +621,32 @@ class RuleEngine:
 
         scored.sort(key=lambda item: item[0], reverse=True)
 
+        def _filter_compatible_secondaries(primary_prof: DomainProfile, items: list[tuple[int, DomainProfile, list[str]]]) -> list[DomainProfile]:
+            p_low = primary_prof.name.lower()
+            is_medical = any(k in p_low for k in ("health", "hospital", "clinic"))
+            out: list[DomainProfile] = []
+            for sc, p, _ in items:
+                if p.name == primary_prof.name:
+                    continue
+                if is_medical and any(k in p.name.lower() for k in ("bookstore", "e-commerce", "library")):
+                    # Avoid leaking retail bookstore/catalog dimensions onto clinical portals ("book appointments")
+                    continue
+                if "robot" in p.name.lower() and not self._has_robot_context(lowered_all):
+                    continue
+                if sc >= max(3, (scored[0][0] // 4) if scored else 3):
+                    out.append(p)
+                if len(out) >= 3:
+                    break
+            return out
+
         if explicit_domain and explicit_domain != "Auto-detect":
             primary = resolve_domain_profile(explicit_domain)
-            hits = [kw for kw in primary.keywords if kw in lowered_all]
-            secondaries = [p for _, p, _ in scored if p.name != primary.name][:3]
+            hits = [
+                kw
+                for kw in primary.keywords
+                if re.search(rf"\b{re.escape(kw)}\b" if " " not in kw else re.escape(kw), lowered_all)
+            ]
+            secondaries = _filter_compatible_secondaries(primary, scored)
             evidence = [
                 f"User selected domain '{primary.name}'.",
                 f"Supporting keywords matched: {', '.join(hits[:8]) or 'explicit domain override'}.",
@@ -615,11 +662,7 @@ class RuleEngine:
             )
 
         best_score, best_profile, best_hits = scored[0]
-        secondaries = [
-            p
-            for sc, p, _ in scored[1:4]
-            if sc >= max(3, best_score // 4)
-        ]
+        secondaries = _filter_compatible_secondaries(best_profile, scored[1:])
         confidence = min(0.96, round(0.55 + min(0.41, best_score * 0.025), 2))
         evidence = [
             f"Primary domain '{best_profile.name}' scored {best_score} based on matched terms: {', '.join(best_hits[:8])}.",
@@ -784,7 +827,123 @@ class RuleEngine:
         }
 
     @staticmethod
-    def _split_sentences(text: str, source_label: str) -> list[tuple[str, str]]:
+    def _has_robot_context(lowered: str) -> bool:
+        return bool(
+            re.search(
+                r"\b(robot|robots|robotics|autonomous\s+(?:mobile\s+)?(?:robot|robots|bot|bots|delivery\s+unit)|amr|agv|quadruped|lidar)\b",
+                lowered,
+            )
+        )
+
+    @staticmethod
+    def _has_negated_payment(lowered: str) -> bool:
+        return bool(
+            re.search(
+                r"\b(no|not|without|never|exclude|excluding|disable|offline[\s-]only)\b(?:\s+\w+){0,4}\s+(?:online\s+)?(?:payment|payments|card|gateway|checkout|upi)\b",
+                lowered,
+            )
+        )
+
+    @staticmethod
+    def _is_hint_or_meaningless(sentence: str) -> bool:
+        s = sentence.strip()
+        low = re.sub(r"\s+", " ", s.lower()).strip(" .,:;!?-")
+        if not low:
+            return True
+        hint_phrases = (
+            "any additional information about the client",
+            "any additional information about client",
+            "additional information about the client or project",
+            "optional background",
+            "optional: current manual workflow",
+            "enter your client request",
+            "paste an unstructured client request",
+            "describe your project here",
+            "type here",
+            "insert description",
+            "add details here",
+            "sample placeholder",
+            "lorem ipsum",
+        )
+        if any(phrase in low for phrase in hint_phrases):
+            return True
+        if low.startswith(("optional:", "hint:", "note to user:", "placeholder:")):
+            return True
+        if re.match(r"^(n/?a|none|nil|nothing|null|tbd|todo|test|testing|ok|yes|no|hello|hi)$", low):
+            return True
+        # Require at least 2 letter-containing words using Unicode word matching (supports Tamil & non-ASCII cleanly)
+        words = [w for w in re.findall(r"[^\W\d_]+", s, flags=re.UNICODE) if len(w) >= 2]
+        if len(words) < 2:
+            return True
+        # Reject repetitive keyboard mash / repeated single token
+        if len(words) >= 3 and len({w.lower() for w in words}) == 1:
+            return True
+        return False
+
+    @staticmethod
+    def _normalize_q_key(text: str) -> str:
+        return re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
+
+    @classmethod
+    def _extract_answered_coverage(cls, answered_questions: list[dict]) -> tuple[set[str], set[str]]:
+        dims: set[str] = set()
+        norms: set[str] = set()
+        for q in answered_questions:
+            if q.get("status") not in {"answered", "approved", "not_applicable"}:
+                continue
+            q_text = str(q.get("question_text", "") or "")
+            q_cat = str(q.get("category", "") or "").lower()
+            norms.add(cls._normalize_q_key(q_text))
+            ql = q_text.lower()
+            if "payment" in ql or "gateway" in ql or "billing provider" in ql:
+                dims.add("payment_provider")
+            if "budget" in ql or q_cat == "budget":
+                dims.add("budget")
+            if "launch date" in ql or "timeline" in ql or "deadline" in ql or q_cat == "timeline":
+                dims.add("timeline")
+            if "authenticate" in ql or "login" in ql or q_cat == "users":
+                dims.add("auth_roles")
+            if "hosted" in ql or "deployment" in ql:
+                dims.add("deployment")
+            if "emr" in ql or "ehr" in ql or "video consultation" in ql:
+                dims.add("ehr_telehealth")
+            if "catalog" in ql or "how many" in ql:
+                dims.add("catalog_size")
+            if "who will manage" in ql or "who updates" in ql:
+                dims.add("content_ownership")
+            if "receive their" in ql or "delivery" in ql or "pickup" in ql:
+                dims.add("fulfillment")
+            if "equipment" in ql or "sensor" in ql:
+                dims.add("equipment_parameters")
+            if "fault conditions" in ql or "alert" in ql:
+                dims.add("alert_rules")
+            if "24/7" in ql or "shifts" in ql:
+                dims.add("operating_conditions")
+            if "dimensions" in ql or "aspect ratio" in ql:
+                dims.add("design_dimensions")
+            if "exact text copy" in ql:
+                dims.add("copy_content")
+            if "logos" in ql or "brand" in ql:
+                dims.add("brand_assets")
+            if "displayed or distributed" in ql:
+                dims.add("usage_destination")
+        return dims, norms
+
+    @classmethod
+    def _is_answered_topic_match(cls, candidate_q: GeneratedQuestion, answered_questions: list[dict]) -> bool:
+        c_tokens = {w for w in cls._normalize_q_key(candidate_q.question_text).split() if len(w) >= 4}
+        if not c_tokens:
+            return False
+        for aq in answered_questions:
+            if aq.get("status") not in {"answered", "approved", "not_applicable"}:
+                continue
+            a_tokens = {w for w in cls._normalize_q_key(str(aq.get("question_text", ""))).split() if len(w) >= 4}
+            if a_tokens and len(c_tokens & a_tokens) >= max(3, int(0.65 * min(len(c_tokens), len(a_tokens)))):
+                return True
+        return False
+
+    @classmethod
+    def _split_sentences_with_stats(cls, text: str, source_label: str) -> tuple[list[tuple[str, str]], int, bool]:
         lines = [line.strip(" \t•-*") for line in text.splitlines() if line.strip()]
         sentences: list[tuple[str, str]] = []
         sent_idx = 0
@@ -793,13 +952,33 @@ class RuleEngine:
             parts = re.split(r"(?<=[.!?])\s+|;\s+", cleaned_line)
             for part in parts:
                 p = part.strip()
-                if len(p) >= 10:
+                if len(p) >= 10 and not cls._is_hint_or_meaningless(p):
                     sent_idx += 1
                     sentences.append((p, f"{source_label} · Sentence {sent_idx}"))
-        return sentences[:250]
+        max_sentences = 2000
+        was_truncated = len(sentences) > max_sentences
+        return sentences[:max_sentences], len(sentences), was_truncated
+
+    @classmethod
+    def _split_sentences(cls, text: str, source_label: str) -> list[tuple[str, str]]:
+        items, _, _ = cls._split_sentences_with_stats(text, source_label)
+        return items
 
     def _decompose_sentence(self, sentence: str, location: str) -> list[dict]:
         low = sentence.lower()
+
+        # 0. Explicit negative payment constraint ("no online payment", "without card payment")
+        if self._has_negated_payment(low):
+            return [
+                {
+                    "title": "Constraint: No Online Payment Processing",
+                    "description": sentence,
+                    "category": "constraint",
+                    "requirement_type": "constraint",
+                    "stakeholder_role": self._extract_actor(sentence) or "Project Sponsor / Client",
+                    "rationale": "Client explicitly excluded online payment processing.",
+                }
+            ]
 
         # 1. Check unresolved decisions first (and decompose combined budget + launch date!)
         if UNRESOLVED_DECISION_REGEX.search(low):
@@ -838,7 +1017,7 @@ class RuleEngine:
                         "options": [
                             "4–6 weeks (MVP ready for pilot)",
                             "8–12 weeks (full release)",
-                            "Fixed campus event date (to be confirmed)",
+                            "Custom target launch window (to be confirmed)",
                         ],
                     },
                 ]
@@ -1292,7 +1471,25 @@ class RuleEngine:
             "maintenance_monitoring": ("diagnostic", "telemetry alert", "preventive maintenance", "fleet health"),
         }
 
-        # Context guards prevent irrelevant enterprise spam on single-org / simple web apps!
+        # Context guards prevent irrelevant enterprise & domain-leak spam!
+        has_robot = self._has_robot_context(lowered)
+        payment_negated = self._has_negated_payment(lowered)
+        robot_dimensions = {
+            "indoor_localization",
+            "obstacle_navigation",
+            "battery_charging",
+            "payload_mechanical",
+            "stairs_elevators",
+            "pedestrian_safety",
+            "emergency_behavior",
+            "weather_limits",
+            "fleet_scaling",
+            "maintenance_monitoring",
+        }
+        primary_low = profiles[0].name.lower() if profiles else ""
+        is_medical_primary = any(k in primary_low for k in ("health", "hospital", "clinic"))
+        retail_only_dimensions = {"catalog_size", "content_ownership", "fulfillment"}
+
         multi_org_signal = any(
             k in lowered
             for k in (
@@ -1345,11 +1542,18 @@ class RuleEngine:
         missing: list[str] = []
         seen_dims: set[str] = set(already_covered)
 
-        for prof in profiles:
+        for prof_idx, prof in enumerate(profiles):
             for dim in prof.required_dimensions:
                 if dim in seen_dims:
                     continue
                 seen_dims.add(dim)
+
+                if dim in robot_dimensions and not has_robot:
+                    continue
+                if dim == "payment_provider" and payment_negated:
+                    continue
+                if dim in retail_only_dimensions and prof_idx > 0 and is_medical_primary:
+                    continue
 
                 if dim == "timeline" and target_timeline.strip():
                     continue
@@ -1370,10 +1574,12 @@ class RuleEngine:
                 if keywords and not any(kw in lowered for kw in keywords):
                     missing.append(dim)
 
-        # Cross-domain checks ONLY when contextual evidence exists
+        # Cross-domain checks ONLY when contextual evidence exists and NOT negated
         if (
-            any(kw in lowered for kw in ("payment", "billing", "payout", "checkout", "co-pay", "ticket fee", "buy books", "purchase"))
+            not payment_negated
+            and any(kw in lowered for kw in ("payment", "billing", "payout", "checkout", "co-pay", "ticket fee", "buy books", "purchase"))
             and "payment_provider" not in missing
+            and "payment_provider" not in seen_dims
             and not any(kw in lowered for kw in checks["payment_provider"])
         ):
             missing.append("payment_provider")
@@ -1397,6 +1603,7 @@ class RuleEngine:
         index: int,
         explicit_personas: list[str] | None = None,
         project_title: str = "",
+        lowered: str = "",
     ) -> tuple[ExtractedRequirement, GeneratedQuestion]:
         roles_list = [r for r in (explicit_personas or []) if r and "unspecified" not in r.lower()]
         if not roles_list:
@@ -1404,6 +1611,13 @@ class RuleEngine:
         roles_str = ", ".join(roles_list[:4])
         auth_primary_role = roles_list[0] if roles_list else "End Users"
         auth_admin_roles = ", ".join(roles_list[1:3]) if len(roles_list) > 1 else "Staff & Administrators"
+        is_bookstore = (
+            "bookstore" in profile.name.lower()
+            or "librar" in profile.name.lower()
+            or any(k in lowered for k in ("bookstore", "bookshop", "buy books", "purchase books", "isbn"))
+        )
+        item_noun = "books" if is_bookstore else "products or items"
+        listing_noun = "book listings" if is_bookstore else "catalogue items"
 
         # (title, desc, cat, prio, q_text, q_cat, options, gap_type)
         templates = {
@@ -1431,7 +1645,7 @@ class RuleEngine:
                 [
                     "4–6 weeks MVP",
                     "8–12 weeks full launch",
-                    "Aligned to upcoming campus event date (TBD)",
+                    "Flexible target milestone (to be confirmed)",
                 ],
                 "required_missing",
             ),
@@ -1451,14 +1665,14 @@ class RuleEngine:
             ),
             "deployment": (
                 "Technical Decision: Hosting & Deployment Environment",
-                "Target hosting platform (cloud vs campus servers) is a technical implementation decision not yet chosen.",
+                "Target hosting platform (managed cloud vs private server) is a technical implementation decision not yet chosen.",
                 "non_functional",
                 "low",
                 "Where should the application be hosted once ready?",
                 "technical_decision",
                 [
                     "Managed cloud hosting (Docker / Render / AWS)",
-                    "College internal server / VPC",
+                    "Private server / dedicated VPC",
                     "No preference — recommend standard containerized setup",
                 ],
                 "technical_decision",
@@ -1593,8 +1807,8 @@ class RuleEngine:
                 "How will recipients verify identity and unlock the delivery compartment?",
                 "scope",
                 [
-                    "One-time PIN / QR code sent to student/recipient app",
-                    "Campus NFC/RFID student ID tap on robot reader",
+                    "One-time PIN / QR code sent to recipient",
+                    "Authorized NFC/RFID badge tap on receiver",
                     "Manual operator release for restricted deliveries",
                 ],
                 "required_missing",
@@ -1634,7 +1848,7 @@ class RuleEngine:
                 "performance",
                 [
                     "Pilot fleet (3–5 robots, up to 20 simultaneous orders)",
-                    "Campus-wide fleet (15+ robots, priority queue & SLA throttling)",
+                    "Full facility fleet (15+ robots, priority queue & SLA throttling)",
                 ],
                 "optional_decision",
             ),
@@ -1653,32 +1867,32 @@ class RuleEngine:
             ),
             "catalog_size": (
                 "Missing Specification: Catalogue Volume & Categories",
-                "Approximate number of books/products and browsing categories is unspecified.",
+                f"Approximate number of {item_noun} and browsing categories is unspecified.",
                 "functional",
                 "medium",
-                "Approximately how many books or products will the store manage at launch?",
+                f"Approximately how many {item_noun} will the platform manage at launch?",
                 "scope",
-                ["Under 100 items (small curated shop)", "100–2,000 items (standard store)", "2,000+ items with search & filters"],
+                ["Under 100 items (small curated catalogue)", "100–2,000 items (standard catalogue)", "2,000+ items with search & filters"],
                 "required_missing",
             ),
             "content_ownership": (
-                "Missing Specification: Catalogue Ownership & Store Administration",
-                "Who adds, edits, and maintains book/product listings and stock counts is unstated.",
+                "Missing Specification: Catalogue Ownership & Operations Administration",
+                f"Who adds, edits, and maintains {listing_noun} and stock counts is unstated.",
                 "user_role",
                 "high",
-                "Who will manage book listings, pricing updates, and order fulfillment on the website?",
+                f"Who will manage {listing_noun}, pricing updates, and order fulfillment?",
                 "users",
-                ["Shop owner / store administrator via admin dashboard", "Multiple staff members with role permissions", "Automated inventory import (CSV/Excel)"],
+                ["Store administrator via admin dashboard", "Multiple staff members with role permissions", "Automated inventory import (CSV/Excel)"],
                 "required_missing",
             ),
             "fulfillment": (
-                "Missing Specification: Order Delivery vs. Store Collection",
-                "How customers receive ordered items (shipping, local delivery, or in-store pickup) is unspecified.",
+                "Missing Specification: Order Delivery vs. Collection",
+                "How customers receive ordered items (shipping, local delivery, or pickup) is unspecified.",
                 "functional",
                 "high",
-                "How will customers receive their purchased books or orders?",
+                f"How will customers receive their {item_noun}?",
                 "scope",
-                ["In-store / campus pickup only", "Local delivery + in-store pickup", "Full courier shipping integration"],
+                ["Pickup at counter only", "Local delivery + pickup", "Full courier shipping integration"],
                 "required_missing",
             ),
             "learning_activities": (

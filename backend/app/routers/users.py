@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.core.security import get_current_user
+from app.core.security import get_current_user, get_current_user_and_jti
 from app.database import get_db
 from app.models.user import User
 from app.schemas.auth import ChangePasswordRequest, ProfileUpdateRequest, UserResponse
@@ -23,8 +23,9 @@ def update_profile(
 @router.post("/change-password")
 def change_password(
     payload: ChangePasswordRequest,
-    current_user: User = Depends(get_current_user),
+    user_and_jti: tuple[User, str] = Depends(get_current_user_and_jti),
     db: Session = Depends(get_db),
 ) -> dict:
-    AuthService.change_password(db, current_user, payload)
+    current_user, jti = user_and_jti
+    AuthService.change_password(db, current_user, payload, current_jti=jti)
     return {"message": "Password updated successfully."}

@@ -117,6 +117,7 @@ class ProjectUpdate(BaseModel):
     custom_domain: str | None = Field(default=None, max_length=120)
     summary: str | None = Field(default=None, max_length=2000)
     status: ProjectStatus | None = None
+    expected_version: int | None = None
 
 
 class ProjectRequestCreate(BaseModel):
@@ -161,6 +162,7 @@ class RequirementUpdate(BaseModel):
     priority: RequirementPriority | None = None
     status: RequirementStatus | None = None
     rationale: str | None = Field(default=None, max_length=1000)
+    expected_version: int | None = None
 
 
 class RequirementResponse(BaseModel):
@@ -187,6 +189,7 @@ class RequirementResponse(BaseModel):
     dependencies: list[str] = []
     conflict_with_id: str | None
     confidence: float
+    version: int = 1
     created_at: datetime
     updated_at: datetime
 
@@ -277,6 +280,7 @@ class DeliverableResponse(BaseModel):
     estimated_effort: str = ""
     source: str
     due_label: str
+    version: int = 1
     created_at: datetime
     updated_at: datetime
 
@@ -297,6 +301,7 @@ class ProjectBriefUpdate(BaseModel):
     mark_reviewed: bool | None = None
     is_autosave: bool = False
     change_summary: str | None = Field(default=None, max_length=400)
+    expected_version: int | None = None
 
 
 class ProjectBriefRevisionResponse(BaseModel):
@@ -440,6 +445,9 @@ class ProjectSummaryResponse(BaseModel):
     detected_context: dict
     owner_id: str
     assigned_team_id: str | None
+    my_role: str = "owner"
+    version: int = 1
+    deleted_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
     confirmed_count: int = 0
@@ -481,6 +489,78 @@ class AnalysisRunResponse(BaseModel):
     deliverables_generated: int
     certainty_score: int
     nlp_pipeline_mode: str
+    diff_report: dict | None = None
+
+
+class ProjectMemberResponse(BaseModel):
+    id: str
+    project_id: str
+    user_id: str
+    full_name: str
+    email: str
+    role: str
+    invited_by_id: str | None = None
+    created_at: datetime
+
+
+class InviteCreateRequest(BaseModel):
+    role: Literal["developer"] = "developer"
+    expires_hours: int = Field(default=72, ge=1, le=720)
+
+
+class InviteResponse(BaseModel):
+    id: str
+    project_id: str
+    role: str
+    expires_at: datetime
+    used_at: datetime | None = None
+    used_by_id: str | None = None
+    created_at: datetime
+    invite_token: str | None = None
+    invite_url: str | None = None
+
+
+class InvitePreviewResponse(BaseModel):
+    project_id: str
+    project_title: str
+    domain: str
+    role: str
+    expires_at: datetime
+    invited_by_name: str
+
+
+class AcceptInviteResponse(BaseModel):
+    project_id: str
+    project_title: str
+    role: str
+    message: str
+
+
+class RequestDiffItem(BaseModel):
+    code: str | None = None
+    title: str
+    status: str
+    priority: str
+    reason: str = ""
+
+
+class RequestDiffChangeItem(BaseModel):
+    code: str | None = None
+    existing_title: str
+    new_title: str
+    detail: str
+
+
+class RequestPreviewResponse(BaseModel):
+    added: list[RequestDiffItem] = []
+    changed: list[RequestDiffChangeItem] = []
+    removed: list[RequestDiffItem] = []
+    possible_duplicates: list[RequestDiffChangeItem] = []
+    protected_kept: list[RequestDiffItem] = []
+    answered_questions_skipped: int = 0
+    sentences_total: int = 0
+    sentences_processed: int = 0
+    was_truncated: bool = False
 
 
 class DashboardResponse(BaseModel):

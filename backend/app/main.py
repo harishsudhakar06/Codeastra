@@ -15,6 +15,7 @@ from app.routers import (
     dashboard,
     deliverables,
     health,
+    invites,
     notifications,
     projects,
     requirements,
@@ -66,7 +67,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
-    expose_headers=["Content-Disposition"],
+    expose_headers=["Content-Disposition", "X-Total-Count", "X-Current-Version", "Retry-After"],
 )
 
 API_PREFIX = "/api/v1"
@@ -80,6 +81,7 @@ app.include_router(clarifications.router, prefix=API_PREFIX)
 app.include_router(deliverables.router, prefix=API_PREFIX)
 app.include_router(briefs.router, prefix=API_PREFIX)
 app.include_router(notifications.router, prefix=API_PREFIX)
+app.include_router(invites.router, prefix=API_PREFIX)
 
 FRONTEND_DIST = _resolve_frontend_dist()
 

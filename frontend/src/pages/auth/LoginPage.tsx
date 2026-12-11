@@ -19,13 +19,11 @@ export function LoginPage() {
     setError("");
     setSubmitting(true);
     try {
-      const user = await login(email, password);
-      if (redirectFrom && redirectFrom.startsWith("/app")) {
+      await login(email, password);
+      if (redirectFrom && (redirectFrom.startsWith("/app") || redirectFrom.startsWith("/invite/"))) {
         navigate(redirectFrom, { replace: true });
       } else {
-        navigate(user.role === "team" ? "/app/team-dashboard" : "/app/client-dashboard", {
-          replace: true,
-        });
+        navigate("/app/client-dashboard", { replace: true });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to sign in.");
@@ -132,7 +130,7 @@ export function LoginPage() {
                 style={{ flex: 1 }}
                 onClick={() => fillDemo("team")}
               >
-                Fill Team Demo
+                Fill Collaborator Demo
               </button>
             </div>
           </div>
@@ -146,7 +144,7 @@ export function LoginPage() {
             }}
           >
             New to ClarityFlow?{" "}
-            <Link to="/register" style={{ color: "var(--accent)", fontWeight: 600 }}>
+            <Link to="/register" state={{ from: redirectFrom }} style={{ color: "var(--accent)", fontWeight: 600 }}>
               Create an account
             </Link>
           </p>

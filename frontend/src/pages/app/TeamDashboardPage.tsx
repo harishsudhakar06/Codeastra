@@ -62,9 +62,9 @@ export function TeamDashboardPage() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Project Team Dashboard</h1>
+          <h1 className="page-title">Shared With Me (Invited Projects)</h1>
           <p className="page-subtitle">
-            Triage incoming client scopes, resolve conflicts & ambiguities, and finalize project briefs.
+            Projects where you were invited as a developer or stakeholder collaborator. Global team access is disabled — only invited memberships appear here.
           </p>
         </div>
         <Link to="/app/projects/new" className="btn btn-primary">
@@ -75,7 +75,7 @@ export function TeamDashboardPage() {
 
       <div className="stats-grid">
         <StatCard
-          label="Total Projects"
+          label="Shared Projects"
           value={data.total_projects}
           icon={FolderKanban}
           tone="accent"
@@ -140,22 +140,32 @@ export function TeamDashboardPage() {
       <div className="two-col-grid">
         <div className="card">
           <div className="card-header">
-            <h2 className="card-title">Project Scoping Triage Queue</h2>
+            <h2 className="card-title">Invited Collaborator Projects</h2>
           </div>
 
-          <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Project & Client</th>
-                  <th>Status</th>
-                  <th>Certainty</th>
-                  <th>Issues / Qs</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.projects.map((proj) => (
+          {data.projects.length === 0 ? (
+            <div style={{ padding: "20px 8px", color: "var(--text-secondary)", fontSize: "0.9rem" }}>
+              No projects have been shared with you yet. Ask a project owner to share an invite link from{" "}
+              <strong>Team &amp; Invites</strong>, or create your own project from{" "}
+              <Link to="/app/client-dashboard" style={{ color: "var(--accent)", fontWeight: 600 }}>
+                My Projects
+              </Link>
+              .
+            </div>
+          ) : (
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Project &amp; Owner</th>
+                    <th>Status</th>
+                    <th>Certainty</th>
+                    <th>Issues / Qs</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.projects.map((proj) => (
                   <tr key={proj.id}>
                     <td>
                       <Link
@@ -203,14 +213,15 @@ export function TeamDashboardPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
-          </div>
+              </table>
+            </div>
+          )}
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
           <div className="card">
             <div className="card-header">
-              <h2 className="card-title">Team Notifications</h2>
+              <h2 className="card-title">Notifications</h2>
               <Link to="/app/notifications" style={{ fontSize: "0.8125rem", color: "var(--accent)", fontWeight: 600 }}>
                 Manage ({data.unread_notifications} unread)
               </Link>

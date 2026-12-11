@@ -588,6 +588,13 @@ class RelationshipEngine:
     def _detect_missing_prerequisites(
         self, reqs: list, combined_lowered: str, relationships: list[RequirementRelationship]
     ) -> None:
+        # Robot physical prerequisites ONLY fire when robots/AMR/AGV are explicitly mentioned (Bug 5f)
+        if not re.search(
+            r"\b(robot|robots|robotics|autonomous\s+(?:mobile\s+)?(?:robot|robots|bot|bots)|amr|agv|quadruped|lidar)\b",
+            combined_lowered,
+        ):
+            return
+
         # 1. GPS unavailable indoors + no additional infrastructure
         gps_indoor = [
             r
@@ -681,8 +688,8 @@ class RelationshipEngine:
                     question_category="safety_compliance",
                     options=[
                         "Pull to corridor edge + safe-stop on fire alarm; strictly prohibit hazardous payloads",
-                        "Return to nearest dock if clear, otherwise halt out of egress paths; allow sealed lab items only",
-                        "Manual campus-security override + mandatory hazmat cargo screening",
+                        "Return to nearest dock if clear, otherwise halt out of egress paths; allow sealed items only",
+                        "Manual safety-officer override + mandatory cargo screening",
                     ],
                 )
             )
@@ -697,7 +704,7 @@ class RelationshipEngine:
         for i in range(len(reqs)):
             for j in range(i + 1, len(reqs)):
                 sim = self.embeddings.cosine_similarity(vecs[i], vecs[j])
-                if sim >= 0.89:
+                if sim >= 0.94:
                     relationships.append(
                         RequirementRelationship(
                             relationship_type="duplicate",
@@ -705,8 +712,21 @@ class RelationshipEngine:
                             target_temp_id=reqs[j].temp_id,
                             severity="medium",
                             explanation=(
-                                f"Semantic duplicate ({round(sim * 100)}% similarity) between "
+                                f"Exact/near-identical duplicate ({round(sim * 100)}% similarity) between "
                                 f"'{reqs[i].title}' and '{reqs[j].title}'."
+                            ),
+                        )
+                    )
+                elif sim >= 0.78:
+                    relationships.append(
+                        RequirementRelationship(
+                            relationship_type="possible_duplicate",
+                            source_temp_id=reqs[i].temp_id,
+                            target_temp_id=reqs[j].temp_id,
+                            severity="medium",
+                            explanation=(
+                                f"Possible duplicate ({round(sim * 100)}% similarity) between "
+                                f"'{reqs[i].title}' and '{reqs[j].title}' — kept separate for review."
                             ),
                         )
                     )

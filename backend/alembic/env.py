@@ -8,8 +8,10 @@ from app.database import Base
 import app.models  # noqa: F401 - ensure all SQLAlchemy models are registered
 
 config = context.config
-settings = get_settings()
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+configured_url = config.get_main_option("sqlalchemy.url")
+if not configured_url or "clarityflow_local_dev@localhost" in configured_url:
+    settings = get_settings()
+    config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

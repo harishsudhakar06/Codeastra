@@ -52,6 +52,8 @@ class Settings(BaseSettings):
 
     SEED_DEMO_DATA: bool = True
     ALLOW_PRODUCTION_SEED: bool = False
+    RATE_LIMIT_ENABLED: bool = True
+    INVITE_EXPIRE_HOURS: int = 72
 
     @field_validator("DATABASE_URL", mode="before")
     @classmethod

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import NotFoundError
@@ -13,13 +13,19 @@ router = APIRouter(prefix="/notifications", tags=["Notifications"])
 
 @router.get("", response_model=list[NotificationResponse])
 def list_notifications(
+    response: Response,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[NotificationResponse]:
+    base_q = db.query(Notification).filter(Notification.user_id == current_user.id)
+    total = base_q.count()
+    response.headers["X-Total-Count"] = str(total)
     items = (
-        db.query(Notification)
-        .filter(Notification.user_id == current_user.id)
-        .order_by(Notification.created_at.desc())
+        base_q.order_by(Notification.created_at.desc())
+        .offset(offset)
+        .limit(limit)
         .all()
     )
     return [NotificationResponse.model_validate(item) for item in items]

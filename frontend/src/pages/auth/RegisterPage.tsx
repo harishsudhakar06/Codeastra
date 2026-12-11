@@ -1,17 +1,17 @@
 import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { PublicNavbar } from "../../components/PublicNavbar";
 import { useAuth } from "../../context/AuthContext";
-import type { UserRole } from "../../types";
 
 export function RegisterPage() {
   const { register } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const redirectFrom = (location.state as { from?: string } | null)?.from;
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<UserRole>("client");
   const [organization, setOrganization] = useState("");
   const [jobTitle, setJobTitle] = useState("");
   const [error, setError] = useState("");
@@ -22,15 +22,18 @@ export function RegisterPage() {
     setError("");
     setSubmitting(true);
     try {
-      const user = await register({
+      await register({
         email,
         full_name: fullName,
         password,
-        role,
         organization,
         job_title: jobTitle,
       });
-      navigate(user.role === "team" ? "/app/team-dashboard" : "/app/client-dashboard");
+      if (redirectFrom && (redirectFrom.startsWith("/app") || redirectFrom.startsWith("/invite/"))) {
+        navigate(redirectFrom, { replace: true });
+      } else {
+        navigate("/app/client-dashboard", { replace: true });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Registration failed.");
     } finally {
@@ -47,25 +50,12 @@ export function RegisterPage() {
             Create your ClarityFlow account
           </h1>
           <p style={{ margin: "0 0 22px", fontSize: "0.9rem", color: "var(--text-secondary)" }}>
-            Set up a Client or Project Team workspace backed by PostgreSQL authentication.
+            Start projects as a client or accept an invite link to collaborate as a developer.
           </p>
 
           {error && <div className="alert alert-error">{error}</div>}
 
           <form onSubmit={handleSubmit}>
-            <div className="field">
-              <label htmlFor="reg-role">Account Role</label>
-              <select
-                id="reg-role"
-                className="select"
-                value={role}
-                onChange={(e) => setRole(e.target.value as UserRole)}
-              >
-                <option value="client">Client (Submit & clarify project requests)</option>
-                <option value="team">Project Team (Review, scope & manage briefs)</option>
-              </select>
-            </div>
-
             <div className="field">
               <label htmlFor="reg-name">Full Name</label>
               <input
@@ -150,7 +140,7 @@ export function RegisterPage() {
             }}
           >
             Already have an account?{" "}
-            <Link to="/login" style={{ color: "var(--accent)", fontWeight: 600 }}>
+            <Link to="/login" state={{ from: redirectFrom }} style={{ color: "var(--accent)", fontWeight: 600 }}>
               Sign in
             </Link>
           </p>

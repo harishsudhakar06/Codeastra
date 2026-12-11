@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
+from app.core.rate_limit import rate_limit
 from app.core.security import get_current_user, get_current_user_and_jti
 from app.database import get_db
 from app.models.user import User
@@ -23,7 +24,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> AuthTok
     return AuthService.register(db, payload)
 
 
-@router.post("/login", response_model=AuthTokenResponse)
+@router.post("/login", response_model=AuthTokenResponse, dependencies=[Depends(rate_limit("login", 20, 60))])
 def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthTokenResponse:
     return AuthService.login(db, payload)
 
@@ -43,14 +44,14 @@ def get_me(current_user: User = Depends(get_current_user)) -> UserResponse:
     return UserResponse.model_validate(current_user)
 
 
-@router.post("/forgot-password", response_model=ForgotPasswordResponse)
+@router.post("/forgot-password", response_model=ForgotPasswordResponse, dependencies=[Depends(rate_limit("password_reset", 10, 60))])
 def forgot_password(
     payload: ForgotPasswordRequest, db: Session = Depends(get_db)
 ) -> ForgotPasswordResponse:
     return AuthService.forgot_password(db, payload.email)
 
 
-@router.post("/reset-password")
+@router.post("/reset-password", dependencies=[Depends(rate_limit("password_reset", 10, 60))])
 def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)) -> dict:
     AuthService.reset_password(db, payload)
     return {"message": "Password reset successfully. You may now log in with your new password."}

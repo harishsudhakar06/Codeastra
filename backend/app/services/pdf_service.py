@@ -1,31 +1,381 @@
-from datetime import datetime, timezone
-from io import BytesIO
-from xml.sax.saxutils import escape
+"""ReportLab Project Brief PDF generator with HarfBuzz OpenType Tamil + Rupee shaping."""
 
+from datetime import datetime, timezone
+from functools import lru_cache
+from io import BytesIO
+from pathlib import Path
+import re
+import tempfile
+
+from fontTools.ttLib import TTFont as FTFont
+from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import LETTER
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
+    Flowable,
     HRFlowable,
-    Paragraph,
     SimpleDocTemplate,
     Spacer,
     Table,
     TableStyle,
 )
+import uharfbuzz as hb
 
 from app.models.project import Project
 from app.services.nlp.intelligence_pipeline import IntelligencePipeline
 
+_FONTS_DIR = Path(__file__).resolve().parents[1] / "assets" / "fonts"
+_FONT_LATIN_REG = "CFNotoSans"
+_FONT_LATIN_BOLD = "CFNotoSans-Bold"
+_FONT_TAMIL_REG = "CFNotoSansTamil-Shaped"
+_FONT_TAMIL_BOLD = "CFNotoSansTamil-ShapedBold"
 
-def _safe(text: str | None) -> str:
+_FONTS_INITIALIZED = False
+_HB_FACES: dict[str, tuple[hb.Font, int, dict[int, str]]] = {}
+
+
+def _is_tamil_char(ch: str) -> bool:
+    code = ord(ch)
+    return (0x0B80 <= code <= 0x0BFF) or code in (0x200C, 0x200D)
+
+
+def _build_pua_ttf(src_path: Path, cache_name: str) -> tuple[Path, dict[int, str]]:
+    """
+    Creates a cached copy of `src_path` whose BMP PUA range (U+E000+) maps
+    1-to-1 to every glyph ID so HarfBuzz-shaped GIDs render identically in ReportLab.
+    """
+    cache_dir = Path(tempfile.gettempdir()) / "clarityflow_fonts_v1"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    out_path = cache_dir / cache_name
+
+    ft = FTFont(str(src_path))
+    glyph_order = ft.getGlyphOrder()
+    gid_to_pua = {gid: chr(0xE000 + gid) for gid in range(len(glyph_order)) if 0xE000 + gid <= 0xF8FF}
+
+    if not out_path.exists():
+        cmap_table = ft["cmap"]
+        existing_cmap = {cp: g for cp, g in (ft.getBestCmap() or {}).items() if cp <= 0xFFFF}
+        for gid, pua_ch in gid_to_pua.items():
+            existing_cmap[ord(pua_ch)] = glyph_order[gid]
+
+        new_sub = CmapSubtable.newSubtable(4)
+        new_sub.platformID = 3
+        new_sub.platEncID = 1
+        new_sub.language = 0
+        new_sub.cmap = existing_cmap
+        cmap_table.tables = [new_sub]
+        ft.save(str(out_path))
+
+    return out_path, gid_to_pua
+
+
+@lru_cache(maxsize=1)
+def _ensure_fonts_loaded() -> None:
+    global _FONTS_INITIALIZED
+    if _FONTS_INITIALIZED:
+        return
+
+    lat_reg_path = _FONTS_DIR / "NotoSans-Regular.ttf"
+    lat_bold_path = _FONTS_DIR / "NotoSans-Bold.ttf"
+    tam_reg_path = _FONTS_DIR / "NotoSansTamil-Regular.ttf"
+    tam_bold_path = _FONTS_DIR / "NotoSansTamil-Bold.ttf"
+
+    pdfmetrics.registerFont(TTFont(_FONT_LATIN_REG, str(lat_reg_path)))
+    pdfmetrics.registerFont(TTFont(_FONT_LATIN_BOLD, str(lat_bold_path)))
+
+    tam_reg_pua, tam_reg_map = _build_pua_ttf(tam_reg_path, "CFNotoSansTamil_pua.ttf")
+    tam_bold_pua, tam_bold_map = _build_pua_ttf(tam_bold_path, "CFNotoSansTamilBold_pua.ttf")
+    pdfmetrics.registerFont(TTFont(_FONT_TAMIL_REG, str(tam_reg_pua)))
+    pdfmetrics.registerFont(TTFont(_FONT_TAMIL_BOLD, str(tam_bold_pua)))
+
+    for key, ttf_path, gid_map in (
+        (_FONT_LATIN_REG, lat_reg_path, {}),
+        (_FONT_LATIN_BOLD, lat_bold_path, {}),
+        (_FONT_TAMIL_REG, tam_reg_path, tam_reg_map),
+        (_FONT_TAMIL_BOLD, tam_bold_path, tam_bold_map),
+    ):
+        blob = hb.Blob.from_file_path(str(ttf_path))
+        face = hb.Face(blob)
+        font = hb.Font(face)
+        ft_meta = FTFont(str(ttf_path))
+        upem = int(ft_meta["head"].unitsPerEm)
+        if not gid_map:
+            best = ft_meta.getBestCmap() or {}
+            # Build reverse gid -> char map for Latin/Rupee Unicode codepoints
+            rev: dict[int, str] = {}
+            for cp, gname in best.items():
+                try:
+                    gid = ft_meta.getGlyphID(gname)
+                    if gid not in rev and 0x20 <= cp <= 0xFFFF:
+                        rev[gid] = chr(cp)
+                except Exception:
+                    continue
+            gid_map = rev
+        _HB_FACES[key] = (font, upem, gid_map)
+
+    _FONTS_INITIALIZED = True
+
+
+def _split_script_runs(text: str) -> list[tuple[str, bool]]:
+    """Splits text into (substring, is_tamil) runs preserving exact cluster order."""
     if not text:
-        return ""
-    return escape(text).replace("\n", "<br/>")
+        return []
+    runs: list[tuple[str, bool]] = []
+    cur_chars: list[str] = [text[0]]
+    cur_tamil = _is_tamil_char(text[0])
+    for ch in text[1:]:
+        t = _is_tamil_char(ch)
+        if t == cur_tamil or ch in (" ", "\t"):
+            # Keep joining spaces inside Tamil runs only if next/prev stays Tamil cleanly
+            if ch in (" ", "\t") and not cur_tamil:
+                cur_chars.append(ch)
+            elif t == cur_tamil:
+                cur_chars.append(ch)
+            else:
+                runs.append(("".join(cur_chars), cur_tamil))
+                cur_chars = [ch]
+                cur_tamil = t
+        else:
+            runs.append(("".join(cur_chars), cur_tamil))
+            cur_chars = [ch]
+            cur_tamil = t
+    if cur_chars:
+        runs.append(("".join(cur_chars), cur_tamil))
+    return runs
+
+
+def _shape_token(
+    text: str, bold: bool, font_size: float
+) -> list[tuple[str, str, float, float, float]]:
+    """
+    Shapes one token into positioned glyph tuples:
+    (reportlab_font_name, char_or_pua, x_advance_pts, x_offset_pts, y_offset_pts)
+    """
+    _ensure_fonts_loaded()
+    out: list[tuple[str, str, float, float, float]] = []
+    for run_text, is_tamil in _split_script_runs(text):
+        font_name = (
+            (_FONT_TAMIL_BOLD if bold else _FONT_TAMIL_REG)
+            if is_tamil
+            else (_FONT_LATIN_BOLD if bold else _FONT_LATIN_REG)
+        )
+        hb_font, upem, gid_map = _HB_FACES[font_name]
+        buf = hb.Buffer()
+        buf.add_str(run_text)
+        if is_tamil:
+            buf.script = "Taml"
+            buf.language = "ta"
+            buf.direction = "ltr"
+        else:
+            buf.guess_segment_properties()
+        hb.shape(hb_font, buf)
+        scale = font_size / upem
+        for info, pos in zip(buf.glyph_infos, buf.glyph_positions):
+            gid = info.codepoint
+            ch = gid_map.get(gid)
+            if not ch:
+                # Try direct ASCII/space fallback if missing in reverse map
+                ch = " " if gid == 0 else chr(0xE000 + gid) if is_tamil else "?"
+            out.append(
+                (
+                    font_name,
+                    ch,
+                    pos.x_advance * scale,
+                    pos.x_offset * scale,
+                    pos.y_offset * scale,
+                )
+            )
+    return out
+
+
+class ShapedParagraph(Flowable):
+    """ReportLab Flowable supporting HarfBuzz-shaped Tamil + Latin/Rupee rich text & page splits."""
+
+    def __init__(
+        self,
+        segments: list[tuple[str, bool]] | str,
+        *,
+        font_size: float = 9.5,
+        leading: float = 14.0,
+        text_color=colors.HexColor("#111827"),
+        back_color=None,
+        border_padding: float = 0.0,
+        space_before: float = 0.0,
+        space_after: float = 4.0,
+        align: str = "left",
+        _prewrapped_lines: list[list[tuple[str, str, float, float, float]]] | None = None,
+    ) -> None:
+        super().__init__()
+        if isinstance(segments, str):
+            self.segments = [(segments, False)]
+        else:
+            self.segments = segments
+        self.font_size = font_size
+        self.leading = leading
+        self.text_color = text_color
+        self.back_color = back_color
+        self.border_padding = border_padding
+        self.spaceBefore = space_before
+        self.spaceAfter = space_after
+        self.align = align
+        self._lines: list[list[tuple[str, str, float, float, float]]] = _prewrapped_lines or []
+        self._width = 0.0
+        self._height = 0.0
+
+    def _layout_lines(self, avail_width: float) -> list[list[tuple[str, str, float, float, float]]]:
+        max_w = max(24.0, avail_width - (self.border_padding * 2))
+        lines: list[list[tuple[str, str, float, float, float]]] = []
+        current_line: list[tuple[str, str, float, float, float]] = []
+        current_w = 0.0
+
+        # Expand newline breaks cleanly across styled segments
+        para_rows: list[list[tuple[str, bool]]] = [[]]
+        for seg_text, is_bold in self.segments:
+            parts = (seg_text or "").split("\n")
+            for p_idx, part in enumerate(parts):
+                if part:
+                    para_rows[-1].append((part, is_bold))
+                if p_idx < len(parts) - 1:
+                    para_rows.append([])
+
+        for row_segs in para_rows:
+            if not row_segs:
+                lines.append([])
+                continue
+            current_line = []
+            current_w = 0.0
+            for seg_text, is_bold in row_segs:
+                tokens = re.findall(r"\S+|\s+", seg_text)
+                for tok in tokens:
+                    shaped = _shape_token(tok, is_bold, self.font_size)
+                    tok_w = sum(g[2] for g in shaped)
+                    if tok.isspace():
+                        if current_line and current_w + tok_w <= max_w:
+                            current_line.extend(shaped)
+                            current_w += tok_w
+                        continue
+                    if current_line and current_w + tok_w > max_w:
+                        lines.append(current_line)
+                        current_line = []
+                        current_w = 0.0
+                    if tok_w > max_w and not current_line:
+                        # Hard-wrap an overlong unbroken token by glyphs
+                        chunk: list[tuple[str, str, float, float, float]] = []
+                        chunk_w = 0.0
+                        for g in shaped:
+                            if chunk and chunk_w + g[2] > max_w:
+                                lines.append(chunk)
+                                chunk = []
+                                chunk_w = 0.0
+                            chunk.append(g)
+                            chunk_w += g[2]
+                        current_line = chunk
+                        current_w = chunk_w
+                    else:
+                        current_line.extend(shaped)
+                        current_w += tok_w
+            lines.append(current_line)
+
+        return lines or [[]]
+
+    def wrap(self, availWidth: float, availHeight: float) -> tuple[float, float]:
+        self._width = availWidth
+        if not self._lines or getattr(self, "_wrapped_for_width", None) != availWidth:
+            self._lines = self._layout_lines(availWidth)
+            self._wrapped_for_width = availWidth
+        self._height = (len(self._lines) * self.leading) + (self.border_padding * 2)
+        return availWidth, self._height
+
+    def split(self, availWidth: float, availHeight: float) -> list[Flowable]:
+        self.wrap(availWidth, availHeight)
+        usable_h = availHeight - (self.border_padding * 2)
+        max_lines = int(usable_h // self.leading)
+        if max_lines <= 0 or max_lines >= len(self._lines):
+            return [self] if max_lines >= len(self._lines) else []
+        first_chunk = ShapedParagraph(
+            [],
+            font_size=self.font_size,
+            leading=self.leading,
+            text_color=self.text_color,
+            back_color=self.back_color,
+            border_padding=self.border_padding,
+            space_before=self.spaceBefore,
+            space_after=0.0,
+            align=self.align,
+            _prewrapped_lines=self._lines[:max_lines],
+        )
+        rest_chunk = ShapedParagraph(
+            [],
+            font_size=self.font_size,
+            leading=self.leading,
+            text_color=self.text_color,
+            back_color=self.back_color,
+            border_padding=self.border_padding,
+            space_before=0.0,
+            space_after=self.spaceAfter,
+            align=self.align,
+            _prewrapped_lines=self._lines[max_lines:],
+        )
+        first_chunk._wrapped_for_width = availWidth
+        rest_chunk._wrapped_for_width = availWidth
+        return [first_chunk, rest_chunk]
+
+    def draw(self) -> None:
+        c = self.canv
+        c.saveState()
+        if self.back_color is not None:
+            c.setFillColor(self.back_color)
+            c.rect(0, 0, self._width, self._height, stroke=0, fill=1)
+
+        c.setFillColor(self.text_color)
+        inner_w = max(24.0, self._width - (self.border_padding * 2))
+        y = self._height - self.border_padding - self.font_size
+
+        for line in self._lines:
+            line_w = sum(g[2] for g in line)
+            cx = self.border_padding
+            if self.align == "center":
+                cx += max(0.0, (inner_w - line_w) / 2.0)
+
+            # Batch contiguous same-font glyphs with zero positional offset for crisp PDF output
+            idx = 0
+            while idx < len(line):
+                fname, ch, adv, xo, yo = line[idx]
+                if abs(xo) > 0.01 or abs(yo) > 0.01:
+                    tobj = c.beginText(cx + xo, y + yo)
+                    tobj.setFont(fname, self.font_size)
+                    tobj.textOut(ch)
+                    c.drawText(tobj)
+                    cx += adv
+                    idx += 1
+                    continue
+
+                run_chars = [ch]
+                run_adv = adv
+                j = idx + 1
+                while j < len(line):
+                    n_fname, n_ch, n_adv, n_xo, n_yo = line[j]
+                    if n_fname == fname and abs(n_xo) <= 0.01 and abs(n_yo) <= 0.01:
+                        run_chars.append(n_ch)
+                        run_adv += n_adv
+                        j += 1
+                    else:
+                        break
+                tobj = c.beginText(cx, y)
+                tobj.setFont(fname, self.font_size)
+                tobj.textOut("".join(run_chars))
+                c.drawText(tobj)
+                cx += run_adv
+                idx = j
+            y -= self.leading
+        c.restoreState()
 
 
 def generate_project_brief_pdf(project: Project) -> bytes:
+    _ensure_fonts_loaded()
     buffer = BytesIO()
     doc = SimpleDocTemplate(
         buffer,
@@ -37,69 +387,43 @@ def generate_project_brief_pdf(project: Project) -> bytes:
         title=f"{project.title} - ClarityFlow Project Brief",
     )
 
-    styles = getSampleStyleSheet()
-    brand_navy = colors.HexColor("#0F172A")
-    brand_slate = colors.HexColor("#1E3A5F")
-    slate_muted = colors.HexColor("#475569")
-    border_gray = colors.HexColor("#CBD5E1")
-    bg_tint = colors.HexColor("#F8FAFC")
+    brand_navy = colors.HexColor("#111827")
+    brand_green = colors.HexColor("#15803D")
+    brand_dark_green = colors.HexColor("#14532D")
+    slate_muted = colors.HexColor("#4B5563")
+    border_gray = colors.HexColor("#E5E7EB")
+    bg_tint = colors.HexColor("#F0FDF4")
 
-    title_style = ParagraphStyle(
-        "CFTitle",
-        parent=styles["Heading1"],
-        fontName="Helvetica-Bold",
-        fontSize=20,
-        textColor=brand_navy,
-        spaceAfter=4,
-    )
-    subtitle_style = ParagraphStyle(
-        "CFSubtitle",
-        parent=styles["Normal"],
-        fontName="Helvetica",
-        fontSize=10,
-        textColor=slate_muted,
-        spaceAfter=12,
-    )
-    section_style = ParagraphStyle(
-        "CFSection",
-        parent=styles["Heading2"],
-        fontName="Helvetica-Bold",
-        fontSize=12.5,
-        textColor=brand_slate,
-        spaceBefore=12,
-        spaceAfter=5,
-    )
-    body_style = ParagraphStyle(
-        "CFBody",
-        parent=styles["Normal"],
-        fontName="Helvetica",
-        fontSize=9.5,
-        leading=14,
-        textColor=brand_navy,
-        spaceAfter=6,
-    )
-    meta_label_style = ParagraphStyle(
-        "CFMetaLabel",
-        parent=styles["Normal"],
-        fontName="Helvetica-Bold",
-        fontSize=8.5,
-        textColor=slate_muted,
-    )
-
-    story = []
+    story: list[Flowable] = []
 
     # Header
-    story.append(Paragraph("CLARITYFLOW // PROJECT SCOPING BRIEF", meta_label_style))
-    story.append(Spacer(1, 4))
-    story.append(Paragraph(_safe(project.title), title_style))
+    story.append(
+        ShapedParagraph(
+            [("CLARITYFLOW // PROJECT SCOPING BRIEF", True)],
+            font_size=8.5,
+            leading=12.0,
+            text_color=slate_muted,
+            space_after=4,
+        )
+    )
+    story.append(
+        ShapedParagraph(
+            [(project.title, True)],
+            font_size=19.0,
+            leading=24.0,
+            text_color=brand_navy,
+            space_after=4,
+        )
+    )
     exported_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     story.append(
-        Paragraph(
-            _safe(
-                f"Client: {project.client_name or 'N/A'}  |  Domain: {project.domain}  |  "
-                f"Status: {project.status.replace('_', ' ').title()}  |  Exported: {exported_at}"
-            ),
-            subtitle_style,
+        ShapedParagraph(
+            f"Client: {project.client_name or 'N/A'}  |  Domain: {project.domain}  |  "
+            f"Status: {project.status.replace('_', ' ').title()}  |  Exported: {exported_at}",
+            font_size=9.5,
+            leading=13.5,
+            text_color=slate_muted,
+            space_after=10,
         )
     )
 
@@ -142,18 +466,19 @@ def generate_project_brief_pdf(project: Project) -> bytes:
         else "DRAFT // NOT APPROVED (Open Decisions, Inferred Items, Conflicts, or Unapproved Deliverables Remain)"
     )
 
-    banner_bg = colors.HexColor("#ECFDF5") if is_fully_approved else colors.HexColor("#FFF7ED")
-    banner_fg = colors.HexColor("#065F46") if is_fully_approved else colors.HexColor("#9A3412")
-    banner_style = ParagraphStyle(
-        "CFBanner",
-        parent=meta_label_style,
-        fontSize=9,
-        textColor=banner_fg,
-        backColor=banner_bg,
-        borderPadding=6,
+    banner_bg = colors.HexColor("#DCFCE7") if is_fully_approved else colors.HexColor("#FFFBEB")
+    banner_fg = colors.HexColor("#14532D") if is_fully_approved else colors.HexColor("#B45309")
+    story.append(
+        ShapedParagraph(
+            [(readiness_label, True)],
+            font_size=8.5,
+            leading=12.0,
+            text_color=banner_fg,
+            back_color=banner_bg,
+            border_padding=6.0,
+            space_after=8,
+        )
     )
-    story.append(Paragraph(_safe(readiness_label), banner_style))
-    story.append(Spacer(1, 8))
 
     deliv_pct = f"{round(100 * len(approved_delivs) / len(active_delivs))}%" if active_delivs else "N/A"
     metrics_data = [
@@ -178,9 +503,9 @@ def generate_project_brief_pdf(project: Project) -> bytes:
             [
                 ("BACKGROUND", (0, 0), (-1, 0), bg_tint),
                 ("TEXTCOLOR", (0, 0), (-1, 0), slate_muted),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTNAME", (0, 0), (-1, 0), _FONT_LATIN_BOLD),
                 ("FONTSIZE", (0, 0), (-1, 0), 8),
-                ("FONTNAME", (0, 1), (-1, 1), "Helvetica-Bold"),
+                ("FONTNAME", (0, 1), (-1, 1), _FONT_LATIN_BOLD),
                 ("FONTSIZE", (0, 1), (-1, 1), 11),
                 ("TEXTCOLOR", (0, 1), (-1, 1), brand_navy),
                 ("ALIGN", (0, 0), (-1, -1), "CENTER"),
@@ -221,30 +546,74 @@ def generate_project_brief_pdf(project: Project) -> bytes:
         brief_fields=brief_fields,
     )
     for heading, content in sections_12:
-        story.append(Paragraph(heading, section_style))
-        story.append(Paragraph(_safe(content or "Not specified."), body_style))
+        story.append(
+            ShapedParagraph(
+                [(heading, True)],
+                font_size=12.0,
+                leading=16.0,
+                text_color=brand_green,
+                space_before=10,
+                space_after=4,
+            )
+        )
+        story.append(
+            ShapedParagraph(
+                content or "Not specified.",
+                font_size=9.5,
+                leading=14.0,
+                text_color=brand_navy,
+                space_after=6,
+            )
+        )
 
     # Structured Requirements Provenance Ledger
     if project.requirements:
         story.append(Spacer(1, 8))
-        story.append(Paragraph("13. Requirements Provenance Ledger", section_style))
         story.append(
-            Paragraph(
-                "Note: Items marked 'INFERRED' or 'SUGGESTED' are NOT client-confirmed scope until explicitly confirmed.",
-                subtitle_style,
+            ShapedParagraph(
+                [("13. Requirements Provenance Ledger", True)],
+                font_size=12.0,
+                leading=16.0,
+                text_color=brand_green,
+                space_before=8,
+                space_after=4,
             )
         )
-        req_rows = [["Code", "Requirement & Source Quote", "Module / Priority", "Status"]]
+        story.append(
+            ShapedParagraph(
+                "Note: Items marked 'INFERRED' or 'SUGGESTED' are NOT client-confirmed scope until explicitly confirmed.",
+                font_size=9.0,
+                leading=13.0,
+                text_color=slate_muted,
+                space_after=8,
+            )
+        )
+        req_rows: list[list] = [["Code", "Requirement & Source Quote", "Module / Priority", "Status"]]
         for req in project.requirements:
             quote = getattr(req, "source_statement", "") or ""
             loc = getattr(req, "source_location", "") or ""
-            quote_html = f"<br/><i>Source: {_safe(quote[:180])}</i>" if quote else ""
+            segs: list[tuple[str, bool]] = [
+                (req.title + "\n", True),
+                (req.description, False),
+            ]
+            if quote:
+                segs.append((f"\nSource: {quote[:180]}", False))
             req_rows.append(
                 [
-                    Paragraph(_safe(req.code), body_style),
-                    Paragraph(f"<b>{_safe(req.title)}</b><br/>{_safe(req.description)}{quote_html}", body_style),
-                    Paragraph(_safe(f"{loc or req.category.replace('_', ' ').title()}\n({req.priority.upper()})"), body_style),
-                    Paragraph(_safe(req.status.replace("_", " ").upper()), body_style),
+                    ShapedParagraph(req.code, font_size=9.0, leading=13.0, text_color=brand_navy),
+                    ShapedParagraph(segs, font_size=9.0, leading=13.0, text_color=brand_navy),
+                    ShapedParagraph(
+                        f"{loc or req.category.replace('_', ' ').title()}\n({req.priority.upper()})",
+                        font_size=9.0,
+                        leading=13.0,
+                        text_color=brand_navy,
+                    ),
+                    ShapedParagraph(
+                        req.status.replace("_", " ").upper(),
+                        font_size=9.0,
+                        leading=13.0,
+                        text_color=brand_navy,
+                    ),
                 ]
             )
         req_table = Table(
@@ -255,9 +624,9 @@ def generate_project_brief_pdf(project: Project) -> bytes:
         req_table.setStyle(
             TableStyle(
                 [
-                    ("BACKGROUND", (0, 0), (-1, 0), brand_navy),
+                    ("BACKGROUND", (0, 0), (-1, 0), brand_dark_green),
                     ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("FONTNAME", (0, 0), (-1, 0), _FONT_LATIN_BOLD),
                     ("FONTSIZE", (0, 0), (-1, 0), 8.5),
                     ("VALIGN", (0, 0), (-1, -1), "TOP"),
                     ("BOX", (0, 0), (-1, -1), 0.75, border_gray),
@@ -273,30 +642,49 @@ def generate_project_brief_pdf(project: Project) -> bytes:
     # Deliverables Table
     if project.deliverables:
         story.append(Spacer(1, 10))
-        story.append(Paragraph("14. Deliverables Checklist", section_style))
-        del_rows = [["Approval / Done", "Deliverable & Acceptance Criteria", "Module / Phase", "Target"]]
+        story.append(
+            ShapedParagraph(
+                [("14. Deliverables Checklist", True)],
+                font_size=12.0,
+                leading=16.0,
+                text_color=brand_green,
+                space_before=8,
+                space_after=4,
+            )
+        )
+        del_rows: list[list] = [["Approval / Done", "Deliverable & Acceptance Criteria", "Module / Phase", "Target"]]
         for d in project.deliverables:
             ap_status = str(getattr(d, "approval_status", "proposed")).upper()
             done_tag = "DONE" if d.is_completed else "OPEN"
             del_rows.append(
                 [
-                    Paragraph(f"<b>{_safe(ap_status)}</b><br/>({done_tag})", body_style),
-                    Paragraph(f"<b>{_safe(d.title)}</b><br/>{_safe(d.acceptance_criteria)}", body_style),
-                    Paragraph(_safe(d.phase), body_style),
-                    Paragraph(_safe(d.due_label), body_style),
+                    ShapedParagraph(
+                        [(f"{ap_status}\n", True), (f"({done_tag})", False)],
+                        font_size=9.0,
+                        leading=13.0,
+                        text_color=brand_navy,
+                    ),
+                    ShapedParagraph(
+                        [(f"{d.title}\n", True), (d.acceptance_criteria, False)],
+                        font_size=9.0,
+                        leading=13.0,
+                        text_color=brand_navy,
+                    ),
+                    ShapedParagraph(d.phase, font_size=9.0, leading=13.0, text_color=brand_navy),
+                    ShapedParagraph(d.due_label, font_size=9.0, leading=13.0, text_color=brand_navy),
                 ]
             )
         del_table = Table(
             del_rows,
-            colWidths=[0.95 * inch, 3.75 * inch, 1.35 * inch, 1.0 * inch],
+            colWidths=[1.1 * inch, 3.6 * inch, 1.35 * inch, 1.0 * inch],
             repeatRows=1,
         )
         del_table.setStyle(
             TableStyle(
                 [
-                    ("BACKGROUND", (0, 0), (-1, 0), brand_slate),
+                    ("BACKGROUND", (0, 0), (-1, 0), brand_green),
                     ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("FONTNAME", (0, 0), (-1, 0), _FONT_LATIN_BOLD),
                     ("FONTSIZE", (0, 0), (-1, 0), 8.5),
                     ("VALIGN", (0, 0), (-1, -1), "TOP"),
                     ("BOX", (0, 0), (-1, -1), 0.75, border_gray),

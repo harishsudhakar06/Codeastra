@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_user
@@ -21,11 +21,16 @@ router = APIRouter(prefix="/projects/{project_id}/deliverables", tags=["Delivera
 @router.get("", response_model=list[DeliverableResponse])
 def list_deliverables(
     project_id: str,
+    response: Response,
+    limit: int = Query(default=200, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[DeliverableResponse]:
     project = ProjectService.get_project_with_access(db, project_id, current_user)
-    return [DeliverableResponse.model_validate(d) for d in project.deliverables]
+    items = list(project.deliverables or [])
+    response.headers["X-Total-Count"] = str(len(items))
+    return [DeliverableResponse.model_validate(d) for d in items[offset : offset + limit]]
 
 
 @router.post("", response_model=DeliverableResponse, status_code=status.HTTP_201_CREATED)

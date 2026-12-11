@@ -10,7 +10,7 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     full_name: str = Field(..., min_length=2, max_length=120)
     password: str = Field(..., min_length=8, max_length=72)
-    role: UserRole = "client"
+    role: Literal["client"] = "client"
     organization: str = Field(default="", max_length=150)
     job_title: str = Field(default="", max_length=120)
 
@@ -54,6 +54,7 @@ class ForgotPasswordRequest(BaseModel):
 
 class ForgotPasswordResponse(BaseModel):
     message: str
+    email_delivery_configured: bool = False
     dev_reset_token: str | None = None
     reset_url: str | None = None
 

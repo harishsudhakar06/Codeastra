@@ -1,6 +1,7 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
+from app.core.rate_limit import rate_limit
 from app.core.security import get_current_user
 from app.database import get_db
 from app.models.user import User
@@ -8,11 +9,15 @@ from app.schemas.project import (
     ActivityLogResponse,
     AnalysisRunResponse,
     DomainCorrectionRequest,
+    InviteCreateRequest,
+    InviteResponse,
     ProjectCreate,
     ProjectDetailResponse,
+    ProjectMemberResponse,
     ProjectRequestCreate,
     ProjectSummaryResponse,
     ProjectUpdate,
+    RequestPreviewResponse,
     WorkflowUpdateRequest,
 )
 from app.services.project_service import ProjectService
@@ -22,10 +27,17 @@ router = APIRouter(prefix="/projects", tags=["Projects"])
 
 @router.get("", response_model=list[ProjectSummaryResponse])
 def list_projects(
+    response: Response,
+    include_deleted: bool = Query(default=False),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ProjectSummaryResponse]:
-    projects = ProjectService.list_accessible_projects(db, current_user)
+    projects, total = ProjectService.list_accessible_projects(
+        db, current_user, include_deleted=include_deleted, limit=limit, offset=offset
+    )
+    response.headers["X-Total-Count"] = str(total)
     return [ProjectService.to_summary(p) for p in projects]
 
 
@@ -73,15 +85,49 @@ def update_project(
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_project(
     project_id: str,
+    permanent: bool = Query(default=False),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> None:
+    project = ProjectService.get_project_with_access(
+        db, project_id, current_user, require_owner=True, include_deleted=permanent
+    )
+    ProjectService.soft_delete_project(db, project, current_user, permanent=permanent)
+
+
+@router.post("/{project_id}/restore", response_model=ProjectSummaryResponse)
+def restore_project(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectSummaryResponse:
+    project = ProjectService.get_project_with_access(
+        db, project_id, current_user, require_owner=True, include_deleted=True
+    )
+    restored = ProjectService.restore_project(db, project, current_user)
+    return ProjectService.to_summary(restored)
+
+
+@router.post(
+    "/{project_id}/requests/preview",
+    response_model=RequestPreviewResponse,
+    dependencies=[Depends(rate_limit("request_analysis", 20, 60))],
+)
+def preview_project_request(
+    project_id: str,
+    payload: ProjectRequestCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RequestPreviewResponse:
     project = ProjectService.get_project_with_access(db, project_id, current_user)
-    db.delete(project)
-    db.commit()
+    return ProjectService.preview_request_diff(db, project, current_user, payload)
 
 
-@router.post("/{project_id}/requests", response_model=AnalysisRunResponse)
+@router.post(
+    "/{project_id}/requests",
+    response_model=AnalysisRunResponse,
+    dependencies=[Depends(rate_limit("request_analysis", 20, 60))],
+)
 def submit_project_request(
     project_id: str,
     payload: ProjectRequestCreate,
@@ -119,8 +165,67 @@ def update_workflow_stage(
 @router.get("/{project_id}/history", response_model=list[ActivityLogResponse])
 def get_project_history(
     project_id: str,
+    response: Response,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ActivityLogResponse]:
     project = ProjectService.get_project_with_access(db, project_id, current_user)
-    return [ActivityLogResponse.model_validate(item) for item in project.activities]
+    items = list(project.activities or [])
+    response.headers["X-Total-Count"] = str(len(items))
+    sliced = items[offset : offset + limit]
+    return [ActivityLogResponse.model_validate(item) for item in sliced]
+
+
+@router.get("/{project_id}/members", response_model=list[ProjectMemberResponse])
+def list_project_members(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ProjectMemberResponse]:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    return ProjectService.list_members(db, project)
+
+
+@router.delete("/{project_id}/members/{member_user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_project_member(
+    project_id: str,
+    member_user_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    project = ProjectService.get_project_with_access(db, project_id, current_user, require_owner=True)
+    ProjectService.remove_member(db, project, member_user_id, current_user)
+
+
+@router.get("/{project_id}/invites", response_model=list[InviteResponse])
+def list_project_invites(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[InviteResponse]:
+    project = ProjectService.get_project_with_access(db, project_id, current_user, require_owner=True)
+    return ProjectService.list_invites(db, project)
+
+
+@router.post("/{project_id}/invites", response_model=InviteResponse, status_code=status.HTTP_201_CREATED)
+def create_project_invite(
+    project_id: str,
+    payload: InviteCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> InviteResponse:
+    project = ProjectService.get_project_with_access(db, project_id, current_user, require_owner=True)
+    return ProjectService.create_invite(db, project, current_user, payload)
+
+
+@router.delete("/{project_id}/invites/{invite_id}", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_project_invite(
+    project_id: str,
+    invite_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    project = ProjectService.get_project_with_access(db, project_id, current_user, require_owner=True)
+    ProjectService.revoke_invite(db, project, invite_id, current_user)

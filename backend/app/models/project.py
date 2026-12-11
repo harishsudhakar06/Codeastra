@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -36,9 +36,24 @@ class Project(Base):
     assigned_team_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    next_req_seq: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    next_deliv_seq: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_projects_owner_deleted", "owner_id", "deleted_at"),
+    )
+
+    members: Mapped[list["ProjectMember"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan", order_by="ProjectMember.created_at.asc()"
+    )
+    invites: Mapped[list["Invite"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan", order_by="Invite.created_at.desc()"
     )
 
     requests: Mapped[list["ProjectRequest"]] = relationship(
@@ -122,9 +137,15 @@ class Requirement(Base):
     dependencies: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     conflict_with_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     confidence: Mapped[float] = mapped_column(Float, nullable=False, default=0.75)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        Index("uq_requirements_project_code", "project_id", "code", unique=True),
+        Index("ix_requirements_project_status", "project_id", "status"),
     )
 
     project: Mapped["Project"] = relationship(back_populates="requirements")
@@ -156,6 +177,10 @@ class ClarificationQuestion(Base):
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
+    __table_args__ = (
+        Index("ix_clarifications_project_status", "project_id", "status"),
+    )
+
     project: Mapped["Project"] = relationship(back_populates="clarifications")
 
 
@@ -185,9 +210,15 @@ class Deliverable(Base):
     estimated_effort: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     source: Mapped[str] = mapped_column(String(40), nullable=False, default="proposed_checklist")
     due_label: Mapped[str] = mapped_column(String(60), nullable=False, default="Unscheduled")
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        Index("uq_deliverables_project_code", "project_id", "code", unique=True),
+        Index("ix_deliverables_project_approval", "project_id", "approval_status"),
     )
 
     project: Mapped["Project"] = relationship(back_populates="deliverables")
@@ -287,4 +318,53 @@ class ActivityLog(Base):
     details: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
+    __table_args__ = (
+        Index("ix_activity_logs_project_created", "project_id", "created_at"),
+    )
+
     project: Mapped["Project"] = relationship(back_populates="activities")
+
+
+class ProjectMember(Base):
+    __tablename__ = "project_members"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    project_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    role: Mapped[str] = mapped_column(String(24), nullable=False, default="owner")  # owner | developer
+    invited_by_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    __table_args__ = (
+        Index("uq_project_members_project_user", "project_id", "user_id", unique=True),
+    )
+
+    project: Mapped["Project"] = relationship(back_populates="members")
+
+
+class Invite(Base):
+    __tablename__ = "invites"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    project_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, index=True, nullable=False)
+    role: Mapped[str] = mapped_column(String(24), nullable=False, default="developer")
+    invited_by_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    used_by_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    project: Mapped["Project"] = relationship(back_populates="invites")

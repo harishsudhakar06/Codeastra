@@ -12,8 +12,16 @@ from app.config import get_settings
 
 get_settings.cache_clear()
 
+from app.core.rate_limit import reset_rate_limits  # noqa: E402
 from app.database import Base, get_db  # noqa: E402
 from app.main import app  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _clear_rate_limits() -> Generator[None, None, None]:
+    reset_rate_limits()
+    yield
+    reset_rate_limits()
 
 
 @pytest.fixture()
