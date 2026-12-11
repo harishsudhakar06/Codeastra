@@ -4,12 +4,14 @@ import { Link, useParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { EmptyState } from "../../components/EmptyState";
 import { useAuth } from "../../context/AuthContext";
+import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { ProjectDetail, ProjectInvite, ProjectMember } from "../../types";
 
 export function ProjectMembersPage() {
   const { projectId: routeId } = useParams();
   const { user } = useAuth();
+  const { t } = useI18n();
   const { activeProjectId, projects } = useProjectWorkspace();
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
 
@@ -140,7 +142,7 @@ export function ProjectMembersPage() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Project Team &amp; Invites</h1>
+          <h1 className="page-title">{t("membersPageTitle")}</h1>
           <p className="page-subtitle">
             Only invited members can open <strong>{project.title}</strong>. Owners approve scope;
             invited developers collaborate on technical details without global access to other projects.

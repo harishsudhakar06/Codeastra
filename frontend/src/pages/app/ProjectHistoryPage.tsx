@@ -3,11 +3,13 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { EmptyState } from "../../components/EmptyState";
+import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { ActivityLog, ProjectDetail } from "../../types";
 
 export function ProjectHistoryPage() {
   const { projectId: routeId } = useParams();
+  const { t } = useI18n();
   const { activeProjectId, projects } = useProjectWorkspace();
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
   const activeProject = projects.find((p) => p.id === projectId);
@@ -74,7 +76,7 @@ export function ProjectHistoryPage() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Version History &amp; Change Tracking</h1>
+          <h1 className="page-title">{t("historyPageTitle")}</h1>
           <p className="page-subtitle">
             {activeProject
               ? `Version snapshots and requirement changes for ${activeProject.title}`

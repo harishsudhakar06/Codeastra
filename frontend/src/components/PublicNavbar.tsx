@@ -2,14 +2,16 @@ import { Menu, X } from "lucide-react";
 import { useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { useI18n } from "../context/LanguageContext";
 import { BrandLogo } from "./BrandLogo";
+import { PreferencesBar } from "./PreferencesBar";
 
 export function PublicNavbar() {
   const { user } = useAuth();
+  const { t } = useI18n();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const dashboardPath =
-    user?.role === "team" ? "/app/team-dashboard" : "/app/client-dashboard";
+  const dashboardPath = "/app/client-dashboard";
 
   return (
     <header className="pub-nav">
@@ -20,34 +22,35 @@ export function PublicNavbar() {
 
         <nav className="pub-links pub-links-desktop" aria-label="Primary">
           <NavLink to="/" end className={({ isActive }) => `pub-link ${isActive ? "active" : ""}`}>
-            Overview
+            {t("navOverview")}
           </NavLink>
           <NavLink
             to="/features"
             className={({ isActive }) => `pub-link ${isActive ? "active" : ""}`}
           >
-            Features
+            {t("navFeatures")}
           </NavLink>
           <NavLink
             to="/how-it-works"
             className={({ isActive }) => `pub-link ${isActive ? "active" : ""}`}
           >
-            How It Works
+            {t("navHowItWorks")}
           </NavLink>
         </nav>
 
-        <div className="pub-links pub-links-desktop">
+        <div className="pub-links pub-links-desktop" style={{ gap: 12 }}>
+          <PreferencesBar compact />
           {user ? (
             <Link to={dashboardPath} className="btn btn-primary">
-              Open Workspace
+              {t("navOpenWorkspace")}
             </Link>
           ) : (
             <>
               <Link to="/login" className="btn btn-ghost">
-                Sign In
+                {t("navSignIn")}
               </Link>
               <Link to="/register" className="btn btn-primary">
-                Get Started
+                {t("navGetStarted")}
               </Link>
             </>
           )}
@@ -67,7 +70,7 @@ export function PublicNavbar() {
         <div
           style={{
             borderTop: "1px solid var(--border-subtle)",
-            background: "#fff",
+            background: "var(--bg-surface)",
             padding: "16px 24px",
             display: "flex",
             flexDirection: "column",
@@ -75,26 +78,29 @@ export function PublicNavbar() {
           }}
         >
           <Link to="/" className="pub-link" onClick={() => setMobileOpen(false)}>
-            Overview
+            {t("navOverview")}
           </Link>
           <Link to="/features" className="pub-link" onClick={() => setMobileOpen(false)}>
-            Features
+            {t("navFeatures")}
           </Link>
           <Link to="/how-it-works" className="pub-link" onClick={() => setMobileOpen(false)}>
-            How It Works
+            {t("navHowItWorks")}
           </Link>
+          <div style={{ paddingTop: 4 }}>
+            <PreferencesBar compact />
+          </div>
           <div style={{ display: "flex", gap: 10, paddingTop: 6 }}>
             {user ? (
               <Link to={dashboardPath} className="btn btn-primary" style={{ flex: 1 }}>
-                Open Workspace
+                {t("navOpenWorkspace")}
               </Link>
             ) : (
               <>
                 <Link to="/login" className="btn btn-secondary" style={{ flex: 1 }}>
-                  Sign In
+                  {t("navSignIn")}
                 </Link>
                 <Link to="/register" className="btn btn-primary" style={{ flex: 1 }}>
-                  Get Started
+                  {t("navGetStarted")}
                 </Link>
               </>
             )}

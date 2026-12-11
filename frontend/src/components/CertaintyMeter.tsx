@@ -9,7 +9,7 @@ export function CertaintyMeter({
 }) {
   const clamped = Math.max(0, Math.min(100, score));
   const color =
-    clamped >= 80 ? "#047857" : clamped >= 50 ? "#B45309" : "#BE123C";
+    clamped >= 80 ? "var(--success)" : clamped >= 50 ? "var(--warning)" : "var(--danger)";
 
   return (
     <div style={{ width: "100%" }}>
@@ -31,7 +31,7 @@ export function CertaintyMeter({
         style={{
           width: "100%",
           height: compact ? 6 : 8,
-          background: "#E2E8F0",
+          background: "var(--border-subtle)",
           borderRadius: 9999,
           overflow: "hidden",
         }}

@@ -463,11 +463,19 @@ export const api = {
   listBriefRevisions: (projectId: string) =>
     request<ProjectBriefRevision[]>(`/projects/${projectId}/brief/revisions`),
 
-  downloadBriefPdf: async (projectId: string, filenameFallback = "ClarityFlow_Brief.pdf") => {
+  downloadBriefPdf: async (
+    projectId: string,
+    filenameFallback = "ClarityFlow_Brief.pdf",
+    lang?: string
+  ) => {
     const token = getStoredToken();
-    const res = await fetch(`${API_BASE}/projects/${projectId}/brief/pdf`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
+    const activeLang = lang || (typeof window !== "undefined" ? window.localStorage.getItem("clarityflow_lang") : null) || "en";
+    const res = await fetch(
+      `${API_BASE}/projects/${projectId}/brief/pdf?lang=${encodeURIComponent(activeLang)}`,
+      {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      }
+    );
     if (!res.ok) {
       throw new ApiError("Failed to export PDF brief.", res.status);
     }

@@ -11,6 +11,7 @@ import {
   RequirementStatusBadge,
   STATUS_EXPLANATIONS,
 } from "../../components/StatusBadge";
+import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type {
   AlternativeOption,
@@ -81,6 +82,7 @@ function getImpactNote(req: Requirement): string | null {
 
 export function RequirementAnalysisPage() {
   const { projectId: routeId } = useParams();
+  const { t, translateDomain, translateSystemText, translateCategory } = useI18n();
   const { activeProjectId, projects, refreshWorkspace, syncProjectSummary } = useProjectWorkspace();
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
 
@@ -514,8 +516,8 @@ export function RequirementAnalysisPage() {
             <ProjectStatusBadge status={project.status} />
           </div>
           <p className="page-subtitle">
-            Domain: {project.domain} · {project.requirements.length} classified items ·{" "}
-            {project.pending_questions_count} pending clarifications
+            {translateDomain(project.domain)} · {project.requirements.length} {t("analysisPageSubtitle")} ·{" "}
+            {project.pending_questions_count} {t("analysisPendingClarif")}
           </p>
         </div>
 
@@ -962,7 +964,7 @@ export function RequirementAnalysisPage() {
 
       {/* Original Client Request Evidence Trace Panel */}
       {originalRawText && (
-        <div className="card card-compact" style={{ marginBottom: 16, background: "#F8FAFC" }}>
+        <div className="card card-compact" style={{ marginBottom: 16, background: "var(--bg-subtle)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <Eye size={16} color="var(--accent)" />
@@ -989,7 +991,7 @@ export function RequirementAnalysisPage() {
             style={{
               padding: "10px 12px",
               borderRadius: 8,
-              background: "#FFFFFF",
+              background: "var(--bg-surface)",
               border: "1px solid var(--border-subtle)",
               fontSize: "0.86rem",
               lineHeight: 1.6,
@@ -1289,15 +1291,15 @@ export function RequirementAnalysisPage() {
                       <span className="badge badge-neutral">Role: {req.stakeholder_role}</span>
                     )}
                     <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                      {req.category.replace("_", " ")} · {Math.round((req.confidence || 0) * 100)}% conf
+                      {translateCategory(req.category)} · {Math.round((req.confidence || 0) * 100)}%
                     </span>
                   </div>
 
                   <h3 style={{ margin: "0 0 4px", fontSize: "1rem", fontWeight: 600 }}>
-                    {req.title}
+                    {translateSystemText(req.title)}
                   </h3>
                   <p style={{ margin: 0, fontSize: "0.9rem", color: "var(--text-secondary)", whiteSpace: "pre-line" }}>
-                    {req.description}
+                    {translateSystemText(req.description)}
                   </p>
                   {req.source !== "system_suggested" && req.source_statement && req.source_statement !== req.description && (
                     <div style={{ marginTop: 6, fontSize: "0.78rem", color: "var(--text-muted)" }}>
@@ -1393,7 +1395,7 @@ export function RequirementAnalysisPage() {
         <section className="card" style={{ marginTop: 22 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Layers size={18} color="#4338CA" />
+              <Layers size={18} color="var(--accent)" />
               <h2 className="card-title" style={{ margin: 0 }}>
                 Alternative Interpretations ({alternatives.length}) — Choose Approach Explicitly
               </h2>
@@ -1507,10 +1509,10 @@ export function RequirementAnalysisPage() {
                 key={concept.id}
                 className="card card-compact"
                 style={{
-                  background: concept.status === "selected" ? "#F0FDF4" : "#F8FAFC",
+                  background: concept.status === "selected" ? "var(--accent-soft)" : "var(--bg-subtle)",
                   border:
                     concept.status === "selected"
-                      ? "2px solid #047857"
+                      ? "2px solid var(--accent)"
                       : "1px solid var(--border-strong)",
                   display: "flex",
                   flexDirection: "column",
@@ -1552,13 +1554,13 @@ export function RequirementAnalysisPage() {
                       style={{
                         padding: "9px 11px",
                         borderRadius: 8,
-                        background: "#FFFFFF",
+                        background: "var(--bg-surface)",
                         border:
                           blk.badge_type === "confirmed_requirement"
-                            ? "1px solid #047857"
+                            ? "1px solid var(--success)"
                             : blk.badge_type === "requires_confirmation"
-                            ? "1px dashed #D97706"
-                            : "1px dashed #7C3AED",
+                            ? "1px dashed var(--warning)"
+                            : "1px dashed var(--accent)",
                       }}
                     >
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 4 }}>
@@ -1592,7 +1594,7 @@ export function RequirementAnalysisPage() {
                 </div>
 
                 {concept.notes && (
-                  <div style={{ fontSize: "0.78rem", padding: "6px 8px", background: "#FFFBEB", borderRadius: 6 }}>
+                  <div style={{ fontSize: "0.78rem", padding: "6px 8px", background: "var(--warning-soft)", borderRadius: 6 }}>
                     <strong>Revision Notes:</strong> {concept.notes}
                   </div>
                 )}

@@ -32,14 +32,145 @@ _FONT_LATIN_REG = "CFNotoSans"
 _FONT_LATIN_BOLD = "CFNotoSans-Bold"
 _FONT_TAMIL_REG = "CFNotoSansTamil-Shaped"
 _FONT_TAMIL_BOLD = "CFNotoSansTamil-ShapedBold"
+_FONT_DEVA_REG = "CFNotoSansDeva-Shaped"
+_FONT_DEVA_BOLD = "CFNotoSansDeva-ShapedBold"
 
 _FONTS_INITIALIZED = False
 _HB_FACES: dict[str, tuple[hb.Font, int, dict[int, str]]] = {}
 
+_PDF_LABELS: dict[str, dict] = {
+    "en": {
+        "subtitle": "CLARITYFLOW // PROJECT SCOPING BRIEF",
+        "client": "Client",
+        "domain": "Domain",
+        "status": "Status",
+        "exported": "Exported",
+        "approved_banner": "APPROVED PROJECT BRIEF (Ready for Delivery Kickoff)",
+        "draft_banner": "DRAFT // NOT APPROVED (Open Decisions, Inferred Items, Conflicts, or Unapproved Deliverables Remain)",
+        "metrics": ["Scope Certainty", "Confirmed / Inferred", "Open Gaps / Risks", "Approved Deliverables", "Open / Deferred Qs"],
+        "not_specified": "Not specified.",
+        "sec_titles": {
+            "1.": "1. Executive Summary",
+            "2.": "2. Project Context & Objectives",
+            "3.": "3. Confirmed Requirements",
+            "4.": "4. Inferred Requirements & Assumptions",
+            "5.": "5. Open Clarification Questions",
+            "6.": "6. Functional & Non-Functional Requirements",
+            "7.": "7. Dependencies & Architecture Considerations",
+            "8.": "8. Scope & Out-of-Scope Items",
+            "9.": "9. Deliverables & Acceptance Criteria",
+            "10.": "10. Constraints, Risks & Conflicts",
+            "11.": "11. Timeline & Budget",
+            "12.": "12. Recommended Next Steps",
+            "13.": "13. Requirements Provenance Ledger",
+            "14.": "14. Deliverables Checklist",
+        },
+        "ledger_note": "Note: Items marked 'INFERRED' or 'SUGGESTED' are NOT client-confirmed scope until explicitly confirmed.",
+        "req_headers": ["Code", "Requirement & Source Quote", "Module / Priority", "Status"],
+        "del_headers": ["Approval / Done", "Deliverable & Acceptance Criteria", "Module / Phase", "Target"],
+    },
+    "ta": {
+        "subtitle": "CLARITYFLOW // திட்ட வரையறை ஆவணம்",
+        "client": "வாடிக்கையாளர்",
+        "domain": "துறை",
+        "status": "நிலை",
+        "exported": "ஏற்றுமதி",
+        "approved_banner": "அங்கீகரிக்கப்பட்ட திட்ட ஆவணம் (தொடக்கத்திற்கு தயார்)",
+        "draft_banner": "வரைவு // அங்கீகரிக்கப்படாதது (திறந்த முடிவுகள், அனுமானங்கள் அல்லது நிலுவை உருப்படிகள் உள்ளன)",
+        "metrics": ["தெளிவு மதிப்பெண்", "உறுதி / அனுமானம்", "திறந்த சிக்கல்கள்", "அங்கீகரிக்கப்பட்டவை", "திறந்த கேள்விகள்"],
+        "not_specified": "குறிப்பிடப்படவில்லை.",
+        "sec_titles": {
+            "1.": "1. சுருக்கக் குறிப்பு (Executive Summary)",
+            "2.": "2. திட்ட பின்னணி மற்றும் நோக்கங்கள்",
+            "3.": "3. உறுதிப்படுத்தப்பட்ட தேவைகள்",
+            "4.": "4. அனுமானங்கள் மற்றும் மறைமுகத் தேவைகள்",
+            "5.": "5. திறந்த தெளிவுபடுத்தல் கேள்விகள்",
+            "6.": "6. செயல்பாட்டு மற்றும் தொழில்நுட்ப தேவைகள்",
+            "7.": "7. சார்புகள் மற்றும் கட்டமைப்பு பரிசீலனைகள்",
+            "8.": "8. வரம்பு மற்றும் வெளி-வரம்பு உருப்படிகள்",
+            "9.": "9. வெளியீடுகள் மற்றும் ஏற்பு விதிகள்",
+            "10.": "10. கட்டுப்பாடுகள், அபாயங்கள் மற்றும் முரண்பாடுகள்",
+            "11.": "11. கால அளவு மற்றும் பட்ஜெட்",
+            "12.": "12. பரிந்துரைக்கப்பட்ட அடுத்த படிகள்",
+            "13.": "13. தேவைகள் ஆதாரப் பட்டியல்",
+            "14.": "14. வெளியீடுகள் சரிபார்ப்புப் பட்டியல்",
+        },
+        "ledger_note": "குறிப்பு: 'INFERRED' அல்லது 'SUGGESTED' எனக் குறிக்கப்பட்டவை வாடிக்கையாளர் உறுதிப்படுத்தும் வரை இறுதி வரம்பாகா.",
+        "req_headers": ["குறியீடு", "தேவை மற்றும் வாடிக்கையாளர் வாசகம்", "பிரிவு / முன்னுரிமை", "நிலை"],
+        "del_headers": ["அங்கீகாரம் / நிலை", "வெளியீடு மற்றும் ஏற்பு விதிகள்", "பிரிவு / கட்டம்", "இலக்கு"],
+    },
+    "hi": {
+        "subtitle": "CLARITYFLOW // प्रोजेक्ट स्कोप ब्रीफ",
+        "client": "ग्राहक",
+        "domain": "डोमेन",
+        "status": "स्थिति",
+        "exported": "निर्यात",
+        "approved_banner": "स्वीकृत प्रोजेक्ट ब्रीफ (डिलीवरी किकऑफ के लिए तैयार)",
+        "draft_banner": "ड्राफ्ट // अस्वीकृत (खुले प्रश्न, अनुमान, विरोधाभास या असत्यापित डिलीवरेबल्स शेष हैं)",
+        "metrics": ["स्पष्टता स्कोर", "पुष्ट / अनुमानित", "खुले अंतर / जोखिम", "स्वीकृत डिलीवरेबल्स", "खुले / स्थगित प्रश्न"],
+        "not_specified": "निर्दिष्ट नहीं है।",
+        "sec_titles": {
+            "1.": "1. कार्यकारी सारांश",
+            "2.": "2. परियोजना संदर्भ और उद्देश्य",
+            "3.": "3. पुष्ट आवश्यकताएँ",
+            "4.": "4. अनुमानित आवश्यकताएँ और धारणाएँ",
+            "5.": "5. खुले स्पष्टीकरण प्रश्न",
+            "6.": "6. कार्यात्मक और गैर-कार्यात्मक आवश्यकताएँ",
+            "7.": "7. निर्भरताएँ और आर्किटेक्चर विचार",
+            "8.": "8. कार्यक्षेत्र और सीमा के बाहर आइटम",
+            "9.": "9. डिलीवरेबल्स और स्वीकृति मानदंड",
+            "10.": "10. सीमाएँ, जोखिम और विरोधाभास",
+            "11.": "11. समयरेखा और बजट",
+            "12.": "12. अनुशंसित अगले कदम",
+            "13.": "13. आवश्यकता स्रोत और प्रमाण तालिका",
+            "14.": "14. डिलीवरेबल्स चेकलिस्ट",
+        },
+        "ledger_note": "नोट: 'INFERRED' या 'SUGGESTED' चिह्नित आइटम स्पष्ट पुष्टि के बिना अंतिम कार्यक्षेत्र नहीं हैं।",
+        "req_headers": ["कोड", "आवश्यकता और ग्राहक संदर्भ", "मॉड्यूल / प्राथमिकता", "स्थिति"],
+        "del_headers": ["अनुमोदन / पूर्ण", "डिलीवरेबल और स्वीकृति मानदंड", "मॉड्यूल / चरण", "लक्ष्य"],
+    },
+    "es": {
+        "subtitle": "CLARITYFLOW // RESUMEN DE ALCANCE",
+        "client": "Cliente",
+        "domain": "Dominio",
+        "status": "Estado",
+        "exported": "Exportado",
+        "approved_banner": "RESUMEN DE PROYECTO APROBADO (Listo para inicio)",
+        "draft_banner": "BORRADOR // NO APROBADO (Quedan decisiones abiertas, supuestos o entregables sin aprobar)",
+        "metrics": ["Certeza del alcance", "Confirmados / Inferidos", "Brechas / Riesgos", "Entregables aprobados", "Preguntas abiertas"],
+        "not_specified": "No especificado.",
+        "sec_titles": {
+            "1.": "1. Resumen Ejecutivo",
+            "2.": "2. Contexto y Objetivos del Proyecto",
+            "3.": "3. Requisitos Confirmados",
+            "4.": "4. Requisitos Inferidos y Supuestos",
+            "5.": "5. Preguntas de Aclaración Abiertas",
+            "6.": "6. Requisitos Funcionales y No Funcionales",
+            "7.": "7. Dependencias y Consideraciones de Arquitectura",
+            "8.": "8. Alcance y Elementos Fuera de Alcance",
+            "9.": "9. Entregables y Criterios de Aceptación",
+            "10.": "10. Restricciones, Riesgos y Conflictos",
+            "11.": "11. Cronograma y Presupuesto",
+            "12.": "12. Próximos Pasos Recomendados",
+            "13.": "13. Registro de Trazabilidad de Requisitos",
+            "14.": "14. Lista de Verificación de Entregables",
+        },
+        "ledger_note": "Nota: Los elementos 'INFERRED' o 'SUGGESTED' NO forman parte del alcance confirmado hasta aprobación explícita.",
+        "req_headers": ["Código", "Requisito y Cita Original", "Módulo / Prioridad", "Estado"],
+        "del_headers": ["Aprobación / Estado", "Entregable y Criterios de Aceptación", "Módulo / Fase", "Meta"],
+    },
+}
 
-def _is_tamil_char(ch: str) -> bool:
+
+def _detect_script(ch: str) -> str:
     code = ord(ch)
-    return (0x0B80 <= code <= 0x0BFF) or code in (0x200C, 0x200D)
+    if 0x0B80 <= code <= 0x0BFF:
+        return "tamil"
+    if 0x0900 <= code <= 0x097F:
+        return "devanagari"
+    if code in (0x200C, 0x200D):
+        return "joiner"
+    return "latin"
 
 
 def _build_pua_ttf(src_path: Path, cache_name: str) -> tuple[Path, dict[int, str]]:
@@ -82,6 +213,8 @@ def _ensure_fonts_loaded() -> None:
     lat_bold_path = _FONTS_DIR / "NotoSans-Bold.ttf"
     tam_reg_path = _FONTS_DIR / "NotoSansTamil-Regular.ttf"
     tam_bold_path = _FONTS_DIR / "NotoSansTamil-Bold.ttf"
+    deva_reg_path = _FONTS_DIR / "NotoSansDevanagari-Regular.ttf"
+    deva_bold_path = _FONTS_DIR / "NotoSansDevanagari-Bold.ttf"
 
     pdfmetrics.registerFont(TTFont(_FONT_LATIN_REG, str(lat_reg_path)))
     pdfmetrics.registerFont(TTFont(_FONT_LATIN_BOLD, str(lat_bold_path)))
@@ -91,11 +224,18 @@ def _ensure_fonts_loaded() -> None:
     pdfmetrics.registerFont(TTFont(_FONT_TAMIL_REG, str(tam_reg_pua)))
     pdfmetrics.registerFont(TTFont(_FONT_TAMIL_BOLD, str(tam_bold_pua)))
 
+    deva_reg_pua, deva_reg_map = _build_pua_ttf(deva_reg_path, "CFNotoSansDeva_pua.ttf")
+    deva_bold_pua, deva_bold_map = _build_pua_ttf(deva_bold_path, "CFNotoSansDevaBold_pua.ttf")
+    pdfmetrics.registerFont(TTFont(_FONT_DEVA_REG, str(deva_reg_pua)))
+    pdfmetrics.registerFont(TTFont(_FONT_DEVA_BOLD, str(deva_bold_pua)))
+
     for key, ttf_path, gid_map in (
         (_FONT_LATIN_REG, lat_reg_path, {}),
         (_FONT_LATIN_BOLD, lat_bold_path, {}),
         (_FONT_TAMIL_REG, tam_reg_path, tam_reg_map),
         (_FONT_TAMIL_BOLD, tam_bold_path, tam_bold_map),
+        (_FONT_DEVA_REG, deva_reg_path, deva_reg_map),
+        (_FONT_DEVA_BOLD, deva_bold_path, deva_bold_map),
     ):
         blob = hb.Blob.from_file_path(str(ttf_path))
         face = hb.Face(blob)
@@ -119,31 +259,29 @@ def _ensure_fonts_loaded() -> None:
     _FONTS_INITIALIZED = True
 
 
-def _split_script_runs(text: str) -> list[tuple[str, bool]]:
-    """Splits text into (substring, is_tamil) runs preserving exact cluster order."""
+def _split_script_runs(text: str) -> list[tuple[str, str]]:
+    """Splits text into (substring, script) runs ('tamil' | 'devanagari' | 'latin') preserving cluster order."""
     if not text:
         return []
-    runs: list[tuple[str, bool]] = []
+    first_sc = _detect_script(text[0])
+    if first_sc == "joiner":
+        first_sc = "latin"
+    runs: list[tuple[str, str]] = []
     cur_chars: list[str] = [text[0]]
-    cur_tamil = _is_tamil_char(text[0])
+    cur_sc = first_sc
     for ch in text[1:]:
-        t = _is_tamil_char(ch)
-        if t == cur_tamil or ch in (" ", "\t"):
-            # Keep joining spaces inside Tamil runs only if next/prev stays Tamil cleanly
-            if ch in (" ", "\t") and not cur_tamil:
-                cur_chars.append(ch)
-            elif t == cur_tamil:
-                cur_chars.append(ch)
-            else:
-                runs.append(("".join(cur_chars), cur_tamil))
-                cur_chars = [ch]
-                cur_tamil = t
+        sc = _detect_script(ch)
+        if sc == "joiner":
+            cur_chars.append(ch)
+            continue
+        if sc == cur_sc or (ch in (" ", "\t") and cur_sc == "latin"):
+            cur_chars.append(ch)
         else:
-            runs.append(("".join(cur_chars), cur_tamil))
+            runs.append(("".join(cur_chars), cur_sc))
             cur_chars = [ch]
-            cur_tamil = t
+            cur_sc = sc
     if cur_chars:
-        runs.append(("".join(cur_chars), cur_tamil))
+        runs.append(("".join(cur_chars), cur_sc))
     return runs
 
 
@@ -156,18 +294,23 @@ def _shape_token(
     """
     _ensure_fonts_loaded()
     out: list[tuple[str, str, float, float, float]] = []
-    for run_text, is_tamil in _split_script_runs(text):
-        font_name = (
-            (_FONT_TAMIL_BOLD if bold else _FONT_TAMIL_REG)
-            if is_tamil
-            else (_FONT_LATIN_BOLD if bold else _FONT_LATIN_REG)
-        )
+    for run_text, script in _split_script_runs(text):
+        if script == "tamil":
+            font_name = _FONT_TAMIL_BOLD if bold else _FONT_TAMIL_REG
+        elif script == "devanagari":
+            font_name = _FONT_DEVA_BOLD if bold else _FONT_DEVA_REG
+        else:
+            font_name = _FONT_LATIN_BOLD if bold else _FONT_LATIN_REG
         hb_font, upem, gid_map = _HB_FACES[font_name]
         buf = hb.Buffer()
         buf.add_str(run_text)
-        if is_tamil:
+        if script == "tamil":
             buf.script = "Taml"
             buf.language = "ta"
+            buf.direction = "ltr"
+        elif script == "devanagari":
+            buf.script = "Deva"
+            buf.language = "hi"
             buf.direction = "ltr"
         else:
             buf.guess_segment_properties()
@@ -177,8 +320,7 @@ def _shape_token(
             gid = info.codepoint
             ch = gid_map.get(gid)
             if not ch:
-                # Try direct ASCII/space fallback if missing in reverse map
-                ch = " " if gid == 0 else chr(0xE000 + gid) if is_tamil else "?"
+                ch = " " if gid == 0 else (chr(0xE000 + gid) if script in {"tamil", "devanagari"} else "?")
             out.append(
                 (
                     font_name,
@@ -374,8 +516,9 @@ class ShapedParagraph(Flowable):
         c.restoreState()
 
 
-def generate_project_brief_pdf(project: Project) -> bytes:
+def generate_project_brief_pdf(project: Project, lang: str = "en") -> bytes:
     _ensure_fonts_loaded()
+    labels = _PDF_LABELS.get((lang or "en").lower()[:2], _PDF_LABELS["en"])
     buffer = BytesIO()
     doc = SimpleDocTemplate(
         buffer,
@@ -399,7 +542,7 @@ def generate_project_brief_pdf(project: Project) -> bytes:
     # Header
     story.append(
         ShapedParagraph(
-            [("CLARITYFLOW // PROJECT SCOPING BRIEF", True)],
+            [(labels["subtitle"], True)],
             font_size=8.5,
             leading=12.0,
             text_color=slate_muted,
@@ -418,8 +561,8 @@ def generate_project_brief_pdf(project: Project) -> bytes:
     exported_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     story.append(
         ShapedParagraph(
-            f"Client: {project.client_name or 'N/A'}  |  Domain: {project.domain}  |  "
-            f"Status: {project.status.replace('_', ' ').title()}  |  Exported: {exported_at}",
+            f"{labels['client']}: {project.client_name or 'N/A'}  |  {labels['domain']}: {project.domain}  |  "
+            f"{labels['status']}: {project.status.replace('_', ' ').title()}  |  {labels['exported']}: {exported_at}",
             font_size=9.5,
             leading=13.5,
             text_color=slate_muted,
@@ -461,9 +604,9 @@ def generate_project_brief_pdf(project: Project) -> bytes:
         and bool(project.brief_reviewed)
     )
     readiness_label = (
-        "APPROVED PROJECT BRIEF (Ready for Delivery Kickoff)"
+        labels["approved_banner"]
         if is_fully_approved
-        else "DRAFT // NOT APPROVED (Open Decisions, Inferred Items, Conflicts, or Unapproved Deliverables Remain)"
+        else labels["draft_banner"]
     )
 
     banner_bg = colors.HexColor("#DCFCE7") if is_fully_approved else colors.HexColor("#FFFBEB")
@@ -483,11 +626,8 @@ def generate_project_brief_pdf(project: Project) -> bytes:
     deliv_pct = f"{round(100 * len(approved_delivs) / len(active_delivs))}%" if active_delivs else "N/A"
     metrics_data = [
         [
-            "Scope Certainty",
-            "Confirmed / Inferred",
-            "Open Gaps / Risks",
-            "Approved Deliverables",
-            "Open / Deferred Qs",
+            ShapedParagraph([(h, True)], font_size=8.0, leading=11.0, text_color=slate_muted, align="left")
+            for h in labels["metrics"]
         ],
         [
             f"{project.certainty_score}%",
@@ -546,9 +686,11 @@ def generate_project_brief_pdf(project: Project) -> bytes:
         brief_fields=brief_fields,
     )
     for heading, content in sections_12:
+        prefix = heading.split(" ", 1)[0]
+        loc_heading = labels["sec_titles"].get(prefix, heading)
         story.append(
             ShapedParagraph(
-                [(heading, True)],
+                [(loc_heading, True)],
                 font_size=12.0,
                 leading=16.0,
                 text_color=brand_green,
@@ -558,7 +700,7 @@ def generate_project_brief_pdf(project: Project) -> bytes:
         )
         story.append(
             ShapedParagraph(
-                content or "Not specified.",
+                content or labels["not_specified"],
                 font_size=9.5,
                 leading=14.0,
                 text_color=brand_navy,
@@ -571,7 +713,7 @@ def generate_project_brief_pdf(project: Project) -> bytes:
         story.append(Spacer(1, 8))
         story.append(
             ShapedParagraph(
-                [("13. Requirements Provenance Ledger", True)],
+                [(labels["sec_titles"]["13."], True)],
                 font_size=12.0,
                 leading=16.0,
                 text_color=brand_green,
@@ -581,14 +723,16 @@ def generate_project_brief_pdf(project: Project) -> bytes:
         )
         story.append(
             ShapedParagraph(
-                "Note: Items marked 'INFERRED' or 'SUGGESTED' are NOT client-confirmed scope until explicitly confirmed.",
+                labels["ledger_note"],
                 font_size=9.0,
                 leading=13.0,
                 text_color=slate_muted,
                 space_after=8,
             )
         )
-        req_rows: list[list] = [["Code", "Requirement & Source Quote", "Module / Priority", "Status"]]
+        req_rows: list[list] = [
+            [ShapedParagraph([(h, True)], font_size=8.5, leading=11.5, text_color=colors.white) for h in labels["req_headers"]]
+        ]
         for req in project.requirements:
             quote = getattr(req, "source_statement", "") or ""
             loc = getattr(req, "source_location", "") or ""
@@ -644,7 +788,7 @@ def generate_project_brief_pdf(project: Project) -> bytes:
         story.append(Spacer(1, 10))
         story.append(
             ShapedParagraph(
-                [("14. Deliverables Checklist", True)],
+                [(labels["sec_titles"]["14."], True)],
                 font_size=12.0,
                 leading=16.0,
                 text_color=brand_green,
@@ -652,7 +796,9 @@ def generate_project_brief_pdf(project: Project) -> bytes:
                 space_after=4,
             )
         )
-        del_rows: list[list] = [["Approval / Done", "Deliverable & Acceptance Criteria", "Module / Phase", "Target"]]
+        del_rows: list[list] = [
+            [ShapedParagraph([(h, True)], font_size=8.5, leading=11.5, text_color=colors.white) for h in labels["del_headers"]]
+        ]
         for d in project.deliverables:
             ap_status = str(getattr(d, "approval_status", "proposed")).upper()
             done_tag = "DONE" if d.is_completed else "OPEN"

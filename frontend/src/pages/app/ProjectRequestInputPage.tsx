@@ -14,6 +14,7 @@ import { api } from "../../api/client";
 import { EmptyState } from "../../components/EmptyState";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
 import { ProjectStatusBadge } from "../../components/StatusBadge";
+import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { AnalysisRunResponse, ClarificationMode, ProjectDetail, RequestPreviewResponse } from "../../types";
 
@@ -99,6 +100,7 @@ const EXPECTED_OUTPUTS = [
 export function ProjectRequestInputPage() {
   const { projectId: routeId } = useParams();
   const { activeProjectId, projects, refreshWorkspace } = useProjectWorkspace();
+  const { t, translateDomain } = useI18n();
   const navigate = useNavigate();
 
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
@@ -309,20 +311,18 @@ export function ProjectRequestInputPage() {
             {project && (
               <>
                 <span className="badge badge-client_selected">
-                  Active Project: {project.title}
+                  {project.title}
                 </span>
-                <span className="badge badge-neutral">{project.domain}</span>
+                <span className="badge badge-neutral">{translateDomain(project.domain)}</span>
                 <ProjectStatusBadge status={project.status} />
               </>
             )}
           </div>
           <h1 className="page-title" style={{ fontSize: "1.75rem" }}>
-            Analyze a Client Request
+            {t("reqPageTitle")}
           </h1>
           <p className="page-subtitle" style={{ fontSize: "0.975rem", lineHeight: 1.55, marginTop: 6 }}>
-            Paste an unstructured client request, email, meeting notes or project idea. ClarityFlow
-            analyzes the information and separates confirmed requirements, missing details,
-            ambiguities, conflicting statements and suggested requirements.
+            {t("reqPageSubtitle")}
           </p>
         </div>
       </div>
@@ -622,7 +622,7 @@ export function ProjectRequestInputPage() {
                     disabled={analyzing}
                   >
                     <Sparkles size={14} />
-                    <span>{analyzing ? "Applying Changes..." : "Confirm & Apply Analysis"}</span>
+                    <span>{analyzing ? t("reqBtnAnalyzing") : t("reqBtnConfirmApply")}</span>
                   </button>
                   <button
                     type="button"
@@ -648,7 +648,7 @@ export function ProjectRequestInputPage() {
                     onClick={() => void handlePreviewChanges()}
                     disabled={previewing || analyzing || loading}
                   >
-                    <span>{previewing ? "Comparing Changes..." : "Preview Changes"}</span>
+                    <span>{previewing ? "..." : t("reqBtnPreview")}</span>
                   </button>
                 )}
                 <button
@@ -660,10 +660,10 @@ export function ProjectRequestInputPage() {
                   <Sparkles size={16} />
                   <span>
                     {analyzing
-                      ? "Analyzing Request..."
+                      ? t("reqBtnAnalyzing")
                       : project && project.requests.length > 0 && !previewReport
-                        ? "Preview & Analyze Changes"
-                        : "Analyze Request"}
+                        ? `${t("reqBtnPreview")} / ${t("reqBtnAnalyze")}`
+                        : t("reqBtnAnalyze")}
                   </span>
                 </button>
               </div>
@@ -675,7 +675,7 @@ export function ProjectRequestInputPage() {
                   disabled={analyzing || loading}
                   onClick={() => void handleReviewAssessment()}
                 >
-                  <span>Continue to Review Analysis</span>
+                  <span>{t("reqBtnContinueReview")}</span>
                   <ArrowRight size={16} />
                 </button>
               )}
@@ -748,7 +748,7 @@ export function ProjectRequestInputPage() {
                   width: 40,
                   height: 40,
                   borderRadius: 10,
-                  background: "#ffffff",
+                  background: "var(--bg-surface)",
                   border: "1px solid var(--border-subtle)",
                   display: "inline-flex",
                   alignItems: "center",

@@ -51,8 +51,8 @@ export function ForgotPasswordPage() {
                     style={{
                       display: "block",
                       padding: 8,
-                      background: "#FFFFFF",
-                      border: "1px solid #A7F3D0",
+                      background: "var(--bg-surface)",
+                      border: "1px solid var(--success)",
                       borderRadius: 6,
                       fontSize: "0.75rem",
                       wordBreak: "break-all",

@@ -6,6 +6,7 @@ import {
   HelpCircle,
   Sparkles,
 } from "lucide-react";
+import { useI18n } from "../context/LanguageContext";
 import type { ProjectStatus, RequirementStatus } from "../types";
 
 export const STATUS_EXPLANATIONS: Array<{
@@ -92,6 +93,7 @@ const REQ_STATUS_META: Record<
 };
 
 export function RequirementStatusBadge({ status }: { status: RequirementStatus }) {
+  const { translateStatusLabel } = useI18n();
   const meta = REQ_STATUS_META[status] || {
     label: status,
     title: status,
@@ -101,7 +103,7 @@ export function RequirementStatusBadge({ status }: { status: RequirementStatus }
   return (
     <span className={`badge badge-${status}`} title={meta.title}>
       <Icon size={12} aria-hidden="true" />
-      <span>{meta.label}</span>
+      <span>{translateStatusLabel(status)}</span>
     </span>
   );
 }
@@ -114,24 +116,22 @@ const PROJECT_STATUS_META: Record<ProjectStatus, { label: string; className: str
 };
 
 export function ProjectStatusBadge({ status }: { status: ProjectStatus }) {
+  const { translateProjectStatus } = useI18n();
   const meta = PROJECT_STATUS_META[status] || { label: status, className: "badge-neutral" };
-  return <span className={`badge ${meta.className}`}>{meta.label}</span>;
+  return <span className={`badge ${meta.className}`}>{translateProjectStatus(status)}</span>;
 }
 
 export function PriorityBadge({ priority }: { priority: string }) {
+  const { translatePriority } = useI18n();
   const styles: Record<string, string> = {
     critical: "badge-conflicting",
     high: "badge-missing",
     medium: "badge-client_selected",
     low: "badge-unresolved",
   };
-  const label =
-    priority === "critical"
-      ? "Essential"
-      : priority.charAt(0).toUpperCase() + priority.slice(1);
   return (
     <span className={`badge ${styles[priority] || "badge-neutral"}`}>
-      {label}
+      {translatePriority(priority)}
     </span>
   );
 }

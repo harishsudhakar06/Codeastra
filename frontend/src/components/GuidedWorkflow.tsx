@@ -2,8 +2,10 @@ import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Lock } from "lucide
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
+import { useI18n } from "../context/LanguageContext";
 import { useProjectWorkspace } from "../context/ProjectContext";
 import type { ProjectSummary } from "../types";
+import type { TranslationKey } from "../i18n/translations";
 import {
   getNextWorkflowStage,
   getPrevWorkflowStage,
@@ -34,9 +36,35 @@ export function GuidedWorkflow({
   customNeedsReview,
 }: GuidedWorkflowProps) {
   const navigate = useNavigate();
+  const { t } = useI18n();
   const { syncProjectSummary, refreshWorkspace } = useProjectWorkspace();
   const [navigating, setNavigating] = useState(false);
   const [navError, setNavError] = useState("");
+
+  const stepLabel = (stage: number, fallback: string) => {
+    const keyMap: Record<number, TranslationKey> = {
+      1: "step1Short",
+      2: "step2Short",
+      3: "step3Short",
+      4: "step4Short",
+      5: "step5Short",
+      6: "step6Short",
+      7: "step7Short",
+    };
+    return keyMap[stage] ? t(keyMap[stage]) : fallback;
+  };
+  const stepDesc = (stage: number, fallback: string) => {
+    const keyMap: Record<number, TranslationKey> = {
+      1: "step1Desc",
+      2: "step2Desc",
+      3: "step3Desc",
+      4: "step4Desc",
+      5: "step5Desc",
+      6: "step6Desc",
+      7: "step7Desc",
+    };
+    return keyMap[stage] ? t(keyMap[stage]) : fallback;
+  };
 
   const completedStages = project?.completed_stages || [];
   const maxUnlocked = project?.max_unlocked_stage ?? 1;
@@ -126,12 +154,12 @@ export function GuidedWorkflow({
       >
         <span>
           <strong style={{ color: "var(--text-primary)" }}>
-            Step {stageDef.displayStep} of {WORKFLOW_STAGES.length}
+            {stageDef.displayStep} / {WORKFLOW_STAGES.length}
           </strong>{" "}
-          — {stageDef.shortTitle}
+          — {stepLabel(stageDef.stage, stageDef.shortTitle)}
         </span>
         <span className="mono">
-          {completedDisplayCount} / {WORKFLOW_STAGES.length} completed
+          {t("wfCompletedPrefix")}: {completedDisplayCount} / {WORKFLOW_STAGES.length}
         </span>
       </div>
 
@@ -171,7 +199,7 @@ export function GuidedWorkflow({
                   </span>
                 )}
               </span>
-              <span className="workflow-step-label">{item.shortTitle}</span>
+              <span className="workflow-step-label">{stepLabel(item.stage, item.shortTitle)}</span>
             </button>
           );
         })}
@@ -192,8 +220,10 @@ export function GuidedWorkflow({
       >
         <div style={{ flex: "1 1 300px", minWidth: 0 }}>
           <div style={{ fontSize: "0.84rem", color: "var(--text-secondary)" }}>
-            <strong style={{ color: "var(--text-primary)" }}>{stageDef.title}:</strong>{" "}
-            {customNeedsReview || stageDef.description}
+            <strong style={{ color: "var(--text-primary)" }}>
+              {stepLabel(stageDef.stage, stageDef.title)}:
+            </strong>{" "}
+            {customNeedsReview || stepDesc(stageDef.stage, stageDef.description)}
           </div>
           {continueDisabled && continueDisabledReason && (
             <div
@@ -227,7 +257,7 @@ export function GuidedWorkflow({
               disabled={navigating}
             >
               <ArrowLeft size={14} />
-              <span>{prevDef.shortTitle}</span>
+              <span>{stepLabel(prevDef.stage, prevDef.shortTitle)}</span>
             </button>
           )}
 
@@ -240,8 +270,8 @@ export function GuidedWorkflow({
             >
               <span>
                 {navigating
-                  ? "Moving..."
-                  : continueLabel || `Continue: ${nextDef.shortTitle}`}
+                  ? "..."
+                  : continueLabel || `${t("wfContinue")}: ${stepLabel(nextDef.stage, nextDef.shortTitle)}`}
               </span>
               <ArrowRight size={14} />
             </button>

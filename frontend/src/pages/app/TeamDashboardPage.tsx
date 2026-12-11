@@ -13,6 +13,7 @@ import { api } from "../../api/client";
 import { CertaintyMeter } from "../../components/CertaintyMeter";
 import { StatCard } from "../../components/StatCard";
 import { ProjectStatusBadge, RequirementStatusBadge } from "../../components/StatusBadge";
+import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { DashboardData, RequirementStatus } from "../../types";
 import { getResumeStagePath } from "../../utils/workflow";
@@ -29,6 +30,7 @@ const ALL_STATUSES: RequirementStatus[] = [
 
 export function TeamDashboardPage() {
   const { setActiveProjectId } = useProjectWorkspace();
+  const { t, translateDomain } = useI18n();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -52,7 +54,7 @@ export function TeamDashboardPage() {
   }, []);
 
   if (loading) {
-    return <div className="card">Loading project team dashboard...</div>;
+    return <div className="card">{t("loadingText")}</div>;
   }
   if (error || !data) {
     return <div className="alert alert-error">{error || "Unable to load team dashboard."}</div>;
@@ -62,38 +64,38 @@ export function TeamDashboardPage() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Shared With Me (Invited Projects)</h1>
+          <h1 className="page-title">{t("dashTeamTitle")}</h1>
           <p className="page-subtitle">
-            Projects where you were invited as a developer or stakeholder collaborator. Global team access is disabled — only invited memberships appear here.
+            {t("dashTeamSubtitle")}
           </p>
         </div>
         <Link to="/app/projects/new" className="btn btn-primary">
           <FilePlus2 size={16} />
-          <span>New Scoping Project</span>
+          <span>{t("topNewProject")}</span>
         </Link>
       </div>
 
       <div className="stats-grid">
         <StatCard
-          label="Shared Projects"
+          label={t("dashSharedProjects")}
           value={data.total_projects}
           icon={FolderKanban}
           tone="accent"
         />
         <StatCard
-          label="Requiring Clarification"
+          label={t("dashNeedClarification")}
           value={data.projects_requiring_clarification}
           icon={AlertTriangle}
           tone="warning"
         />
         <StatCard
-          label="Confirmed Requirements"
+          label={t("dashConfirmedReqs")}
           value={data.confirmed_requirements}
           icon={CheckCircle2}
           tone="success"
         />
         <StatCard
-          label="Pending Questions"
+          label={t("dashPendingQs")}
           value={data.pending_questions}
           icon={HelpCircle}
           tone="danger"
@@ -176,7 +178,7 @@ export function TeamDashboardPage() {
                         {proj.title}
                       </Link>
                       <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
-                        {proj.client_name} · {proj.domain} · Stage {proj.workflow_stage}/7
+                        {proj.client_name} · {translateDomain(proj.domain)} · {proj.workflow_stage}/7
                       </div>
                     </td>
                     <td>

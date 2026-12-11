@@ -2,9 +2,11 @@ import React, { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { PublicNavbar } from "../../components/PublicNavbar";
 import { useAuth } from "../../context/AuthContext";
+import { useI18n } from "../../context/LanguageContext";
 
 export function RegisterPage() {
   const { register } = useAuth();
+  const { t } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectFrom = (location.state as { from?: string } | null)?.from;
@@ -47,17 +49,17 @@ export function RegisterPage() {
       <div className="auth-body">
         <div className="auth-card">
           <h1 style={{ margin: "0 0 6px", fontSize: "1.45rem", fontWeight: 700 }}>
-            Create your ClarityFlow account
+            {t("authRegTitle")}
           </h1>
           <p style={{ margin: "0 0 22px", fontSize: "0.9rem", color: "var(--text-secondary)" }}>
-            Start projects as a client or accept an invite link to collaborate as a developer.
+            {t("authRegSubtitle")}
           </p>
 
           {error && <div className="alert alert-error">{error}</div>}
 
           <form onSubmit={handleSubmit}>
             <div className="field">
-              <label htmlFor="reg-name">Full Name</label>
+              <label htmlFor="reg-name">{t("authFullName")}</label>
               <input
                 id="reg-name"
                 className="input"
@@ -70,7 +72,7 @@ export function RegisterPage() {
             </div>
 
             <div className="field">
-              <label htmlFor="reg-email">Work Email</label>
+              <label htmlFor="reg-email">{t("authEmail")}</label>
               <input
                 id="reg-email"
                 className="input"
@@ -84,7 +86,7 @@ export function RegisterPage() {
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
               <div className="field">
-                <label htmlFor="reg-org">Organization</label>
+                <label htmlFor="reg-org">{t("authOrg")}</label>
                 <input
                   id="reg-org"
                   className="input"
@@ -95,7 +97,7 @@ export function RegisterPage() {
                 />
               </div>
               <div className="field">
-                <label htmlFor="reg-title">Job Title</label>
+                <label htmlFor="reg-title">{t("authJobTitle")}</label>
                 <input
                   id="reg-title"
                   className="input"
@@ -108,7 +110,7 @@ export function RegisterPage() {
             </div>
 
             <div className="field">
-              <label htmlFor="reg-password">Password</label>
+              <label htmlFor="reg-password">{t("authPassword")}</label>
               <input
                 id="reg-password"
                 className="input"
@@ -127,7 +129,7 @@ export function RegisterPage() {
               style={{ width: "100%" }}
               disabled={submitting}
             >
-              {submitting ? "Creating account..." : "Create Account"}
+              {submitting ? t("authCreatingBtn") : t("authCreateBtn")}
             </button>
           </form>
 
@@ -139,9 +141,9 @@ export function RegisterPage() {
               color: "var(--text-secondary)",
             }}
           >
-            Already have an account?{" "}
+            {t("authAlreadyAcc")}{" "}
             <Link to="/login" state={{ from: redirectFrom }} style={{ color: "var(--accent)", fontWeight: 600 }}>
-              Sign in
+              {t("navSignIn")}
             </Link>
           </p>
         </div>

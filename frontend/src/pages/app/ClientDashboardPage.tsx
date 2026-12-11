@@ -14,11 +14,13 @@ import { CertaintyMeter } from "../../components/CertaintyMeter";
 import { EmptyState } from "../../components/EmptyState";
 import { StatCard } from "../../components/StatCard";
 import { ProjectStatusBadge } from "../../components/StatusBadge";
+import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { DashboardData } from "../../types";
 import { getResumeStagePath } from "../../utils/workflow";
 
 export function ClientDashboardPage() {
+  const { t, translateDomain } = useI18n();
   const { setActiveProjectId } = useProjectWorkspace();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -43,7 +45,7 @@ export function ClientDashboardPage() {
   }, []);
 
   if (loading) {
-    return <div className="card">Loading client dashboard...</div>;
+    return <div className="card">{t("loadingText")}</div>;
   }
   if (error || !data) {
     return <div className="alert alert-error">{error || "Unable to load dashboard."}</div>;
@@ -53,45 +55,42 @@ export function ClientDashboardPage() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Project Workspace</h1>
-          <p className="page-subtitle">
-            ClarityFlow converts client emails, meeting notes, and RFPs into validated requirements
-            and clear project briefs—catching gaps and conflicts early.
-          </p>
+          <h1 className="page-title">{t("dashClientTitle")}</h1>
+          <p className="page-subtitle">{t("dashClientSubtitle")}</p>
         </div>
         <Link to="/app/projects/new" className="btn btn-primary">
           <FilePlus2 size={16} />
-          <span>Start a Project</span>
+          <span>{t("sideCreateProject")}</span>
         </Link>
       </div>
 
       <div className="stats-grid">
         <StatCard
-          label="Total Projects"
+          label={t("dashTotalProjects")}
           value={data.total_projects}
           icon={FolderKanban}
           tone="accent"
         />
         <StatCard
-          label="Requiring Clarification"
+          label={t("dashNeedClarification")}
           value={data.projects_requiring_clarification}
           icon={AlertCircle}
           tone="warning"
         />
         <StatCard
-          label="Confirmed Requirements"
+          label={t("dashConfirmedReqs")}
           value={data.confirmed_requirements}
           icon={CheckCircle2}
           tone="success"
         />
         <StatCard
-          label="Pending Questions"
+          label={t("dashPendingQs")}
           value={data.pending_questions}
           icon={HelpCircle}
           tone="danger"
         />
         <StatCard
-          label="Avg. Certainty Score"
+          label={t("dashAvgCertainty")}
           value={`${data.average_certainty_score}%`}
           icon={Gauge}
           tone={data.average_certainty_score >= 75 ? "success" : "warning"}
@@ -101,20 +100,20 @@ export function ClientDashboardPage() {
       <div className="two-col-grid">
         <div className="card">
           <div className="card-header">
-            <h2 className="card-title">Your Projects</h2>
+            <h2 className="card-title">{t("sideMyProjects")}</h2>
             <Link to="/app/projects/new" className="btn btn-secondary btn-sm">
-              + New Request
+              + {t("topNewProject")}
             </Link>
           </div>
 
           {data.projects.length === 0 ? (
             <EmptyState
               icon={FolderKanban}
-              title="No projects yet"
-              description="Create your first project and submit an unstructured project request to generate requirements and clarification questions."
+              title={t("emptyNoProjects")}
+              description={t("dashClientSubtitle")}
               action={
                 <Link to="/app/projects/new" className="btn btn-primary">
-                  Create First Project
+                  {t("sideCreateProject")}
                 </Link>
               }
             />
@@ -151,8 +150,8 @@ export function ClientDashboardPage() {
                         </span>
                       </div>
                       <div style={{ fontSize: "0.8125rem", color: "var(--text-muted)", marginTop: 2 }}>
-                        {proj.domain} · {proj.confirmed_count} confirmed ·{" "}
-                        {proj.pending_questions_count} pending questions
+                        {translateDomain(proj.domain)} · {proj.confirmed_count} {t("statusConfirmed")} ·{" "}
+                        {proj.pending_questions_count} {t("dashPendingQs")}
                       </div>
                     </div>
 

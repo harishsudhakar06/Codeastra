@@ -1,18 +1,21 @@
 :root {
-  --bg-page: #f7f7f5;
+  color-scheme: light;
+  --bg-page: #ffffff;
   --bg-surface: #ffffff;
-  --bg-subtle: #f1f2ef;
-  --bg-sidebar: #111827;
+  --bg-subtle: #f0fdf4;
+  --bg-sidebar: #14532d;
+  --bg-sidebar-border: #166534;
+  --bg-nav: rgba(255, 255, 255, 0.94);
   --text-primary: #111827;
   --text-secondary: #4b5563;
   --text-muted: #6b7280;
   --border-subtle: #e5e7eb;
   --border-strong: #d1d5db;
-  --accent: #1e3a5f;
-  --accent-hover: #152c49;
-  --accent-soft: #eef2f6;
-  --success: #047857;
-  --success-soft: #ecfdf5;
+  --accent: #15803d;
+  --accent-hover: #166534;
+  --accent-soft: #f0fdf4;
+  --success: #15803d;
+  --success-soft: #f0fdf4;
   --warning: #b45309;
   --warning-soft: #fffbeb;
   --danger: #b91c1c;
@@ -25,8 +28,37 @@
   --shadow-xs: 0 1px 2px rgba(17, 24, 39, 0.04);
   --shadow-sm: 0 1px 3px rgba(17, 24, 39, 0.07), 0 1px 2px rgba(17, 24, 39, 0.04);
   --shadow-md: 0 4px 16px rgba(17, 24, 39, 0.07);
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Inter", "Noto Sans", "Noto Sans Tamil", "Noto Sans Devanagari", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-page: #0b1210;
+  --bg-surface: #111c17;
+  --bg-subtle: #16241d;
+  --bg-sidebar: #091d13;
+  --bg-sidebar-border: #133926;
+  --bg-nav: rgba(11, 18, 16, 0.94);
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --border-subtle: #1e2f26;
+  --border-strong: #2d4639;
+  --accent: #16a34a;
+  --accent-hover: #15803d;
+  --accent-soft: #132a1c;
+  --success: #22c55e;
+  --success-soft: #0f291e;
+  --warning: #f59e0b;
+  --warning-soft: #2b210e;
+  --danger: #f87171;
+  --danger-soft: #2b1215;
+  --info: #38bdf8;
+  --info-soft: #0e2433;
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.45);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.55);
 }
 
 *,
@@ -241,26 +273,26 @@ select {
 
 .alert-error {
   background: var(--danger-soft);
-  border-color: #fecdd3;
-  color: #9f1239;
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 .alert-success {
   background: var(--success-soft);
-  border-color: #a7f3d0;
-  color: #065f46;
+  border-color: var(--success);
+  color: var(--success);
 }
 
 .alert-warning {
   background: var(--warning-soft);
-  border-color: #fde68a;
-  color: #92400e;
+  border-color: var(--warning);
+  color: var(--warning);
 }
 
 .alert-info {
   background: var(--info-soft);
-  border-color: #bae6fd;
-  color: #075985;
+  border-color: var(--info);
+  color: var(--info);
 }
 
 /* Badges for the 7 Requirement Statuses + Project Statuses */
@@ -333,6 +365,47 @@ select {
   border-color: var(--border-subtle);
 }
 
+[data-theme="dark"] .badge-confirmed {
+  background: #0f2e1d;
+  color: #86efac;
+  border-color: #166534;
+}
+[data-theme="dark"] .badge-client_selected {
+  background: #10253b;
+  color: #93c5fd;
+  border-color: #1d4ed8;
+}
+[data-theme="dark"] .badge-missing {
+  background: #2f1a0a;
+  color: #fdba74;
+  border-color: #9a3412;
+}
+[data-theme="dark"] .badge-ambiguous {
+  background: #2b2209;
+  color: #fde047;
+  border-color: #854d0e;
+}
+[data-theme="dark"] .badge-conflicting {
+  background: #311018;
+  color: #fda4af;
+  border-color: #9f1239;
+}
+[data-theme="dark"] .badge-unresolved {
+  background: #1a242c;
+  color: #cbd5e1;
+  border-color: #334155;
+}
+[data-theme="dark"] .badge-suggested {
+  background: #221738;
+  color: #d8b4fe;
+  border-color: #6b21a8;
+}
+[data-theme="dark"] .badge-inferred {
+  background: #2b2209;
+  color: #fde68a;
+  border-color: #a16207;
+}
+
 /* Grids */
 .stats-grid {
   display: grid;
@@ -363,7 +436,7 @@ select {
   padding: 18px 20px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  background: #ffffff;
+  background: var(--bg-surface);
   margin-bottom: 18px;
 }
 
@@ -440,9 +513,9 @@ select {
 }
 
 .workflow-step.completed {
-  background: #ecfdf5;
-  border-color: #a7f3d0;
-  color: #065f46;
+  background: var(--success-soft);
+  border-color: var(--success);
+  color: var(--success);
 }
 
 .workflow-step.active {
@@ -454,7 +527,7 @@ select {
 .workflow-step.locked {
   opacity: 0.55;
   cursor: not-allowed;
-  background: #f1f5f9;
+  background: var(--bg-subtle);
 }
 
 .workflow-step-icon {
@@ -553,7 +626,7 @@ select {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: rgba(255, 255, 255, 0.94);
+  background: var(--bg-nav);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -597,7 +670,7 @@ select {
   color: #e2e8f0;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid #1e293b;
+  border-right: 1px solid var(--bg-sidebar-border);
 }
 
 .sidebar-brand {
@@ -606,7 +679,7 @@ select {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid #1e293b;
+  border-bottom: 1px solid var(--bg-sidebar-border);
 }
 
 .sidebar-nav {
@@ -668,7 +741,7 @@ select {
 
 .sidebar-footer {
   padding: 14px 16px;
-  border-top: 1px solid #1e293b;
+  border-top: 1px solid var(--bg-sidebar-border);
   display: flex;
   align-items: center;
   justify-content: space-between;
