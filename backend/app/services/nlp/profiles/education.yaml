@@ -1,0 +1,116 @@
+name: Education, Schools and Colleges
+aliases:
+  - Education & Learning Management
+  - Education Technology (EdTech) / College Event Management
+  - Education & Campus Systems
+subdomains:
+  - College / University ERP
+  - K-12 School Management
+  - Online Learning & Assessment
+  - Campus Events & Clubs
+default_roles:
+  - Students
+  - Faculty / Teachers
+  - Academic Administrators
+  - Parents / Guardians
+keywords:
+  - college
+  - university
+  - school
+  - student
+  - students
+  - faculty
+  - teacher
+  - professor
+  - course
+  - curriculum
+  - exam
+  - quiz
+  - grading
+  - attendance
+  - timetable
+  - lms
+  - college fest
+  - campus event
+strong_keywords:
+  - student
+  - university
+  - school
+  - college fest
+  - curriculum
+  - lms
+  - attendance
+compliance_frameworks:
+  - Student Data Privacy
+  - WCAG 2.1 Accessibility
+module_keywords:
+  Learning & Course Management:
+    - course
+    - curriculum
+    - syllabus
+    - lesson
+    - lms
+    - assignment
+  Assessments & Grading:
+    - exam
+    - quiz
+    - test
+    - grading
+    - marks
+    - scorecard
+  Attendance & Scheduling:
+    - attendance
+    - timetable
+    - schedule
+    - classroom
+  Campus Events & Registration:
+    - fest
+    - event
+    - club
+    - rsvp
+    - registration
+suggested_defaults:
+  - title: Accessibility (WCAG 2.1 AA) for Student Portal
+    description: Ensure keyboard navigation and screen-reader compatibility for learning and assessment modules.
+    category: non_functional
+    priority: medium
+    rationale: Standard educational accessibility baseline (requires confirmation).
+decision_slots:
+  - slot_name: academic_assessment
+    category: scope
+    priority: medium
+    trigger_keywords:
+      - exam
+      - quiz
+      - test
+      - grading
+      - assessment
+      - marks
+    skip_if_keywords:
+      - auto-graded
+      - rubric
+      - proctor
+      - manual grading
+    question_text: How will student assessments be graded (auto-graded MCQ, rubric-based faculty grading, or external proctoring)?
+    reason: Assessment workflows and proctoring integrations affect backend exam storage and concurrency design.
+    options:
+      - Auto-graded quizzes + faculty manual review for essays
+      - Standard faculty gradebook upload only
+      - Timed exams with browser proctoring
+  - slot_name: guardian_access
+    category: users
+    priority: medium
+    trigger_keywords:
+      - school
+      - k-12
+      - parent
+      - guardian
+    skip_if_keywords:
+      - parent portal
+      - guardian login
+      - student only
+    question_text: Should parents or guardians have read-only access to attendance and fee reports?
+    reason: Parent visibility determines extra onboarding and notification channels.
+    options:
+      - Yes — separate parent read-only portal + SMS/email alerts
+      - No — student and faculty accounts only

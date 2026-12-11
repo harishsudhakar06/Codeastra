@@ -6,6 +6,7 @@ import { IntelligenceScorePanel } from "../../components/CertaintyMeter";
 import { EmptyState } from "../../components/EmptyState";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
 import { PriorityBadge } from "../../components/StatusBadge";
+import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { ClarificationMode, ClarificationQuestion, ProjectDetail, QuestionStatus } from "../../types";
 
@@ -22,6 +23,7 @@ const QUESTION_STATUS_LABEL: Record<string, { label: string; badgeClass: string 
 
 export function ClarificationCentrePage() {
   const { projectId: routeId } = useParams();
+  const { t } = useI18n();
   const { activeProjectId, projects, refreshWorkspace, syncProjectSummary } = useProjectWorkspace();
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
 
@@ -430,7 +432,7 @@ export function ClarificationCentrePage() {
                       border: isSelected
                         ? "2px solid var(--accent)"
                         : "1px solid var(--border-strong)",
-                      background: isSelected ? "var(--accent-soft)" : "#FFFFFF",
+                      background: isSelected ? "var(--accent-soft)" : "var(--bg-surface)",
                       color: "var(--text-primary)",
                       fontWeight: isSelected ? 600 : 400,
                       fontSize: "0.9rem",
@@ -508,7 +510,7 @@ export function ClarificationCentrePage() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Resolve Important Decisions</h1>
+          <h1 className="page-title">{t("clarifPageTitle")}</h1>
           <p className="page-subtitle">
             {project.title} — Essential decisions prevent premature brief sign-off; optional decisions
             can be deferred without blocking while remaining transparently unresolved.
@@ -633,7 +635,7 @@ export function ClarificationCentrePage() {
       </h2>
 
       {/* Simple View Switcher */}
-      <div className="card card-compact" style={{ marginBottom: 16, background: "#F8FAFC" }}>
+      <div className="card card-compact" style={{ marginBottom: 16, background: "var(--bg-subtle)" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
           <div>
             <div style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text-primary)" }}>
@@ -680,16 +682,16 @@ export function ClarificationCentrePage() {
 
       {/* Autonomous Draft-First Preview Banner */}
       {activeMode === "autonomous" && project.brief && (
-        <div className="card card-compact" style={{ marginBottom: 16, borderLeft: "4px solid #4338CA", background: "#EEF2FF" }}>
+        <div className="card card-compact" style={{ marginBottom: 16, borderLeft: "4px solid var(--accent)", background: "var(--accent-soft)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 6 }}>
-            <strong style={{ fontSize: "0.92rem", color: "#312E81" }}>
+            <strong style={{ fontSize: "0.92rem", color: "var(--text-primary)" }}>
               Draft-First Scope &amp; Alternatives Summary (Auto-Prepared)
             </strong>
             <span className="badge badge-suggested">
               Non-blocking decisions remain Unresolved until confirmed
             </span>
           </div>
-          <p style={{ margin: "0 0 8px", fontSize: "0.84rem", color: "#1E1B4B" }}>
+          <p style={{ margin: "0 0 8px", fontSize: "0.84rem", color: "var(--text-secondary)" }}>
             {project.brief.executive_summary}
           </p>
           {project.alternatives && project.alternatives.length > 0 && (

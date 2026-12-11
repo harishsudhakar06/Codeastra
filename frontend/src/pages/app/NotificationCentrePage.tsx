@@ -3,10 +3,12 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import { EmptyState } from "../../components/EmptyState";
+import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { NotificationItem } from "../../types";
 
 export function NotificationCentrePage() {
+  const { t } = useI18n();
   const { refreshWorkspace } = useProjectWorkspace();
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -46,7 +48,7 @@ export function NotificationCentrePage() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Notification Centre</h1>
+          <h1 className="page-title">{t("notifPageTitle")}</h1>
           <p className="page-subtitle">
             {unreadCount} unread alert{unreadCount === 1 ? "" : "s"} across your projects
           </p>
@@ -82,8 +84,8 @@ export function NotificationCentrePage() {
                 alignItems: "center",
                 justifyContent: "space-between",
                 gap: 12,
-                background: n.is_read ? "#FFFFFF" : "var(--accent-soft)",
-                borderColor: n.is_read ? "var(--border-subtle)" : "#C7D2FE",
+                background: n.is_read ? "var(--bg-surface)" : "var(--accent-soft)",
+                borderColor: n.is_read ? "var(--border-subtle)" : "var(--accent)",
               }}
             >
               <div style={{ flex: 1, minWidth: 240 }}>

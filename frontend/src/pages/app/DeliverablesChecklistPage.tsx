@@ -14,6 +14,7 @@ import { api } from "../../api/client";
 import { EmptyState } from "../../components/EmptyState";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
 import { ApprovalStatusBadge, PriorityBadge } from "../../components/StatusBadge";
+import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { ApprovalState, Deliverable, ProjectDetail, RequirementPriority } from "../../types";
 
@@ -24,6 +25,7 @@ type DeliverableApprovalOption = Extract<
 
 export function DeliverablesChecklistPage() {
   const { projectId: routeId } = useParams();
+  const { t, translateSystemText } = useI18n();
   const { activeProjectId, projects, refreshWorkspace, syncProjectSummary } = useProjectWorkspace();
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
 
@@ -412,8 +414,8 @@ export function DeliverablesChecklistPage() {
         key={d.id}
         className="card card-compact"
         style={{
-          borderLeft: isApprovedState(d) ? "4px solid #047857" : "4px dashed #7C3AED",
-          background: d.is_completed ? "#F8FAFC" : "#FFFFFF",
+          borderLeft: isApprovedState(d) ? "4px solid var(--success)" : "4px dashed var(--accent)",
+          background: d.is_completed ? "var(--bg-subtle)" : "var(--bg-surface)",
           opacity: isBusy ? 0.78 : 1,
           transition: "opacity 0.15s ease",
         }}
@@ -518,7 +520,7 @@ export function DeliverablesChecklistPage() {
                     <span className="badge badge-neutral">Completed</span>
                   )}
                   <PriorityBadge priority={d.priority} />
-                  <span className="badge badge-neutral">{d.phase}</span>
+                  <span className="badge badge-neutral">{translateSystemText(d.phase)}</span>
                   <span className="mono" style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
                     {d.due_label}
                   </span>
@@ -676,7 +678,7 @@ export function DeliverablesChecklistPage() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Deliverables Review</h1>
+          <h1 className="page-title">{t("delivPageTitle")}</h1>
           <p className="page-subtitle">
             {project.title} — {approvedCount} approved · {proposedCount} proposed ·{" "}
             {completedCount}/{total} completed · {verifiedCount} verified

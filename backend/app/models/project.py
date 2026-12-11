@@ -40,6 +40,7 @@ class Project(Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     next_req_seq: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     next_deliv_seq: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    slot_answers: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
@@ -61,6 +62,9 @@ class Project(Base):
     )
     requirements: Mapped[list["Requirement"]] = relationship(
         back_populates="project", cascade="all, delete-orphan", order_by="Requirement.created_at.asc()"
+    )
+    findings: Mapped[list["Finding"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan", order_by="Finding.created_at.asc()"
     )
     clarifications: Mapped[list["ClarificationQuestion"]] = relationship(
         back_populates="project",
@@ -164,6 +168,7 @@ class ClarificationQuestion(Base):
     question_text: Mapped[str] = mapped_column(Text, nullable=False)
     category: Mapped[str] = mapped_column(String(50), nullable=False, default="scope")
     priority: Mapped[str] = mapped_column(String(20), nullable=False, default="high")
+    slot_name: Mapped[str] = mapped_column(String(80), nullable=False, default="")
     reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
     options: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     status: Mapped[str] = mapped_column(
@@ -179,9 +184,53 @@ class ClarificationQuestion(Base):
 
     __table_args__ = (
         Index("ix_clarifications_project_status", "project_id", "status"),
+        Index("ix_clarifications_project_slot", "project_id", "slot_name"),
     )
 
     project: Mapped["Project"] = relationship(back_populates="clarifications")
+
+
+class Finding(Base):
+    __tablename__ = "findings"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    project_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    requirement_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("requirements.id", ondelete="SET NULL"), nullable=True
+    )
+    request_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("project_requests.id", ondelete="SET NULL"), nullable=True
+    )
+    finding_key: Mapped[str] = mapped_column(String(140), nullable=False)
+    classification: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="confirmed"
+    )  # confirmed | ambiguous | missing | conflicting | duplicate | inferred | incomplete_spec
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    source_quote: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    severity: Mapped[str] = mapped_column(String(20), nullable=False, default="medium")
+    confidence_band: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="Medium"
+    )  # High | Medium | Low
+    review_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="pending"
+    )  # pending | accepted | rejected | edited
+    slot_name: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_findings_project_status", "project_id", "review_status"),
+        Index("ix_findings_project_key", "project_id", "finding_key"),
+    )
+
+    project: Mapped["Project"] = relationship(back_populates="findings")
 
 
 class Deliverable(Base):

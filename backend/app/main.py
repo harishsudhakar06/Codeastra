@@ -14,6 +14,7 @@ from app.routers import (
     clarifications,
     dashboard,
     deliverables,
+    findings,
     health,
     invites,
     notifications,
@@ -77,6 +78,7 @@ app.include_router(users.router, prefix=API_PREFIX)
 app.include_router(dashboard.router, prefix=API_PREFIX)
 app.include_router(projects.router, prefix=API_PREFIX)
 app.include_router(requirements.router, prefix=API_PREFIX)
+app.include_router(findings.router, prefix=API_PREFIX)
 app.include_router(clarifications.router, prefix=API_PREFIX)
 app.include_router(deliverables.router, prefix=API_PREFIX)
 app.include_router(briefs.router, prefix=API_PREFIX)

@@ -16,6 +16,7 @@ import { ApiError, api } from "../../api/client";
 import { IntelligenceScorePanel } from "../../components/CertaintyMeter";
 import { EmptyState } from "../../components/EmptyState";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
+import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { ProjectBrief, ProjectBriefRevision, ProjectDetail } from "../../types";
 
@@ -98,6 +99,7 @@ const BRIEF_SECTIONS: BriefSectionMeta[] = [
 
 export function EditableProjectBriefPage() {
   const { projectId: routeId } = useParams();
+  const { t } = useI18n();
   const { activeProjectId, projects, refreshWorkspace } = useProjectWorkspace();
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
 
@@ -406,10 +408,10 @@ export function EditableProjectBriefPage() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Project Brief &amp; Export</h1>
+          <h1 className="page-title">{t("briefPageTitle")}</h1>
           <p className="page-subtitle">
             {project.title} · Revision v{project.brief?.version ?? 1} ·{" "}
-            {project.confirmed_count} confirmed · {project.inferred_count ?? 0} inferred ·{" "}
+            {project.confirmed_count} {t("statusConfirmed")} · {project.inferred_count ?? 0} {t("statusInferred")} ·{" "}
             {autosaving
               ? "Saving draft..."
               : isDirty
@@ -422,10 +424,10 @@ export function EditableProjectBriefPage() {
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <Link to={`/app/projects/${project.id}/deliverables`} className="btn btn-secondary btn-sm">
-            Manage Deliverables
+            {t("sideDeliverablesCriteria")}
           </Link>
           <Link to={`/app/projects/${project.id}/review`} className="btn btn-secondary btn-sm">
-            Sign-Off &amp; Diff View
+            {t("reviewPageTitle")}
           </Link>
           <button
             type="button"
@@ -433,7 +435,7 @@ export function EditableProjectBriefPage() {
             onClick={() => setShowRevisions((prev) => !prev)}
           >
             <History size={14} />
-            <span>Versions ({revisions.length || project.brief?.revisions?.length || 1})</span>
+            <span>{t("briefBtnVersions")} ({revisions.length || project.brief?.revisions?.length || 1})</span>
           </button>
           <button
             type="button"
@@ -442,7 +444,7 @@ export function EditableProjectBriefPage() {
             disabled={syncing}
           >
             <RefreshCw size={14} />
-            <span>{syncing ? "Refreshing..." : "Sync Latest Analysis"}</span>
+            <span>{syncing ? "..." : t("briefBtnSync")}</span>
           </button>
           <button
             type="button"
@@ -451,7 +453,7 @@ export function EditableProjectBriefPage() {
             disabled={exporting}
           >
             <FileDown size={14} />
-            <span>{exporting ? "Generating 12-Section PDF..." : "Download PDF"}</span>
+            <span>{exporting ? t("briefBtnGeneratingPdf") : t("briefBtnDownloadPdf")}</span>
           </button>
         </div>
       </div>

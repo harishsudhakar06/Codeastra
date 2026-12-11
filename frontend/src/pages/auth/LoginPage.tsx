@@ -2,9 +2,11 @@ import React, { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { PublicNavbar } from "../../components/PublicNavbar";
 import { useAuth } from "../../context/AuthContext";
+import { useI18n } from "../../context/LanguageContext";
 
 export function LoginPage() {
   const { login } = useAuth();
+  const { t } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectFrom = (location.state as { from?: string } | null)?.from;
@@ -44,17 +46,17 @@ export function LoginPage() {
       <div className="auth-body">
         <div className="auth-card">
           <h1 style={{ margin: "0 0 6px", fontSize: "1.45rem", fontWeight: 700 }}>
-            Sign in to ClarityFlow
+            {t("authLoginTitle")}
           </h1>
           <p style={{ margin: "0 0 20px", fontSize: "0.9rem", color: "var(--text-secondary)" }}>
-            Access your requirements intelligence workspace and project briefs.
+            {t("authLoginSubtitle")}
           </p>
 
           {error && <div className="alert alert-error">{error}</div>}
 
           <form onSubmit={handleSubmit}>
             <div className="field">
-              <label htmlFor="login-email">Email</label>
+              <label htmlFor="login-email">{t("authEmail")}</label>
               <input
                 id="login-email"
                 className="input"
@@ -68,12 +70,12 @@ export function LoginPage() {
 
             <div className="field">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <label htmlFor="login-password">Password</label>
+                <label htmlFor="login-password">{t("authPassword")}</label>
                 <Link
                   to="/forgot-password"
                   style={{ fontSize: "0.8rem", color: "var(--accent)", fontWeight: 600 }}
                 >
-                  Forgot password?
+                  {t("authForgot")}
                 </Link>
               </div>
               <input
@@ -93,7 +95,7 @@ export function LoginPage() {
               style={{ width: "100%" }}
               disabled={submitting}
             >
-              {submitting ? "Signing in..." : "Sign In"}
+              {submitting ? t("authSigningIn") : t("authSignInBtn")}
             </button>
           </form>
 
@@ -113,7 +115,7 @@ export function LoginPage() {
                 marginBottom: 8,
               }}
             >
-              Seeded Demo Accounts (Real DB Auth)
+              {t("authDemoHeading")}
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button
@@ -122,7 +124,7 @@ export function LoginPage() {
                 style={{ flex: 1 }}
                 onClick={() => fillDemo("client")}
               >
-                Fill Client Demo
+                {t("authFillClientDemo")}
               </button>
               <button
                 type="button"
@@ -130,7 +132,7 @@ export function LoginPage() {
                 style={{ flex: 1 }}
                 onClick={() => fillDemo("team")}
               >
-                Fill Collaborator Demo
+                {t("authFillCollabDemo")}
               </button>
             </div>
           </div>
@@ -143,9 +145,9 @@ export function LoginPage() {
               color: "var(--text-secondary)",
             }}
           >
-            New to ClarityFlow?{" "}
+            {t("authNewHere")}{" "}
             <Link to="/register" state={{ from: redirectFrom }} style={{ color: "var(--accent)", fontWeight: 600 }}>
-              Create an account
+              {t("authCreateAccLink")}
             </Link>
           </p>
         </div>

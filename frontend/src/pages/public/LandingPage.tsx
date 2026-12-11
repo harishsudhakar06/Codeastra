@@ -16,9 +16,11 @@ import { api } from "../../api/client";
 import { PublicFooter } from "../../components/PublicFooter";
 import { PublicNavbar } from "../../components/PublicNavbar";
 import { RequirementStatusBadge } from "../../components/StatusBadge";
+import { useI18n } from "../../context/LanguageContext";
 import type { ClarificationMode, DemoSample, PublicDemoAnalysis, RequirementStatus } from "../../types";
 
 export function LandingPage() {
+  const { t, translateDomain, translateSystemText } = useI18n();
   const [samples, setSamples] = useState<DemoSample[]>([]);
   const [selectedSampleId, setSelectedSampleId] = useState<string>("retail-bookstore");
   const [demoTitle, setDemoTitle] = useState("Campus Retail Bookstore Website");
@@ -118,7 +120,7 @@ export function LandingPage() {
         {/* Hero */}
         <section
           style={{
-            background: "#FFFFFF",
+            background: "var(--bg-surface)",
             borderBottom: "1px solid var(--border-subtle)",
             padding: "68px 0 60px",
           }}
@@ -127,7 +129,7 @@ export function LandingPage() {
             <div className="two-col-grid" style={{ alignItems: "center", gap: 40 }}>
               <div>
                 <span className="badge badge-neutral" style={{ marginBottom: 12 }}>
-                  Requirements Intelligence &amp; Scoping Platform
+                  {t("landHeroEyebrow")}
                 </span>
                 <h1
                   style={{
@@ -138,7 +140,7 @@ export function LandingPage() {
                     color: "var(--text-primary)",
                   }}
                 >
-                  Turn messy client requests into verified, unambiguous project briefs.
+                  {t("landHeroTitle")}
                 </h1>
                 <p
                   style={{
@@ -148,21 +150,19 @@ export function LandingPage() {
                     maxWidth: 560,
                   }}
                 >
-                  ClarityFlow reads incoming emails, meeting notes, and RFPs to separate confirmed
-                  client requirements from AI assumptions, missing details, and conflicts—then
-                  guides teams to a clean, exportable project brief without unnecessary friction.
+                  {t("landHeroDesc")}
                 </p>
 
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
                   <Link to="/register" className="btn btn-primary">
-                    <span>Start a Project</span>
+                    <span>{t("landPrimaryCta")}</span>
                     <ArrowRight size={16} />
                   </Link>
                   <Link to="/login" className="btn btn-secondary">
-                    Sign In
+                    {t("landSignInCta")}
                   </Link>
                   <a href="#live-demo" className="btn btn-ghost">
-                    Try Live Sample Analyzer
+                    {t("landTryDemoCta")}
                   </a>
                 </div>
               </div>
@@ -171,7 +171,7 @@ export function LandingPage() {
               <div
                 className="card"
                 style={{
-                  background: "#F8FAFC",
+                  background: "var(--bg-subtle)",
                   border: "1px solid var(--border-strong)",
                   boxShadow: "var(--shadow-md)",
                 }}
@@ -276,7 +276,7 @@ export function LandingPage() {
               </div>
 
               <div className="card">
-                <FileCheck2 size={22} color="#4338CA" />
+                <FileCheck2 size={22} color="var(--accent)" />
                 <h3 style={{ margin: "12px 0 6px", fontSize: "1.05rem" }}>
                   Deliverables & PDF Export
                 </h3>
@@ -296,7 +296,7 @@ export function LandingPage() {
                 alignItems: "center",
                 justifyContent: "space-between",
                 gap: 16,
-                background: "#FFFFFF",
+                background: "var(--bg-surface)",
               }}
             >
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
@@ -319,19 +319,17 @@ export function LandingPage() {
         </section>
 
         {/* Interactive Sample Request Analyzer */}
-        <section id="live-demo" style={{ padding: "52px 0", background: "#FFFFFF", borderTop: "1px solid var(--border-subtle)" }}>
+        <section id="live-demo" style={{ padding: "52px 0", background: "var(--bg-surface)", borderTop: "1px solid var(--border-subtle)" }}>
           <div className="container">
             <div style={{ marginBottom: 20 }}>
               <span className="badge badge-neutral" style={{ marginBottom: 8 }}>
-                Interactive Sample Analyzer
+                {t("landDemoTitle")}
               </span>
               <h2 style={{ margin: 0, fontSize: "1.55rem" }}>
                 See How ClarityFlow Surfaces Gaps &amp; Conflicts Before Build Starts
               </h2>
               <p style={{ margin: "6px 0 0", color: "var(--text-secondary)", maxWidth: 680 }}>
-                Load a sample client request or edit the text below, then click{" "}
-                <strong>Analyze Request</strong>. Select any finding on the right to trace its exact
-                source wording.
+                {t("landDemoSubtitle")}
               </p>
             </div>
 
@@ -352,7 +350,7 @@ export function LandingPage() {
             )}
 
             <div className="two-col-grid" style={{ alignItems: "start", gap: 20 }}>
-              <div className="card" style={{ background: "#F8FAFC" }}>
+              <div className="card" style={{ background: "var(--bg-subtle)" }}>
                 <div className="field">
                   <label htmlFor="demo-title">Project Context Title</label>
                   <input
@@ -377,7 +375,7 @@ export function LandingPage() {
                     style={{
                       padding: "10px 12px",
                       borderRadius: 8,
-                      background: "#FFFFFF",
+                      background: "var(--bg-surface)",
                       border: "1px solid var(--border-subtle)",
                       fontSize: "0.86rem",
                       lineHeight: 1.55,
@@ -397,7 +395,7 @@ export function LandingPage() {
                   onClick={() => void runLiveDemo(demoTitle, demoText, demoMode)}
                 >
                   <Play size={15} />
-                  <span>{demoLoading ? "Analyzing Request..." : "Analyze Request"}</span>
+                  <span>{demoLoading ? t("landDemoAnalyzing") : t("landDemoAnalyzeBtn")}</span>
                 </button>
                 {demoError && <div className="alert alert-error" style={{ marginTop: 10 }}>{demoError}</div>}
               </div>
@@ -405,7 +403,7 @@ export function LandingPage() {
               <div className="card">
                 {!demoResult ? (
                   <p style={{ margin: 0, color: "var(--text-muted)" }}>
-                    {demoLoading ? "Running Requirements Intelligence..." : "Select a sample or enter a prompt to analyze."}
+                    {demoLoading ? t("landDemoAnalyzing") : "Select a sample or enter a prompt to analyze."}
                   </p>
                 ) : (
                   <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -414,10 +412,10 @@ export function LandingPage() {
                         <div style={{ fontSize: "0.74rem", fontWeight: 700, color: "var(--text-muted)" }}>
                           DETECTED DOMAIN
                         </div>
-                        <div style={{ fontWeight: 700, fontSize: "1rem" }}>{demoResult.domain}</div>
+                        <div style={{ fontWeight: 700, fontSize: "1rem" }}>{translateDomain(demoResult.domain)}</div>
                       </div>
                       <span className="badge badge-missing mono">
-                        Scope Certainty: {demoResult.certainty_score}%
+                        {t("dashAvgCertainty")}: {demoResult.certainty_score}%
                       </span>
                     </div>
 
@@ -438,11 +436,12 @@ export function LandingPage() {
                             padding: "8px 10px",
                             borderRadius: 8,
                             background:
-                              activeSpan?.code === req.code ? "#EFF6FF" : "var(--bg-page)",
+                              activeSpan?.code === req.code ? "var(--accent-soft)" : "var(--bg-page)",
                             border:
                               activeSpan?.code === req.code
                                 ? "1px solid var(--accent)"
                                 : "1px solid var(--border-subtle)",
+                            color: "var(--text-primary)",
                             cursor: "pointer",
                           }}
                         >
@@ -451,7 +450,7 @@ export function LandingPage() {
                               {req.code}
                             </span>
                             <RequirementStatusBadge status={req.status as RequirementStatus} />
-                            <strong style={{ fontSize: "0.85rem" }}>{req.title}</strong>
+                            <strong style={{ fontSize: "0.85rem" }}>{translateSystemText(req.title)}</strong>
                           </div>
                           <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
                             {req.description}

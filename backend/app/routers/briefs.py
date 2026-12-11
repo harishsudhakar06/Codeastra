@@ -1,6 +1,6 @@
 import re
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -81,11 +81,12 @@ def list_brief_revisions(
 @router.get("/pdf")
 def export_brief_pdf(
     project_id: str,
+    lang: str = Query(default="en", max_length=10),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
     project = ProjectService.get_project_with_access(db, project_id, current_user)
-    pdf_bytes = generate_project_brief_pdf(project)
+    pdf_bytes = generate_project_brief_pdf(project, lang=lang)
 
     ProjectService._log_activity(
         db,

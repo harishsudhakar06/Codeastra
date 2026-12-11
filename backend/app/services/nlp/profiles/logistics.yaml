@@ -1,0 +1,131 @@
+name: Logistics and Supply Chain
+aliases:
+  - Logistics & Supply Chain
+  - Campus Logistics & Fleet Management
+subdomains:
+  - Warehouse & Fulfillment
+  - Last-Mile Delivery
+  - Cold Chain & Supply Network
+default_roles:
+  - Warehouse Operators
+  - Dispatch Coordinators
+  - Drivers / Couriers
+  - Operations Managers
+keywords:
+  - logistics
+  - supply chain
+  - warehouse
+  - shipment
+  - shipments
+  - freight
+  - dispatch
+  - route
+  - reroute
+  - delivery verification
+  - proof of delivery
+  - pod
+  - reverse logistics
+  - courier
+  - parcel
+  - cargo
+  - vendor management
+  - transport scheduling
+  - loading dock
+strong_keywords:
+  - logistics
+  - supply chain
+  - shipment
+  - warehouse
+  - proof of delivery
+  - reverse logistics
+compliance_frameworks:
+  - Chain-of-Custody Auditability
+  - Customs & Transport Manifest Regulations
+module_keywords:
+  Fleet management:
+    - fleet
+    - vehicle
+    - truck
+    - courier
+  Shipment management:
+    - shipment
+    - parcel
+    - package
+    - consignment
+    - waybill
+  Route planning:
+    - route
+    - reroute
+    - gps
+    - navigation
+    - mapping
+  Warehouse operations:
+    - warehouse
+    - bin
+    - dock
+    - picking
+    - packing
+    - pallet
+  Inventory tracking:
+    - inventory
+    - stock
+    - sku
+    - stockout
+    - reorder
+  Delivery verification:
+    - proof of delivery
+    - signature
+    - otp
+    - pin
+    - photo proof
+    - handoff
+suggested_defaults:
+  - title: Shipment Event Timeline & Proof-of-Delivery Audit
+    description: Capture timestamped status transitions from dispatch to verified delivery signature or photo.
+    category: functional
+    priority: medium
+    rationale: Recommended operational traceability baseline for logistics workflows.
+decision_slots:
+  - slot_name: delivery_handoff
+    category: logistics
+    priority: high
+    trigger_keywords:
+      - deliver
+      - delivery
+      - handoff
+      - parcel
+      - shipment
+      - courier
+    skip_if_keywords:
+      - otp
+      - signature
+      - photo proof
+      - qr scan
+      - barcode scan
+    question_text: How should drivers or staff verify completed shipment delivery (e.g., OTP, signature, photo, or QR scan)?
+    reason: Proof-of-delivery rules control offline mobile app needs and dispute resolution.
+    options:
+      - Digital signature & photo proof on mobile
+      - One-time PIN / OTP verification with recipient
+      - Barcode / QR scan at drop-off dock
+  - slot_name: indoor_localization
+    category: robotics
+    priority: high
+    requires_explicit_keywords:
+      - robot
+      - robots
+      - robotics
+      - amr
+      - agv
+      - autonomous vehicle
+    skip_if_keywords:
+      - lidar
+      - slam
+      - apriltag
+      - uwb
+    question_text: How will autonomous robots localize inside buildings (e.g., LiDAR SLAM, fiducial markers, or map beacons)?
+    reason: Hardware sensor choices affect fleet software interfaces and facility setup.
+    options:
+      - LiDAR SLAM mapping
+      - Fiducial markers + wheel odometry
+      - Vendor SDK localization telemetry

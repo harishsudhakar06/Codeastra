@@ -14,6 +14,7 @@ from app.models.project import (
     ActivityLog,
     ClarificationQuestion,
     Deliverable,
+    Finding,
     Invite,
     Notification,
     Project,
@@ -40,6 +41,10 @@ from app.schemas.project import (
     DeliverableCreate,
     DeliverableUpdate,
     DomainCorrectionRequest,
+    FindingResponse,
+    FindingsBulkAcceptRequest,
+    FindingsBulkAcceptResponse,
+    FindingUpdate,
     InviteCreateRequest,
     InvitePreviewResponse,
     InviteResponse,
@@ -290,6 +295,7 @@ class ProjectService:
             assigned_team_id=project.assigned_team_id,
             my_role=getattr(project, "_my_role", "owner"),
             version=int(getattr(project, "version", 1) or 1),
+            slot_answers=dict(getattr(project, "slot_answers", None) or {}),
             deleted_at=getattr(project, "deleted_at", None),
             created_at=project.created_at,
             updated_at=project.updated_at,
@@ -734,11 +740,11 @@ class ProjectService:
         )
 
         if payload.reanalyze and project.requests:
-            latest_req = project.requests[0]
             answered_qs_plain = [
                 {
                     "question_text": q.question_text,
                     "category": q.category,
+                    "slot_name": getattr(q, "slot_name", "") or "",
                     "selected_option": q.selected_option,
                     "answer_text": q.answer_text,
                     "status": q.status,
@@ -746,6 +752,8 @@ class ProjectService:
                 for q in (project.clarifications or [])
                 if q.status in {"answered", "approved", "not_applicable"}
             ]
+            filled_slots_plain = dict(getattr(project, "slot_answers", None) or {})
+            latest_req = project.requests[0]
             project_id = project.id
             project_title = project.title
             latest_raw_text = latest_req.raw_text
@@ -766,6 +774,7 @@ class ProjectService:
                 budget_range=latest_budget,
                 project_summary=project_summary,
                 answered_questions=answered_qs_plain,
+                filled_slots=filled_slots_plain,
             )
 
             project = db.query(Project).filter(Project.id == project_id).first()
@@ -1059,6 +1068,7 @@ class ProjectService:
             {
                 "question_text": q.question_text,
                 "category": q.category,
+                "slot_name": getattr(q, "slot_name", "") or "",
                 "selected_option": q.selected_option,
                 "answer_text": q.answer_text,
                 "status": q.status,
@@ -1066,6 +1076,7 @@ class ProjectService:
             for q in (project.clarifications or [])
             if q.status in {"answered", "approved", "not_applicable"}
         ]
+        filled_slots_plain = dict(getattr(project, "slot_answers", None) or {})
         db.commit()  # Release pooled DB connection before heavy NLP run
 
         result = cls.pipeline.run(
@@ -1077,6 +1088,7 @@ class ProjectService:
             budget_range=payload.budget_range,
             project_summary=project_summary,
             answered_questions=answered_qs_plain,
+            filled_slots=filled_slots_plain,
         )
         diff = cls._build_resubmission_diff(prior_reqs_plain, result.requirements, payload.replace_existing)
         cov = result.metadata.get("input_coverage") or {}
@@ -1145,6 +1157,7 @@ class ProjectService:
             {
                 "question_text": q.question_text,
                 "category": q.category,
+                "slot_name": getattr(q, "slot_name", "") or "",
                 "selected_option": q.selected_option,
                 "answer_text": q.answer_text,
                 "status": q.status,
@@ -1152,6 +1165,7 @@ class ProjectService:
             for q in (project.clarifications or [])
             if q.status in {"answered", "approved", "not_applicable"}
         ]
+        filled_slots_plain = dict(getattr(project, "slot_answers", None) or {})
 
         # Release pooled DB connection while CPU/HTTP NLP pipeline executes (Bug 5n)
         db.commit()
@@ -1165,6 +1179,7 @@ class ProjectService:
             budget_range=payload.budget_range,
             project_summary=project_summary,
             answered_questions=answered_qs_plain,
+            filled_slots=filled_slots_plain,
         )
 
         diff_report = cls._build_resubmission_diff(
@@ -1394,12 +1409,57 @@ class ProjectService:
                 question_text=q.question_text,
                 category=q.category,
                 priority=q.priority,
+                slot_name=getattr(q, "slot_name", "") or "",
                 reason=reason_with_refs,
                 options=q.options,
                 status="pending",
             )
             db.add(db_q)
             created_questions.append(db_q)
+
+        # Upsert Findings separately while strictly keeping any rejected finding rejected
+        existing_findings_by_key = {
+            f.finding_key: f for f in (project.findings or [])
+        }
+        for f_item in getattr(result, "findings", []) or []:
+            f_key = str(f_item.get("finding_key", "") or "")
+            if not f_key:
+                continue
+            linked_f_req = temp_to_db_req.get(f_item.get("linked_temp_id", ""))
+            existing_f = existing_findings_by_key.get(f_key)
+            if existing_f:
+                if existing_f.review_status == "rejected":
+                    # Rejected findings must stay rejected across re-analyses
+                    continue
+                if existing_f.review_status == "pending":
+                    existing_f.classification = f_item.get("classification", existing_f.classification)
+                    existing_f.title = f_item.get("title", existing_f.title)[:250]
+                    existing_f.description = f_item.get("description", existing_f.description)
+                    existing_f.source_quote = f_item.get("source_quote", existing_f.source_quote)
+                    existing_f.reason = f_item.get("reason", existing_f.reason)
+                    existing_f.severity = f_item.get("severity", existing_f.severity)
+                    existing_f.confidence_band = f_item.get("confidence_band", existing_f.confidence_band)
+                    if linked_f_req:
+                        existing_f.requirement_id = linked_f_req.id
+                    existing_f.request_id = req_record.id
+                continue
+            db.add(
+                Finding(
+                    project_id=project.id,
+                    requirement_id=linked_f_req.id if linked_f_req else None,
+                    request_id=req_record.id,
+                    finding_key=f_key,
+                    classification=f_item.get("classification", "confirmed"),
+                    title=str(f_item.get("title", ""))[:250],
+                    description=str(f_item.get("description", "")),
+                    source_quote=str(f_item.get("source_quote", "")),
+                    reason=str(f_item.get("reason", "")),
+                    severity=str(f_item.get("severity", "medium")),
+                    confidence_band=str(f_item.get("confidence_band", "Medium")),
+                    review_status="pending",
+                    slot_name=str(f_item.get("slot_name", "")),
+                )
+            )
 
         existing_deliv_titles = {d.title.lower() for d in project.deliverables}
         delivs_to_create = [
@@ -1625,6 +1685,18 @@ class ProjectService:
             question.status = requested_status if requested_status in {"answered", "approved"} else "answered"
             question.answered_by_id = user.id
             question.answered_at = utcnow()
+
+            q_slot = (getattr(question, "slot_name", "") or "").strip()
+            if q_slot:
+                target_slot = q_slot[9:] if q_slot.startswith("conflict:") else q_slot
+                slot_map = dict(getattr(project, "slot_answers", None) or {})
+                slot_map[target_slot] = {
+                    "answer": combined_answer,
+                    "selected_option": payload.selected_option or "",
+                    "question_id": question.id,
+                    "updated_at": utcnow().isoformat(),
+                }
+                project.slot_answers = slot_map
 
             # Promote linked requirement based on explicit client response
             new_req_status = "client_selected" if payload.selected_option else "confirmed"
@@ -2332,12 +2404,16 @@ class ProjectService:
 
         for req in candidates:
             if payload.action == "confirm_explicit":
-                if req.status in {"inferred", "suggested", "conflicting", "missing", "ambiguous", "unresolved"} or req.source in {"system_inferred", "system_suggested"}:
+                if (
+                    req.status in {"inferred", "suggested", "conflicting", "missing", "ambiguous", "unresolved"}
+                    or req.source in {"system_inferred", "system_suggested"}
+                    or "[Possible duplicate" in (req.rationale or "")
+                ):
                     skipped_reasons.append(
                         {
                             "id": req.id,
                             "code": req.code,
-                            "reason": f"Skipped {req.code} ({req.status}): inferred, conflicting, missing, or AI-suggested items require explicit individual review or 'Authorize Inferred'.",
+                            "reason": f"Skipped {req.code} ({req.status}): inferred, conflicting, possible duplicates, missing, or AI-suggested items require explicit review.",
                         }
                     )
                     continue
@@ -2995,4 +3071,125 @@ class ProjectService:
                 summary=summary,
                 details=details or {},
             )
+        )
+
+    @classmethod
+    def update_finding(
+        cls,
+        db: Session,
+        project: Project,
+        finding_id: str,
+        user: User,
+        payload: FindingUpdate,
+    ) -> Finding:
+        finding = (
+            db.query(Finding)
+            .filter(Finding.id == finding_id, Finding.project_id == project.id)
+            .first()
+        )
+        if not finding:
+            raise NotFoundError("Finding")
+        if payload.expected_version is not None and int(finding.version or 1) != payload.expected_version:
+            raise ConflictError(
+                f"Finding changed concurrently (expected v{payload.expected_version}, current v{finding.version}).",
+                current_version=int(finding.version or 1),
+            )
+        if payload.review_status in {"accepted", "rejected"} and getattr(project, "_my_role", "owner") != "owner":
+            raise ForbiddenError("Only the project owner can accept or reject findings.")
+
+        if payload.title is not None:
+            finding.title = payload.title.strip()
+        if payload.description is not None:
+            finding.description = payload.description.strip()
+        if payload.severity is not None:
+            finding.severity = payload.severity
+        if payload.review_status is not None:
+            finding.review_status = payload.review_status
+        elif payload.title is not None or payload.description is not None:
+            finding.review_status = "edited"
+        finding.version = int(finding.version or 1) + 1
+
+        # Sync linked requirement status cleanly on explicit owner review
+        if finding.requirement_id and payload.review_status == "accepted":
+            linked_req = db.query(Requirement).filter(Requirement.id == finding.requirement_id).first()
+            if linked_req and linked_req.status not in {"conflicting"}:
+                linked_req.status = "confirmed"
+                linked_req.approval_status = "approved"
+        elif finding.requirement_id and payload.review_status == "rejected":
+            linked_req = db.query(Requirement).filter(Requirement.id == finding.requirement_id).first()
+            if linked_req and linked_req.status in {"suggested", "inferred"}:
+                linked_req.status = "unresolved"
+                linked_req.approval_status = "rejected"
+
+        cls._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type=f"finding_{finding.review_status}",
+            summary=f"Finding '{finding.title[:70]}' marked '{finding.review_status}'.",
+        )
+        db.commit()
+        db.refresh(finding)
+        return finding
+
+    @classmethod
+    def bulk_accept_findings(
+        cls,
+        db: Session,
+        project: Project,
+        user: User,
+        payload: FindingsBulkAcceptRequest,
+    ) -> FindingsBulkAcceptResponse:
+        if getattr(project, "_my_role", "owner") != "owner":
+            raise ForbiddenError("Only the project owner can bulk-accept findings.")
+        target_ids = set(payload.finding_ids or [])
+        candidates = [
+            f
+            for f in (project.findings or [])
+            if not target_ids or f.id in target_ids
+        ]
+        accepted_ids: list[str] = []
+        skipped_reasons: list[dict] = []
+
+        for f in candidates:
+            if f.review_status == "rejected":
+                skipped_reasons.append({"id": f.id, "reason": f"Skipped rejected finding '{f.title}'."})
+                continue
+            if f.classification != "confirmed":
+                skipped_reasons.append(
+                    {
+                        "id": f.id,
+                        "reason": f"Skipped '{f.title}' ({f.classification}): conflicts, duplicates, inferred items, missing gaps, and incomplete specs cannot be bulk-confirmed.",
+                    }
+                )
+                continue
+            f.review_status = "accepted"
+            f.version = int(f.version or 1) + 1
+            if f.requirement_id:
+                req = db.query(Requirement).filter(Requirement.id == f.requirement_id).first()
+                if req and req.status not in {"conflicting"}:
+                    req.status = "confirmed"
+                    req.approval_status = "approved"
+            accepted_ids.append(f.id)
+
+        if accepted_ids:
+            cls._log_activity(
+                db,
+                project_id=project.id,
+                actor=user,
+                action_type="findings_bulk_accept",
+                summary=f"Bulk-accepted {len(accepted_ids)} confirmed finding(s); skipped {len(skipped_reasons)}.",
+            )
+            db.flush()
+            db.refresh(project)
+            cls._recalculate_project_state(db, project)
+            cls._sync_project_brief(db, project, user)
+            db.commit()
+
+        return FindingsBulkAcceptResponse(
+            accepted_count=len(accepted_ids),
+            skipped_count=len(skipped_reasons),
+            accepted_ids=accepted_ids,
+            skipped_reasons=skipped_reasons[:20],
+            message=f"Accepted {len(accepted_ids)} confirmed finding(s) ({len(skipped_reasons)} protected/skipped).",
         )

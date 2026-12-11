@@ -621,3 +621,38 @@ def test_tamil_and_rupee_pdf_renders_valid_shaped_glyphs(client: TestClient, tmp
     pixels = header_crop.get_flattened_data() if hasattr(header_crop, "get_flattened_data") else header_crop.getdata()
     dark_pixels = sum(1 for r, g, b in pixels if r < 180 and g < 180 and b < 180)
     assert dark_pixels > 500
+
+
+def test_hindi_and_localized_pdf_exports_render_cleanly(client: TestClient, tmp_path: Path) -> None:
+    headers = _register_and_auth(client, "hindi@example.com", "Hindi Clinic Owner")
+    proj = _create_project(
+        client,
+        headers,
+        "अस्पताल रोगी पोर्टल",
+        summary="रोगी अपॉइंटमेंट और ₹25,000 बिलिंग प्रणाली",
+    )
+    proj_id = proj["id"]
+    client.post(
+        f"/api/v1/projects/{proj_id}/requests",
+        headers=headers,
+        json={
+            "raw_text": (
+                "रोगी ऑनलाइन डॉक्टर अपॉइंटमेंट बुक कर सकते हैं।\n"
+                "बिलिंग रसीद ₹500 शुल्क के साथ PDF में डाउनलोड होनी चाहिए।\n"
+            )
+        },
+    )
+
+    for lang_code in ("en", "ta", "hi", "es"):
+        res = client.get(f"/api/v1/projects/{proj_id}/brief/pdf?lang={lang_code}", headers=headers)
+        assert res.status_code == 200, f"lang={lang_code} failed"
+        assert res.content[:4] == b"%PDF"
+        if lang_code == "hi":
+            hi_pdf = tmp_path / "hindi_brief.pdf"
+            hi_pdf.write_bytes(res.content)
+            doc = pdfium.PdfDocument(str(hi_pdf))
+            assert len(doc) >= 1
+            bmp = doc[0].render(scale=2.0).to_pil()
+            crop = bmp.crop((0, 0, bmp.size[0], int(bmp.size[1] * 0.45)))
+            px = crop.get_flattened_data() if hasattr(crop, "get_flattened_data") else crop.getdata()
+            assert sum(1 for r, g, b in px if r < 180 and g < 180 and b < 180) > 500

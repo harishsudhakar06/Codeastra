@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
 import { useAuth } from "../../context/AuthContext";
+import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { DomainCatalogItem, ProjectSummary } from "../../types";
 
@@ -29,6 +30,7 @@ const FALLBACK_DOMAINS: DomainCatalogItem[] = [
 export function CreateProjectPage() {
   const { projectId } = useParams();
   const { user } = useAuth();
+  const { t, translateDomain } = useI18n();
   const { projects, refreshWorkspace, setActiveProjectId, syncProjectSummary } = useProjectWorkspace();
   const navigate = useNavigate();
 
@@ -174,11 +176,10 @@ export function CreateProjectPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">
-            {loadedProject ? "Project Settings" : "Start a Project"}
+            {loadedProject ? t("step1Short") : t("createProjTitle")}
           </h1>
           <p className="page-subtitle">
-            ClarityFlow turns unstructured client notes or emails into validated requirements,
-            targeted clarification questions, and a structured project brief.
+            {t("createProjSubtitle")}
           </p>
         </div>
       </div>
@@ -192,8 +193,8 @@ export function CreateProjectPage() {
         }
         continueLabel={
           loadedProject
-            ? "Save & Add Client Request"
-            : "Create & Add Client Request"
+            ? t("step2Short")
+            : t("createProjSubmit")
         }
         onContinue={saveAndContinue}
       />
@@ -321,7 +322,7 @@ export function CreateProjectPage() {
                             fontSize: "0.75rem",
                             padding: "2px 6px",
                             borderRadius: 4,
-                            background: checked ? "var(--accent-soft)" : "#ffffff",
+                            background: checked ? "var(--accent-soft)" : "var(--bg-surface)",
                             border: "1px solid var(--border-subtle)",
                             cursor: "pointer",
                           }}
@@ -337,7 +338,7 @@ export function CreateProjectPage() {
                               )
                             }
                           />
-                          <span>{d.name}</span>
+                          <span>{translateDomain(d.name)}</span>
                         </label>
                       );
                     })}

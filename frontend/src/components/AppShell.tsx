@@ -19,12 +19,15 @@ import {
 import React, { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { useI18n } from "../context/LanguageContext";
 import { useProjectWorkspace } from "../context/ProjectContext";
 import { getResumeStagePath } from "../utils/workflow";
 import { BrandLogo } from "./BrandLogo";
+import { PreferencesBar } from "./PreferencesBar";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
+  const { t } = useI18n();
   const { projects, activeProjectId, setActiveProjectId, unreadNotifications } =
     useProjectWorkspace();
   const { projectId: routeProjectId } = useParams();
@@ -90,7 +93,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <nav className="sidebar-nav">
           <div>
-            <div className="sidebar-section-label">Workspace</div>
+            <div className="sidebar-section-label">{t("sideWorkspace")}</div>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <NavLink
                 to="/app/client-dashboard"
@@ -99,7 +102,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <span className="sidebar-link-main">
                   <LayoutDashboard size={17} />
-                  <span>My Projects</span>
+                  <span>{t("sideMyProjects")}</span>
                 </span>
               </NavLink>
 
@@ -110,7 +113,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <span className="sidebar-link-main">
                   <Users size={17} />
-                  <span>Shared With Me</span>
+                  <span>{t("sideSharedWithMe")}</span>
                 </span>
               </NavLink>
 
@@ -121,21 +124,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <span className="sidebar-link-main">
                   <FilePlus2 size={17} />
-                  <span>Create Project</span>
+                  <span>{t("sideCreateProject")}</span>
                 </span>
               </NavLink>
             </div>
           </div>
 
           <div>
-            <div className="sidebar-section-label">Scoping Journey</div>
+            <div className="sidebar-section-label">{t("sideScopingJourney")}</div>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               {[
-                { stage: 1, label: "1. Create Project", to: projectLink("setup", "/app/projects/new"), icon: FilePlus2 },
-                { stage: 2, label: "2. Add Client Request", to: projectLink("request", "/app/request-input"), icon: FileText },
-                { stage: 3, label: "3. AI Analysis", to: projectLink("analysis", "/app/analysis"), icon: ListChecks },
-                { stage: 4, label: "4. Important Decisions", to: projectLink("clarifications", "/app/clarifications"), icon: MessageSquareMore, badge: activeProject?.pending_questions_count },
-                { stage: 6, label: "5. Project Brief & Export", to: projectLink("brief", "/app/brief"), icon: FileEdit },
+                { stage: 1, label: `1. ${t("step1Short")}`, to: projectLink("setup", "/app/projects/new"), icon: FilePlus2 },
+                { stage: 2, label: `2. ${t("step2Short")}`, to: projectLink("request", "/app/request-input"), icon: FileText },
+                { stage: 3, label: `3. ${t("step3Short")}`, to: projectLink("analysis", "/app/analysis"), icon: ListChecks },
+                { stage: 4, label: `4. ${t("step4Short")}`, to: projectLink("clarifications", "/app/clarifications"), icon: MessageSquareMore, badge: activeProject?.pending_questions_count },
+                { stage: 6, label: `5. ${t("step6Short")}`, to: projectLink("brief", "/app/brief"), icon: FileEdit },
               ].map((item) => {
                 const Icon = item.icon;
                 const isLocked =
@@ -185,7 +188,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   >
                     <span className="sidebar-link-main">
                       <CheckSquare size={17} />
-                      <span>Deliverables &amp; Criteria</span>
+                      <span>{t("sideDeliverablesCriteria")}</span>
                     </span>
                     <Lock size={13} aria-hidden="true" />
                   </span>
@@ -196,7 +199,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   >
                     <span className="sidebar-link-main">
                       <History size={17} />
-                      <span>Version History</span>
+                      <span>{t("sideVersionHistory")}</span>
                     </span>
                     <Lock size={13} aria-hidden="true" />
                   </span>
@@ -210,7 +213,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   >
                     <span className="sidebar-link-main">
                       <CheckSquare size={17} />
-                      <span>Deliverables &amp; Criteria</span>
+                      <span>{t("sideDeliverablesCriteria")}</span>
                     </span>
                   </NavLink>
 
@@ -221,7 +224,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   >
                     <span className="sidebar-link-main">
                       <History size={17} />
-                      <span>Version History</span>
+                      <span>{t("sideVersionHistory")}</span>
                     </span>
                   </NavLink>
                 </>
@@ -230,7 +233,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div>
-            <div className="sidebar-section-label">Account &amp; Access</div>
+            <div className="sidebar-section-label">{t("sideAccountAccess")}</div>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               {currentProjectId && (
                 <NavLink
@@ -240,7 +243,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 >
                   <span className="sidebar-link-main">
                     <Users size={17} />
-                    <span>Team &amp; Invites</span>
+                    <span>{t("sideTeamInvites")}</span>
                   </span>
                 </NavLink>
               )}
@@ -252,7 +255,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <span className="sidebar-link-main">
                   <Bell size={17} />
-                  <span>Notification Centre</span>
+                  <span>{t("sideNotifications")}</span>
                 </span>
                 {unreadNotifications > 0 && (
                   <span className="sidebar-pill">{unreadNotifications}</span>
@@ -266,7 +269,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <span className="sidebar-link-main">
                   <Settings size={17} />
-                  <span>Profile & Settings</span>
+                  <span>{t("sideProfileSettings")}</span>
                 </span>
               </NavLink>
             </div>
@@ -287,12 +290,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               {user?.full_name}
             </div>
-            <div style={{ fontSize: "0.75rem", color: "#94A3B8", textTransform: "capitalize" }}>
+            <div style={{ fontSize: "0.75rem", color: "#A7F3D0", textTransform: "capitalize" }}>
               {activeProject?.my_role === "developer"
-                ? "Invited Collaborator"
+                ? t("sideInvitedCollab")
                 : activeProject?.my_role === "owner"
-                  ? "Project Owner"
-                  : "ClarityFlow Account"}
+                  ? t("sideProjectOwner")
+                  : t("sideAccountDefault")}
             </div>
           </div>
           <button
@@ -300,8 +303,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onClick={handleLogout}
             className="btn btn-ghost btn-sm"
             style={{ color: "#CBD5E1", padding: "6px 8px" }}
-            title="Log out"
-            aria-label="Log out"
+            title={t("sideLogout")}
+            aria-label={t("sideLogout")}
           >
             <LogOut size={16} />
           </button>
@@ -338,19 +341,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </select>
               ) : (
                 <span style={{ fontSize: "0.875rem", color: "var(--text-muted)" }}>
-                  No projects yet
+                  {t("topNoProjects")}
                 </span>
               )}
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <PreferencesBar compact />
+
             <Link
               to="/app/projects/new"
               className="btn btn-primary btn-sm"
             >
               <FilePlus2 size={15} />
-              <span>New Project</span>
+              <span>{t("topNewProject")}</span>
             </Link>
 
             <Link

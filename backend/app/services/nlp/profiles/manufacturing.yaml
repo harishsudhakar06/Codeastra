@@ -1,0 +1,117 @@
+name: Manufacturing and Industrial Operations
+aliases:
+  - Manufacturing & Operations Monitoring
+  - Manufacturing
+subdomains:
+  - Production Line Telemetry
+  - Quality Control
+  - Predictive Maintenance
+  - Plant Shopfloor ERP
+default_roles:
+  - Plant Operators
+  - Quality Engineers
+  - Maintenance Technicians
+  - Plant Managers
+keywords:
+  - manufacturing
+  - factory
+  - plant
+  - production line
+  - assembly line
+  - work order
+  - bom
+  - bill of materials
+  - quality control
+  - defect
+  - machine
+  - plc
+  - scada
+  - opc-ua
+  - oee
+  - maintenance
+  - shopfloor
+  - batch
+strong_keywords:
+  - manufacturing
+  - factory
+  - production line
+  - bill of materials
+  - scada
+  - opc-ua
+  - oee
+  - shopfloor
+compliance_frameworks:
+  - ISO 9001 Quality Traceability
+  - Plant Safety & Audit Logging
+module_keywords:
+  Production & Work Orders:
+    - work order
+    - batch
+    - shift
+    - production
+    - assembly
+    - bom
+  Quality Control & Inspection:
+    - quality
+    - defect
+    - inspection
+    - tolerance
+    - rework
+  Machine Telemetry & Maintenance:
+    - plc
+    - scada
+    - opc-ua
+    - sensor
+    - oee
+    - downtime
+    - maintenance
+suggested_defaults:
+  - title: Shopfloor Downtime & Shift Handover Log
+    description: Record machine stop reasons, shift notes, and maintenance work orders with timestamps.
+    category: functional
+    priority: medium
+    rationale: Helps calculate accurate OEE metrics (system recommendation).
+decision_slots:
+  - slot_name: telemetry_protocol
+    category: integrations
+    priority: high
+    trigger_keywords:
+      - plc
+      - scada
+      - sensor
+      - telemetry
+      - machine
+      - oee
+      - iot
+    skip_if_keywords:
+      - opc-ua
+      - mqtt
+      - modbus
+      - manual entry
+    question_text: Will machine data be entered manually by operators or ingested automatically (e.g., OPC-UA, MQTT, Modbus)?
+    reason: Industrial protocol gateways significantly affect hardware setup and offline buffering requirements.
+    options:
+      - Operator shift form entry on tablets
+      - Automated PLC / SCADA ingestion via OPC-UA or MQTT
+      - CSV batch import from existing MES
+  - slot_name: safety_compliance
+    category: compliance
+    priority: high
+    trigger_keywords:
+      - chemical
+      - hazmat
+      - hazardous
+      - cleanroom
+      - pharma
+      - food grade
+    skip_if_keywords:
+      - iso 9001
+      - gmp
+      - osha
+      - haccp
+    question_text: Which plant quality or safety standards (e.g., ISO 9001, GMP, HACCP) require batch traceability?
+    reason: Regulatory traceability governs lot-level electronic signatures and retention rules.
+    options:
+      - ISO 9001 batch lot traceability
+      - GMP / Food-grade electronic audit trail
+      - Internal quality checklist only

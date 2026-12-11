@@ -2,7 +2,9 @@ import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router-
 import { AppShell } from "./components/AppShell";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { LanguageProvider } from "./context/LanguageContext";
 import { ProjectProvider, useProjectWorkspace } from "./context/ProjectContext";
+import { ThemeProvider } from "./context/ThemeContext";
 import { ClientDashboardPage } from "./pages/app/ClientDashboardPage";
 import { ClarificationCentrePage } from "./pages/app/ClarificationCentrePage";
 import { CreateProjectPage } from "./pages/app/CreateProjectPage";
@@ -71,9 +73,11 @@ function AppPage({ stage, children }: { stage?: number; children: React.ReactNod
 
 export function App() {
   return (
-    <AuthProvider>
-      <ProjectProvider>
-        <BrowserRouter>
+    <ThemeProvider>
+      <LanguageProvider>
+        <AuthProvider>
+          <ProjectProvider>
+            <BrowserRouter>
           <Routes>
             {/* Public pages */}
             <Route path="/" element={<LandingPage />} />
@@ -274,10 +278,12 @@ export function App() {
             />
 
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
-      </ProjectProvider>
-    </AuthProvider>
+            </Routes>
+          </BrowserRouter>
+        </ProjectProvider>
+      </AuthProvider>
+      </LanguageProvider>
+    </ThemeProvider>
   );
 }
 

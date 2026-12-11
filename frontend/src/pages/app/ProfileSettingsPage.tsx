@@ -1,9 +1,12 @@
 import React, { useState } from "react";
 import { api } from "../../api/client";
+import { PreferencesBar } from "../../components/PreferencesBar";
 import { useAuth } from "../../context/AuthContext";
+import { useI18n } from "../../context/LanguageContext";
 
 export function ProfileSettingsPage() {
   const { user, refreshUser } = useAuth();
+  const { t } = useI18n();
 
   const [fullName, setFullName] = useState(user?.full_name || "");
   const [organization, setOrganization] = useState(user?.organization || "");
@@ -70,11 +73,21 @@ export function ProfileSettingsPage() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Profile & Settings</h1>
+          <h1 className="page-title">{t("settingsPageTitle")}</h1>
           <p className="page-subtitle">
-            Manage account details, notification preferences, and security credentials.
+            Manage account details, language &amp; theme appearance, notification preferences, and security credentials.
           </p>
         </div>
+      </div>
+
+      <div className="card card-compact" style={{ marginBottom: 20, display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 14 }}>
+        <div>
+          <h2 className="card-title">{t("settingsPrefCardTitle")}</h2>
+          <div style={{ fontSize: "0.875rem", color: "var(--text-secondary)", marginTop: 4 }}>
+            {t("settingsPrefCardDesc")}
+          </div>
+        </div>
+        <PreferencesBar />
       </div>
 
       <div className="two-col-grid">

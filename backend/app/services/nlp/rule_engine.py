@@ -12,6 +12,7 @@ from app.services.nlp.relationship_engine import (
     RelationshipEngine,
     RequirementRelationship,
 )
+from app.services.nlp.yaml_profile_loader import list_slots_for_domain
 
 
 @dataclass
@@ -39,6 +40,8 @@ class ExtractedRequirement:
     dependencies: list[str] = field(default_factory=list)
     gap_type: str = "required_missing"  # required_missing | optional_decision | technical_decision | system_suggestion
     module_area: str = "Core Functional Workflow"
+    is_incomplete_spec: bool = False
+    incomplete_reason: str = ""
 
 
 @dataclass
@@ -50,6 +53,7 @@ class GeneratedQuestion:
     options: list[str] = field(default_factory=list)
     linked_temp_id: str | None = None
     linked_temp_ids: list[str] = field(default_factory=list)
+    slot_name: str = ""
 
 
 @dataclass
@@ -150,6 +154,7 @@ class RuleEngine:
         project_title: str = "",
         project_summary: str = "",
         answered_questions: list[dict] | None = None,
+        filled_slots: dict[str, dict] | None = None,
     ) -> RuleAnalysisResult:
         combined_text = "\n".join(
             part
@@ -500,7 +505,9 @@ class RuleEngine:
         # 3. Context-dependent missing-information detection (avoiding irrelevant enterprise & domain leaks)
         # Check if budget, timeline, or answered clarification slots were already covered
         answered_dims, answered_q_norms = self._extract_answered_coverage(answered_questions or [])
+        filled_slot_map = dict(filled_slots or {})
         prereq_covered_dims.update(answered_dims)
+        prereq_covered_dims.update({k for k in filled_slot_map.keys() if k})
 
         unresolved_has_budget = any(
             r.requirement_type == "budget_constraint" and r.status == "unresolved"
@@ -536,14 +543,134 @@ class RuleEngine:
             requirements.append(m_req)
             questions.append(m_q)
 
-        # Do not re-ask already answered questions (Bug 5d) unless conflicting
-        if answered_q_norms:
-            questions = [
-                q
-                for q in questions
-                if self._normalize_q_key(q.question_text) not in answered_q_norms
-                and not self._is_answered_topic_match(q, answered_questions or [])
-            ]
+        # YAML decision slots: raise conflicts when incoming text contradicts an already-filled slot,
+        # and surface unasked domain slots without duplicating covered dimensions
+        yaml_slots = list_slots_for_domain(domain_profile.name)
+        covered_slot_names = set(prereq_covered_dims) | set(missing_dimensions) | {
+            q.slot_name for q in questions if q.slot_name
+        }
+        for slot in yaml_slots:
+            if slot.slot_name in filled_slot_map:
+                prev_info = filled_slot_map[slot.slot_name] or {}
+                prev_ans = str(
+                    prev_info.get("answer")
+                    or prev_info.get("selected_option")
+                    or prev_info.get("answer_text")
+                    or ""
+                ).lower()
+                conflict_detail = self._detect_filled_slot_contradiction(slot, prev_ans, lowered)
+                if conflict_detail:
+                    c_id = f"tmp-slot-conflict-{len(requirements) + 1}"
+                    rules_triggered.append(f"slot_conflict:{slot.slot_name}")
+                    requirements.append(
+                        ExtractedRequirement(
+                            temp_id=c_id,
+                            title=f"Conflict with Confirmed Decision ({slot.slot_name.replace('_', ' ').title()})",
+                            description=conflict_detail,
+                            category=slot.category if slot.category in {"functional", "non_functional", "security_compliance", "integration", "constraint", "user_role"} else "constraint",
+                            priority="critical",
+                            status="conflicting",
+                            source="client_explicit",
+                            rationale=conflict_detail,
+                            confidence=0.92,
+                            source_statement=conflict_detail,
+                            source_location="Slot Contradiction Check",
+                            requirement_type="conflict",
+                            provenance="extracted",
+                            approval_status="unresolved",
+                        )
+                    )
+                    questions.append(
+                        GeneratedQuestion(
+                            question_text=f"New request conflicts with your confirmed '{slot.slot_name.replace('_', ' ')}' decision ({prev_ans[:80]}). Which should apply?",
+                            category=slot.category,
+                            priority="critical",
+                            reason=conflict_detail,
+                            options=slot.options or ["Keep earlier confirmed decision", "Adopt the new request wording"],
+                            linked_temp_id=c_id,
+                            linked_temp_ids=[c_id],
+                            slot_name=f"conflict:{slot.slot_name}",
+                        )
+                    )
+                continue
+
+            if slot.slot_name in covered_slot_names:
+                continue
+            if slot.negated_patterns and any(np.lower() in lowered for np in slot.negated_patterns):
+                continue
+            if slot.skip_if_keywords and any(sk.lower() in lowered for sk in slot.skip_if_keywords):
+                continue
+            if slot.requires_explicit_keywords and not any(rk.lower() in lowered for rk in slot.requires_explicit_keywords):
+                continue
+            if not slot.always_check and slot.trigger_keywords and not any(tk.lower() in lowered for tk in slot.trigger_keywords):
+                continue
+            if slot.slot_name == "timeline" and target_timeline.strip():
+                continue
+            if slot.slot_name == "budget" and budget_range.strip():
+                continue
+            if slot.slot_name == "payment_provider" and self._has_negated_payment(lowered):
+                continue
+
+            covered_slot_names.add(slot.slot_name)
+            rules_triggered.append(f"yaml_slot:{slot.slot_name}")
+            m_req = ExtractedRequirement(
+                temp_id=f"tmp-slot-{len(requirements) + 1}",
+                title=f"Missing Specification: {slot.slot_name.replace('_', ' ').title()}",
+                description=slot.question_text,
+                category=slot.category if slot.category in {"functional", "non_functional", "security_compliance", "integration", "constraint", "user_role"} else "functional",
+                priority=slot.priority,
+                status="missing",
+                source="system_suggested",
+                rationale=slot.reason,
+                confidence=0.84,
+                requirement_type="missing_specification",
+                provenance="suggested",
+                approval_status="proposed",
+                gap_type="required_missing",
+            )
+            requirements.append(m_req)
+            questions.append(
+                GeneratedQuestion(
+                    question_text=slot.question_text,
+                    category=slot.category,
+                    priority=slot.priority,
+                    reason=slot.reason,
+                    options=list(slot.options),
+                    linked_temp_id=m_req.temp_id,
+                    linked_temp_ids=[m_req.temp_id],
+                    slot_name=slot.slot_name,
+                )
+            )
+
+        # Flag incomplete specifications (action without actor or missing measurable bounds)
+        for req in requirements:
+            if req.source == "client_explicit" and req.status in {"confirmed", "unresolved"} and req.requirement_type == "functional":
+                low_d = req.description.lower()
+                if (
+                    not req.stakeholder_role
+                    and any(low_d.startswith(pfx) for pfx in ("system ", "platform ", "portal ", "application ", "must ", "should "))
+                ):
+                    req.is_incomplete_spec = True
+                    req.incomplete_reason = "No explicit user role/actor named for this action."
+                elif any(tok in low_d for tok in ("upload", "export", "import", "report", "sync")) and not any(
+                    fmt in low_d for fmt in ("pdf", "csv", "excel", "xlsx", "json", "jpeg", "png", "mb", "api", "realtime", "real-time", "daily", "weekly", "monthly")
+                ):
+                    req.is_incomplete_spec = True
+                    req.incomplete_reason = "Format, frequency, or file/size limit is not yet specified."
+
+        # Do not re-ask already answered questions or filled decision slots (Bug 5d) unless raising a conflict
+        questions = [
+            q
+            for q in questions
+            if (
+                q.slot_name.startswith("conflict:")
+                or (
+                    (not q.slot_name or q.slot_name not in filled_slot_map)
+                    and self._normalize_q_key(q.question_text) not in answered_q_norms
+                    and not self._is_answered_topic_match(q, answered_questions or [])
+                )
+            )
+        ]
 
         # 4. System-suggested domain best practices (strictly status='suggested', provenance='suggested')
         seen_suggestion_titles: set[str] = set()
@@ -881,6 +1008,25 @@ class RuleEngine:
         return False
 
     @staticmethod
+    def _detect_filled_slot_contradiction(slot, prev_answer: str, new_lowered: str) -> str | None:
+        if not prev_answer:
+            return None
+        for a, b in getattr(slot, "contradiction_pairs", []) or []:
+            a_low, b_low = a.lower(), b.lower()
+            if (a_low in prev_answer and b_low in new_lowered) or (b_low in prev_answer and a_low in new_lowered):
+                return (
+                    f"Contradiction with previously confirmed '{slot.slot_name}' decision ('{prev_answer[:80]}'): "
+                    f"new request mentions '{b_low if a_low in prev_answer else a_low}'."
+                )
+        for neg in getattr(slot, "negated_patterns", []) or []:
+            n_low = neg.lower()
+            if n_low in new_lowered and n_low not in prev_answer:
+                return (
+                    f"New request states '{neg}', contradicting confirmed '{slot.slot_name}' decision ('{prev_answer[:80]}')."
+                )
+        return None
+
+    @staticmethod
     def _normalize_q_key(text: str) -> str:
         return re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
 
@@ -891,6 +1037,9 @@ class RuleEngine:
         for q in answered_questions:
             if q.get("status") not in {"answered", "approved", "not_applicable"}:
                 continue
+            slot_n = str(q.get("slot_name", "") or "").strip()
+            if slot_n:
+                dims.add(slot_n)
             q_text = str(q.get("question_text", "") or "")
             q_cat = str(q.get("category", "") or "").lower()
             norms.add(cls._normalize_q_key(q_text))
@@ -2037,6 +2186,7 @@ class RuleEngine:
             options=options,
             linked_temp_id=temp_id,
             linked_temp_ids=[temp_id],
+            slot_name=dimension,
         )
         return req, question
 

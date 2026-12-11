@@ -23,6 +23,7 @@ class PipelineOutput:
     metadata: dict
     alternatives: list[dict] = field(default_factory=list)
     prototype_concepts: list[dict] = field(default_factory=list)
+    findings: list[dict] = field(default_factory=list)
 
 
 class IntelligencePipeline:
@@ -51,6 +52,7 @@ class IntelligencePipeline:
         budget_range: str = "",
         project_summary: str = "",
         answered_questions: list[dict] | None = None,
+        filled_slots: dict[str, dict] | None = None,
     ) -> PipelineOutput:
         rule_result = self.rule_engine.analyze(
             raw_text=raw_text,
@@ -61,6 +63,7 @@ class IntelligencePipeline:
             project_title=project_title,
             project_summary=project_summary,
             answered_questions=answered_questions,
+            filled_slots=filled_slots,
         )
 
         requirements = list(rule_result.requirements)
@@ -119,6 +122,7 @@ class IntelligencePipeline:
         # Semantic deduplication via sentence embeddings
         requirements = self._deduplicate_requirements(requirements)
         questions = self._deduplicate_questions(questions)
+        findings = self._build_findings(requirements, questions)
 
         deliverables = self._build_initial_deliverables(
             requirements=requirements,
@@ -185,7 +189,85 @@ class IntelligencePipeline:
             metadata=metadata,
             alternatives=alternatives,
             prototype_concepts=prototype_concepts,
+            findings=findings,
         )
+
+    @staticmethod
+    def _confidence_band(conf: float) -> str:
+        if conf >= 0.80:
+            return "High"
+        if conf >= 0.55:
+            return "Medium"
+        return "Low"
+
+    @classmethod
+    def _build_findings(
+        cls,
+        requirements: list[ExtractedRequirement],
+        questions: list[GeneratedQuestion],
+    ) -> list[dict]:
+        slot_by_temp: dict[str, str] = {}
+        for q in questions:
+            if q.slot_name and q.linked_temp_id:
+                slot_by_temp[q.linked_temp_id] = q.slot_name
+
+        findings: list[dict] = []
+        seen_keys: set[str] = set()
+        for r in requirements:
+            title_slug = re.sub(r"[^a-z0-9]+", "-", r.title.lower()).strip("-")[:80]
+            slot_name = slot_by_temp.get(r.temp_id, "")
+            if "[Possible duplicate" in (r.rationale or ""):
+                cls_type = "duplicate"
+            elif r.status in {"confirmed", "client_selected"}:
+                cls_type = "confirmed"
+            elif r.status == "ambiguous":
+                cls_type = "ambiguous"
+            elif r.status == "missing":
+                cls_type = "missing"
+            elif r.status == "conflicting":
+                cls_type = "conflicting"
+            elif r.status in {"inferred", "suggested"}:
+                cls_type = "inferred"
+            else:
+                cls_type = "ambiguous"
+
+            key = f"{cls_type}:{slot_name or title_slug}"[:135]
+            if key not in seen_keys:
+                seen_keys.add(key)
+                findings.append(
+                    {
+                        "finding_key": key,
+                        "classification": cls_type,
+                        "title": r.title,
+                        "description": r.description,
+                        "source_quote": (r.source_statement or "") if r.source != "system_suggested" else "",
+                        "reason": r.rationale or f"Classified as {cls_type}.",
+                        "severity": r.priority or "medium",
+                        "confidence_band": cls._confidence_band(float(r.confidence or 0.7)),
+                        "slot_name": slot_name,
+                        "linked_temp_id": r.temp_id,
+                    }
+                )
+
+            if getattr(r, "is_incomplete_spec", False):
+                inc_key = f"incomplete:{title_slug}"[:135]
+                if inc_key not in seen_keys:
+                    seen_keys.add(inc_key)
+                    findings.append(
+                        {
+                            "finding_key": inc_key,
+                            "classification": "incomplete_spec",
+                            "title": f"Incomplete Spec: {r.title}"[:250],
+                            "description": r.description,
+                            "source_quote": r.source_statement or "",
+                            "reason": getattr(r, "incomplete_reason", "") or "Specification is missing actor, threshold, or failure handling.",
+                            "severity": "medium",
+                            "confidence_band": "Medium",
+                            "slot_name": slot_name,
+                            "linked_temp_id": r.temp_id,
+                        }
+                    )
+        return findings
 
     def _deduplicate_requirements(
         self, requirements: list[ExtractedRequirement]

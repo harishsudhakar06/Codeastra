@@ -14,11 +14,13 @@ import { IntelligenceScorePanel } from "../../components/CertaintyMeter";
 import { EmptyState } from "../../components/EmptyState";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
 import { PriorityBadge, RequirementStatusBadge } from "../../components/StatusBadge";
+import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { ProjectDetail } from "../../types";
 
 export function FinalReviewExportPage() {
   const { projectId: routeId } = useParams();
+  const { t, translateDomain } = useI18n();
   const { activeProjectId, projects } = useProjectWorkspace();
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
 
@@ -182,9 +184,9 @@ export function FinalReviewExportPage() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Export &amp; Track</h1>
+          <h1 className="page-title">{t("reviewPageTitle")}</h1>
           <p className="page-subtitle">
-            {project.title} · Brief v{brief?.version ?? 1} · {project.domain}
+            {project.title} · Brief v{brief?.version ?? 1} · {translateDomain(project.domain)}
           </p>
         </div>
 
@@ -200,7 +202,7 @@ export function FinalReviewExportPage() {
             onClick={() => void handlePdfExport()}
           >
             <FileDown size={15} />
-            <span>{exporting ? "Generating PDF..." : "Download Project Brief (PDF)"}</span>
+            <span>{exporting ? t("briefBtnGeneratingPdf") : t("briefBtnDownloadPdf")}</span>
           </button>
         </div>
       </div>
@@ -322,8 +324,8 @@ export function FinalReviewExportPage() {
                     style={{
                       padding: 10,
                       borderRadius: 8,
-                      background: "#FFFBEB",
-                      border: "1px solid #FDE68A",
+                      background: "var(--warning-soft)",
+                      border: "1px solid var(--warning)",
                     }}
                   >
                     <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>

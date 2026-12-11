@@ -11,6 +11,8 @@ import type {
   Deliverable,
   DemoSample,
   DomainCatalogItem,
+  Finding,
+  FindingsBulkAcceptResult,
   ForgotPasswordResponse,
   InvitePreview,
   NotificationItem,
@@ -322,6 +324,35 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  // Findings (Phase 1A)
+  listFindings: (projectId: string, params?: { classification?: string; review_status?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.classification) qs.set("classification", params.classification);
+    if (params?.review_status) qs.set("review_status", params.review_status);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<Finding[]>(`/projects/${projectId}/findings${suffix}`);
+  },
+  updateFinding: (
+    projectId: string,
+    findingId: string,
+    payload: {
+      review_status?: "pending" | "accepted" | "rejected" | "edited";
+      title?: string;
+      description?: string;
+      severity?: RequirementPriority;
+      expected_version?: number;
+    }
+  ) =>
+    request<Finding>(`/projects/${projectId}/findings/${findingId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  bulkAcceptFindings: (projectId: string, findingIds: string[] = []) =>
+    request<FindingsBulkAcceptResult>(`/projects/${projectId}/findings/bulk-accept`, {
+      method: "POST",
+      body: JSON.stringify({ finding_ids: findingIds }),
+    }),
+
   // Clarifications
   answerClarification: (
     projectId: string,
@@ -463,11 +494,19 @@ export const api = {
   listBriefRevisions: (projectId: string) =>
     request<ProjectBriefRevision[]>(`/projects/${projectId}/brief/revisions`),
 
-  downloadBriefPdf: async (projectId: string, filenameFallback = "ClarityFlow_Brief.pdf") => {
+  downloadBriefPdf: async (
+    projectId: string,
+    filenameFallback = "ClarityFlow_Brief.pdf",
+    lang?: string
+  ) => {
     const token = getStoredToken();
-    const res = await fetch(`${API_BASE}/projects/${projectId}/brief/pdf`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
+    const activeLang = lang || (typeof window !== "undefined" ? window.localStorage.getItem("clarityflow_lang") : null) || "en";
+    const res = await fetch(
+      `${API_BASE}/projects/${projectId}/brief/pdf?lang=${encodeURIComponent(activeLang)}`,
+      {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      }
+    );
     if (!res.ok) {
       throw new ApiError("Failed to export PDF brief.", res.status);
     }
