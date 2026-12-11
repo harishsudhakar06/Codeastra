@@ -1,4 +1,19 @@
-import { CheckCircle2, ChevronLeft, ChevronRight, Clock, Edit3, HelpCircle, MessageSquareMore, Sparkles, Zap } from "lucide-react";
+import {
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  CreditCard,
+  Edit3,
+  FileText,
+  HelpCircle,
+  MessageSquareMore,
+  Shield,
+  Sparkles,
+  Users,
+  Workflow,
+  Zap,
+} from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../../api/client";
@@ -10,15 +25,47 @@ import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { ClarificationMode, ClarificationQuestion, ProjectDetail, QuestionStatus } from "../../types";
 
+type DecisionTopic = "People" | "Daily work" | "Money" | "Safety and privacy" | "Timeline";
+
+function classifyTopic(q: ClarificationQuestion): DecisionTopic {
+  const cat = `${q.category || ""} ${q.slot_name || ""} ${q.question_text || ""}`.toLowerCase();
+  if (/(user|role|auth|login|staff|admin|student|doctor|patient|owner|who )/.test(cat)) return "People";
+  if (/(pay|budget|price|cost|billing|invoice|money|refund|stripe|upi|cash)/.test(cat)) return "Money";
+  if (/(security|privacy|hipaa|gdpr|pci|safety|compliance|audit|consent|emergency)/.test(cat)) return "Safety and privacy";
+  if (/(timeline|deadline|launch|schedule|week|month|deployment|date)/.test(cat)) return "Timeline";
+  return "Daily work";
+}
+
+function getOptionMeta(opt: string, topic: DecisionTopic): { icon: React.ReactNode; example: string } {
+  const low = opt.toLowerCase();
+  if (/(card|stripe|upi|pay|gateway|billing|invoice|budget|net-30)/.test(low)) {
+    return { icon: <CreditCard size={16} />, example: "e.g., Digital checkout & automated payment receipt" };
+  }
+  if (/(admin|staff|doctor|student|teacher|customer|buyer|role|user|permission)/.test(low)) {
+    return { icon: <Users size={16} />, example: "e.g., Separate sign-in & permissions per user role" };
+  }
+  if (/(privacy|hipaa|gdpr|encrypt|backup|consent|audit|password|sso)/.test(low)) {
+    return { icon: <Shield size={16} />, example: "e.g., Protects sensitive records & access logs" };
+  }
+  if (/(week|month|phase|launch|schedule|daily|shift)/.test(low)) {
+    return { icon: <Clock size={16} />, example: "e.g., Sets milestone target dates for phase 1" };
+  }
+  if (topic === "People") return { icon: <Users size={16} />, example: "e.g., Defines who uses this workflow" };
+  if (topic === "Money") return { icon: <CreditCard size={16} />, example: "e.g., Clarifies payment & billing rules" };
+  if (topic === "Safety and privacy") return { icon: <Shield size={16} />, example: "e.g., Sets security & compliance guardrails" };
+  if (topic === "Timeline") return { icon: <Clock size={16} />, example: "e.g., Guides delivery pacing & milestones" };
+  return { icon: <Workflow size={16} />, example: "e.g., Shapes the everyday screen workflow" };
+}
+
 const QUESTION_STATUS_LABEL: Record<string, { label: string; badgeClass: string }> = {
   answered: { label: "Answered", badgeClass: "badge-client_selected" },
   approved: { label: "Approved", badgeClass: "badge-confirmed" },
   rejected: { label: "Rejected", badgeClass: "badge-conflicting" },
-  deferred: { label: "Deferred (Unresolved)", badgeClass: "badge-unresolved" },
+  deferred: { label: "Open (Not sure yet)", badgeClass: "badge-unresolved" },
   unresolved: { label: "Unresolved", badgeClass: "badge-unresolved" },
   not_applicable: { label: "Not Applicable", badgeClass: "badge-neutral" },
   cancelled: { label: "Cancelled", badgeClass: "badge-neutral" },
-  dismissed: { label: "Dismissed (Unresolved)", badgeClass: "badge-unresolved" },
+  dismissed: { label: "Open (Not sure yet)", badgeClass: "badge-unresolved" },
 };
 
 export function ClarificationCentrePage() {
@@ -35,7 +82,13 @@ export function ClarificationCentrePage() {
   const [deferringAll, setDeferringAll] = useState(false);
   const [batchSubmitting, setBatchSubmitting] = useState(false);
   const [switchingMode, setSwitchingMode] = useState(false);
-  const [guidedIndex, setGuidedIndex] = useState(0);
+  const [guidedIndex, setGuidedIndex] = useState<number>(() => {
+    if (!projectId) return 0;
+    const saved = localStorage.getItem(`clarityflow_qpos_${projectId}`);
+    return saved ? Math.max(0, parseInt(saved, 10) || 0) : 0;
+  });
+  const [setCompleteBanner, setSetCompleteBanner] = useState<{ setNumber: number; addedCount: number } | null>(null);
+  const [showCustomField, setShowCustomField] = useState<Record<string, boolean>>({});
   const [showAllInAutonomous, setShowAllInAutonomous] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -73,6 +126,38 @@ export function ClarificationCentrePage() {
     void loadProject();
   }, [loadProject]);
 
+  useEffect(() => {
+    if (!projectId) return;
+    localStorage.setItem(`clarityflow_qpos_${projectId}`, String(guidedIndex));
+  }, [projectId, guidedIndex]);
+
+  // Autosave typed draft choices/notes locally so refresh never loses typed input
+  useEffect(() => {
+    if (!projectId) return;
+    try {
+      const savedDraft = localStorage.getItem(`clarityflow_qdraft_${projectId}`);
+      if (savedDraft) {
+        const parsed = JSON.parse(savedDraft) as { options?: Record<string, string>; notes?: Record<string, string> };
+        if (parsed.options) setSelectedOptions(parsed.options);
+        if (parsed.notes) setCustomAnswers(parsed.notes);
+      }
+    } catch {
+      // Ignore invalid JSON
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!projectId) return;
+    try {
+      localStorage.setItem(
+        `clarityflow_qdraft_${projectId}`,
+        JSON.stringify({ options: selectedOptions, notes: customAnswers })
+      );
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [projectId, selectedOptions, customAnswers]);
+
   if (!projectId) {
     return (
       <EmptyState
@@ -92,8 +177,12 @@ export function ClarificationCentrePage() {
   if (error && !project) return <div className="alert alert-error">{error}</div>;
   if (!project) return null;
 
-  const pending = project.clarifications.filter(
+  const rawPending = project.clarifications.filter(
     (q) => q.status === "pending" && !revisitingIds[q.id]
+  );
+  const TOPIC_ORDER: DecisionTopic[] = ["People", "Daily work", "Money", "Safety and privacy", "Timeline"];
+  const pending = [...rawPending].sort(
+    (a, b) => TOPIC_ORDER.indexOf(classifyTopic(a)) - TOPIC_ORDER.indexOf(classifyTopic(b))
   );
   const answered = project.clarifications.filter((q) =>
     ["answered", "approved"].includes(q.status)
@@ -104,6 +193,11 @@ export function ClarificationCentrePage() {
   const unresolvedPendingCount = project.clarifications.filter(
     (q) => q.status === "pending"
   ).length;
+  const totalSets = Math.max(1, Math.ceil(pending.length / 3));
+  const currentSetIndex = Math.floor(
+    (pending.length > 0 ? Math.min(guidedIndex, pending.length - 1) : 0) / 3
+  );
+  const estimatedMinutesLeft = Math.max(1, Math.ceil(pending.length * 0.5));
 
   const handleAnswer = async (
     q: ClarificationQuestion,
@@ -166,18 +260,25 @@ export function ClarificationCentrePage() {
       });
 
       // Silently reconcile server-calculated metrics & stage unlocks without tearing down DOM
+      const nextAnsweredTotal = answered.length + (mode === "answer" ? 1 : 0);
+      if (mode === "answer" && nextAnsweredTotal > 0 && nextAnsweredTotal % 3 === 0) {
+        setSetCompleteBanner({
+          setNumber: Math.floor(nextAnsweredTotal / 3),
+          addedCount: nextAnsweredTotal,
+        });
+      }
       await loadProject({ silent: true });
       void refreshWorkspace({ silent: true });
-      setGuidedIndex(0);
+      setGuidedIndex((prev) => Math.max(0, Math.min(prev, Math.max(0, pending.length - 2))));
 
       setFeedback(
         mode === "defer"
-          ? "Question explicitly marked as Deferred (Unresolved). It remains transparent as an open uncertainty."
+          ? "Saved as open ('Not sure yet'). It stays visible in your brief as an open question."
           : mode === "rejected"
-          ? "Clarification marked Rejected and preserved as unresolved scope."
+          ? "Decision marked Rejected and kept open for follow-up."
           : mode === "not_applicable"
-          ? "Question marked Not Applicable without changing active answers."
-          : "Clarification saved to PostgreSQL! Scope & certainty indicators updated in place."
+          ? "Marked Not Applicable."
+          : "Saved! Added this decision to your growing Project Brief."
       );
     } catch (err) {
       // Preserve entered option/notes on failure so user input is never lost
@@ -360,6 +461,8 @@ export function ClarificationCentrePage() {
     const chosen = selectedOptions[q.id] || "";
     const custom = customAnswers[q.id] || "";
     const isBusy = Boolean(submittingIds[q.id]);
+    const topic = classifyTopic(q);
+    const customOpen = Boolean(showCustomField[q.id] || custom.trim() || !q.options?.length);
 
     return (
       <div key={q.id} className="card">
@@ -374,8 +477,8 @@ export function ClarificationCentrePage() {
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span className="badge badge-neutral">{topic}</span>
             <PriorityBadge priority={q.priority} />
-            <span className="badge badge-neutral">{q.category.replace("_", " ")}</span>
             {isRevisiting && <span className="badge badge-client_selected">Updating Answer</span>}
           </div>
           {isRevisiting && (
@@ -390,12 +493,21 @@ export function ClarificationCentrePage() {
           )}
         </div>
 
-        <h3 style={{ margin: "0 0 6px", fontSize: "1.05rem", fontWeight: 600 }}>
+        <h3 style={{ margin: "0 0 8px", fontSize: "1.08rem", fontWeight: 700 }}>
           {q.question_text}
         </h3>
         {q.reason && (
-          <p style={{ margin: "0 0 14px", fontSize: "0.875rem", color: "var(--text-secondary)" }}>
-            <strong>Why this matters:</strong> {q.reason}
+          <p
+            style={{
+              margin: "0 0 14px",
+              fontSize: "0.9rem",
+              padding: "8px 12px",
+              borderRadius: 8,
+              background: "var(--accent-soft)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            <strong>Why we ask:</strong> {q.reason}
           </p>
         )}
 
@@ -403,17 +515,18 @@ export function ClarificationCentrePage() {
           <div style={{ marginBottom: 14 }}>
             <div
               style={{
-                fontSize: "0.78rem",
+                fontSize: "0.8rem",
                 fontWeight: 600,
                 color: "var(--text-muted)",
                 marginBottom: 8,
               }}
             >
-              SELECT CLIENT CHOICE (OR WRITE CUSTOM ANSWER BELOW):
+              Suggested options (none pre-selected — pick one or choose Something else):
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {q.options.map((opt) => {
                 const isSelected = chosen === opt;
+                const meta = getOptionMeta(opt, topic);
                 return (
                   <button
                     key={opt}
@@ -426,76 +539,119 @@ export function ClarificationCentrePage() {
                       }))
                     }
                     style={{
+                      display: "flex",
+                      alignItems: "flex-start",
+                      gap: 10,
                       textAlign: "left",
-                      padding: "10px 12px",
-                      borderRadius: 8,
+                      minHeight: 48,
+                      padding: "10px 14px",
+                      borderRadius: 10,
                       border: isSelected
                         ? "2px solid var(--accent)"
                         : "1px solid var(--border-strong)",
                       background: isSelected ? "var(--accent-soft)" : "var(--bg-surface)",
                       color: "var(--text-primary)",
-                      fontWeight: isSelected ? 600 : 400,
-                      fontSize: "0.9rem",
+                      fontWeight: isSelected ? 600 : 500,
+                      fontSize: "0.95rem",
                       cursor: isBusy ? "not-allowed" : "pointer",
                     }}
                   >
-                    {opt}
+                    <span style={{ color: "var(--accent)", marginTop: 2, flexShrink: 0 }}>{meta.icon}</span>
+                    <span>
+                      <span>{opt}</span>
+                      <span
+                        style={{
+                          display: "block",
+                          fontSize: "0.78rem",
+                          fontWeight: 400,
+                          color: "var(--text-muted)",
+                          marginTop: 2,
+                        }}
+                      >
+                        {meta.example}
+                      </span>
+                    </span>
                   </button>
                 );
               })}
+
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() =>
+                  setShowCustomField((prev) => ({ ...prev, [q.id]: !prev[q.id] }))
+                }
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  textAlign: "left",
+                  minHeight: 46,
+                  padding: "10px 14px",
+                  borderRadius: 10,
+                  border: customOpen ? "2px solid var(--accent)" : "1px dashed var(--border-strong)",
+                  background: "var(--bg-page)",
+                  color: "var(--text-primary)",
+                  fontWeight: 500,
+                  fontSize: "0.92rem",
+                  cursor: "pointer",
+                }}
+              >
+                <Edit3 size={15} style={{ color: "var(--accent)" }} />
+                <span>Something else (write your own answer)</span>
+              </button>
             </div>
           </div>
         )}
 
-        <div className="field" style={{ marginBottom: 12 }}>
-          <label htmlFor={`ans-${q.id}`}>Client Answer / Notes</label>
-          <textarea
-            id={`ans-${q.id}`}
-            className="textarea"
-            rows={2}
-            disabled={isBusy}
-            placeholder="Record the client's answer, constraints, or note why this is deferred..."
-            value={custom}
-            onChange={(e) =>
-              setCustomAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
-            }
-          />
-        </div>
+        {customOpen && (
+          <div className="field" style={{ marginBottom: 14 }}>
+            <label htmlFor={`ans-${q.id}`}>Your custom answer or details</label>
+            <textarea
+              id={`ans-${q.id}`}
+              className="textarea"
+              rows={2}
+              disabled={isBusy}
+              placeholder="Write your decision or notes in plain words (autosaved automatically)..."
+              value={custom}
+              onChange={(e) =>
+                setCustomAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
+              }
+            />
+          </div>
+        )}
 
-        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            disabled={isBusy}
-            onClick={() => void handleAnswer(q, "defer")}
-            title="Keep this open decision visible in the Project Brief without blocking"
-          >
-            {isBusy ? "Saving..." : "Mark as Pending"}
-          </button>
-          {q.priority !== "critical" && !isRevisiting && (
+        <div style={{ display: "flex", gap: 8, justifyContent: "space-between", flexWrap: "wrap", alignItems: "center" }}>
+          <div style={{ display: "flex", gap: 8 }}>
+            {activeMode === "guided" && !isRevisiting && safeGuidedIndex > 0 && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={isBusy}
+                onClick={() => setGuidedIndex((i) => Math.max(0, i - 1))}
+              >
+                <ChevronLeft size={14} />
+                <span>Back</span>
+              </button>
+            )}
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
+              className="btn btn-secondary btn-sm"
               disabled={isBusy}
-              onClick={() => {
-                if (activeMode === "guided" && pending.length > 1) {
-                  setGuidedIndex((i) => (i + 1) % pending.length);
-                } else {
-                  void handleAnswer(q, "defer");
-                }
-              }}
-              title="Skip nonessential question without marking it confirmed"
+              onClick={() => void handleAnswer(q, "defer")}
+              title="Keep this listed as open in your Project Brief without blocking progress"
             >
-              Skip
+              {isBusy ? "Saving..." : "Not sure yet"}
             </button>
-          )}
+          </div>
           <button
             type="button"
             className="btn btn-primary btn-sm"
             disabled={isBusy || (!chosen && !custom.trim())}
             onClick={() => void handleAnswer(q, "answer")}
           >
-            {isBusy ? "Saving Answer..." : "Answer Question"}
+            <span>{isBusy ? "Saving..." : isRevisiting ? "Save Updated Answer" : "Next & Save"}</span>
+            <ChevronRight size={14} />
           </button>
         </div>
       </div>
@@ -709,27 +865,73 @@ export function ClarificationCentrePage() {
         </div>
       )}
 
+      {/* Topic Set Summary & Growing Brief Split Layout */}
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 18,
+          alignItems: "flex-start",
+          marginBottom: 28,
+        }}
+      >
+        <div style={{ flex: "999 1 480px", minWidth: 0 }}>
+          {setCompleteBanner && pending.length > 0 && (
+            <div
+              className="card card-compact"
+              style={{
+                marginBottom: 14,
+                background: "var(--accent-soft)",
+                borderLeft: "4px solid var(--accent)",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 10,
+              }}
+            >
+              <div>
+                <strong>
+                  Topic Set {setCompleteBanner.setNumber} completed — {setCompleteBanner.addedCount} decisions now in your brief!
+                </strong>
+                <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
+                  Continue with the next set or save and pick up right where you left off later.
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => setSetCompleteBanner(null)}
+                >
+                  Continue
+                </button>
+                <Link to={`/app/projects/${project.id}/brief`} className="btn btn-secondary btn-sm">
+                  Save &amp; View Brief
+                </Link>
+              </div>
+            </div>
+          )}
+
       {pending.length === 0 ? (
         <div className="card" style={{ marginBottom: 24 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, color: "#047857" }}>
             <CheckCircle2 size={20} />
             <strong>
-              No pending questions remain ({answered.length} answered, {deferred.length} explicitly
-              deferred or unresolved).
+              No pending questions remain ({answered.length} answered, {deferred.length} open / Not sure yet).
             </strong>
           </div>
           {deferred.length > 0 && (
             <p style={{ margin: "8px 0 0", fontSize: "0.875rem", color: "var(--text-secondary)" }}>
-              Deferred items remain flagged as unresolved uncertainties in your brief and final
-              review until the client provides an answer.
+              Open (&ldquo;Not sure yet&rdquo;) items remain transparently listed in your brief until answered.
             </p>
           )}
         </div>
       ) : activeMode === "guided" ? (
-        <div style={{ marginBottom: 28 }}>
+        <div>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
             <span className="badge badge-client_selected">
-              Guided Step {safeGuidedIndex + 1} of {pending.length}
+              Set {currentSetIndex + 1} of {totalSets} · Question {safeGuidedIndex + 1} of {pending.length} · about {estimatedMinutesLeft} min left
             </span>
             <div style={{ display: "flex", gap: 8 }}>
               <button
@@ -739,7 +941,7 @@ export function ClarificationCentrePage() {
                 onClick={() => setGuidedIndex((i) => Math.max(0, i - 1))}
               >
                 <ChevronLeft size={14} />
-                <span>Previous</span>
+                <span>Back</span>
               </button>
               <button
                 type="button"
@@ -747,7 +949,7 @@ export function ClarificationCentrePage() {
                 disabled={safeGuidedIndex >= pending.length - 1}
                 onClick={() => setGuidedIndex((i) => Math.min(pending.length - 1, i + 1))}
               >
-                <span>Next Question</span>
+                <span>Skip forward</span>
                 <ChevronRight size={14} />
               </button>
             </div>
@@ -755,10 +957,10 @@ export function ClarificationCentrePage() {
           {renderQuestionEditor(pending[safeGuidedIndex], false)}
         </div>
       ) : activeMode === "quick" ? (
-        <div style={{ marginBottom: 28 }}>
+        <div>
           <div className="card card-compact" style={{ marginBottom: 12, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
             <span style={{ fontSize: "0.86rem", color: "var(--text-secondary)" }}>
-              Select quick options or enter notes on any cards below, then submit your batch without refreshing.
+              Set {currentSetIndex + 1} of {totalSets} · Select options or notes below and submit in one batch.
             </span>
             <button
               type="button"
@@ -779,7 +981,7 @@ export function ClarificationCentrePage() {
           </div>
         </div>
       ) : (
-        <div style={{ marginBottom: 28 }}>
+        <div>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
             <span style={{ fontSize: "0.85rem", color: "var(--text-secondary)" }}>
               Showing <strong>{visibleAutonomousQuestions.length}</strong> essential decision(s).{" "}
@@ -804,6 +1006,56 @@ export function ClarificationCentrePage() {
           </div>
         </div>
       )}
+        </div>
+
+        {/* Live Growing Brief Side Panel */}
+        <aside className="card card-compact" style={{ flex: "1 1 280px", width: "100%", background: "var(--accent-soft)", border: "1px solid var(--border-subtle)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+            <FileText size={16} style={{ color: "var(--accent)" }} />
+            <h3 style={{ margin: 0, fontSize: "0.98rem", fontWeight: 700 }}>
+              Your brief is growing
+            </h3>
+          </div>
+          <p style={{ margin: "0 0 10px", fontSize: "0.8rem", color: "var(--text-secondary)" }}>
+            Every answer immediately updates your structured project brief ({project.confirmed_count} confirmed scope, {answered.length} decisions added, {deferred.length} open).
+          </p>
+          {answered.length === 0 ? (
+            <div style={{ fontSize: "0.8rem", color: "var(--text-muted)", fontStyle: "italic" }}>
+              Answer your first question to watch confirmed decisions appear here live.
+            </div>
+          ) : (
+            <div style={{ display: "grid", gap: 8, maxHeight: 360, overflowY: "auto" }}>
+              {answered.slice(0, 8).map((q) => (
+                <div
+                  key={q.id}
+                  style={{
+                    padding: "8px 10px",
+                    borderRadius: 8,
+                    background: "var(--bg-surface)",
+                    border: "1px solid var(--border-subtle)",
+                    fontSize: "0.8rem",
+                  }}
+                >
+                  <div style={{ fontWeight: 600, color: "var(--text-primary)", marginBottom: 2 }}>
+                    {classifyTopic(q)} · {q.question_text.slice(0, 68)}
+                    {q.question_text.length > 68 ? "..." : ""}
+                  </div>
+                  <div style={{ color: "var(--accent)", fontWeight: 600 }}>
+                    {q.selected_option || q.answer_text}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <Link
+            to={`/app/projects/${project.id}/brief`}
+            className="btn btn-secondary btn-sm"
+            style={{ marginTop: 12, width: "100%", justifyContent: "center" }}
+          >
+            Preview Full Brief
+          </Link>
+        </aside>
+      </div>
 
       {(answered.length > 0 || deferred.length > 0) && (
         <div>
