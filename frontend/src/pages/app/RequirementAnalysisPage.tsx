@@ -5,6 +5,7 @@ import { ApiError, api } from "../../api/client";
 import { IntelligenceScorePanel } from "../../components/CertaintyMeter";
 import { EmptyState } from "../../components/EmptyState";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
+import { SystemVisualsPanel } from "../../components/SystemVisualsPanel";
 import {
   PriorityBadge,
   ProjectStatusBadge,
@@ -845,6 +846,9 @@ export function RequirementAnalysisPage() {
         continueLabel={`Continue: Clarify Requirements (${project.pending_questions_count} question${project.pending_questions_count === 1 ? "" : "s"})`}
         customNeedsReview={`${project.confirmed_count} confirmed, ${project.open_issues_count} needing clarification or conflict resolution, and ${project.unapproved_suggestions_count} AI suggestion(s) kept separate from scope.`}
       />
+
+      {/* How Your System Could Look (Requirement-Derived Offline SVG Sketches) */}
+      <SystemVisualsPanel project={project} />
 
       {/* Context + Separated Intelligence Indicators */}
       <div style={{ display: "grid", gap: 16, marginBottom: 20 }}>
