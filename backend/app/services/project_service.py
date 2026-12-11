@@ -1551,7 +1551,7 @@ class ProjectService:
             },
         )
 
-        db.refresh(project)
+        db.flush()
         for new_req in created_reqs:
             DependencyGraphService.record_requirement_snapshot(
                 db,
