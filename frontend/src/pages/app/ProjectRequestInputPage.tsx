@@ -1,7 +1,5 @@
 import {
   ArrowRight,
-  CheckCircle2,
-  Clock,
   FileText,
   History,
   Lock,
@@ -86,17 +84,6 @@ We also want native iOS and Android apps alongside our web-only portal within 2 
   },
 ];
 
-const EXPECTED_OUTPUTS = [
-  "Confirmed requirements",
-  "Missing information",
-  "Ambiguous requirements",
-  "Conflicting requirements",
-  "Client clarification questions",
-  "Alternative interpretations & wireframes",
-  "Deliverables checklist",
-  "Draft project brief",
-];
-
 export function ProjectRequestInputPage() {
   const { projectId: routeId } = useParams();
   const { activeProjectId, projects, refreshWorkspace } = useProjectWorkspace();
@@ -119,6 +106,8 @@ export function ProjectRequestInputPage() {
   const [helpSuccess, setHelpSuccess] = useState("");
   const [helpDeadline, setHelpDeadline] = useState("");
   const [analysisPhase, setAnalysisPhase] = useState<string>("");
+  const [inputStep, setInputStep] = useState<1 | 2>(1);
+  const [showHistory, setShowHistory] = useState(false);
 
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(false);
@@ -417,606 +406,466 @@ export function ProjectRequestInputPage() {
         </div>
       )}
 
-      <div className="two-col-grid" style={{ alignItems: "start" }}>
-        {/* Left Column: Clean Request Input Form */}
+      <div style={{ maxWidth: 900 }}>
+        {/* Clean Step-by-Step Form */}
         <form onSubmit={handleAnalyze} noValidate>
-          <section className="card" style={{ marginBottom: 16 }}>
-            <div className="card-header" style={{ flexWrap: "wrap", gap: 8 }}>
-              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                <h2 className="card-title" style={{ margin: 0 }}>Client Request or Project Idea</h2>
-                <div style={{ display: "inline-flex", gap: 4 }}>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${writeMode === "free" ? "btn-primary" : "btn-secondary"}`}
-                    onClick={() => setWriteMode("free")}
-                  >
-                    Write freely
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${writeMode === "guided_form" ? "btn-primary" : "btn-secondary"}`}
-                    onClick={() => setWriteMode("guided_form")}
-                  >
-                    Help me write
-                  </button>
-                </div>
+          <div className="card" style={{ marginBottom: 16 }}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: 8,
+                marginBottom: 16,
+                paddingBottom: 12,
+                borderBottom: "1px solid var(--border-subtle)",
+              }}
+            >
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${inputStep === 1 ? "btn-primary" : "btn-secondary"}`}
+                  onClick={() => setInputStep(1)}
+                >
+                  1. Write Your Need
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${inputStep === 2 ? "btn-primary" : "btn-secondary"}`}
+                  onClick={() => {
+                    if (rawText.trim().length < 15) {
+                      setError("Please describe your project (at least 15 characters) first.");
+                      return;
+                    }
+                    setError("");
+                    setInputStep(2);
+                  }}
+                >
+                  2. Details &amp; Analyze
+                </button>
               </div>
-              <select
-                aria-label="Load sample request"
-                className="select"
-                style={{ width: 230, minHeight: 36, padding: "4px 8px", fontSize: "0.85rem" }}
-                defaultValue=""
-                disabled={analyzing}
-                onChange={(e) => {
-                  if (e.target.value) {
-                    handleLoadSample(e.target.value);
-                    e.target.value = "";
-                  }
-                }}
-              >
-                <option value="">Load a sample request...</option>
-                {SAMPLE_PRESETS.map((preset) => (
-                  <option key={preset.id} value={preset.id}>
-                    {preset.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {writeMode === "guided_form" && (
-              <div
-                style={{
-                  padding: 12,
-                  borderRadius: 8,
-                  background: "var(--accent-soft)",
-                  border: "1px solid var(--border-subtle)",
-                  marginBottom: 12,
-                  display: "grid",
-                  gap: 8,
-                }}
-              >
-                <strong style={{ fontSize: "0.88rem" }}>
-                  Answer any of these 5 helper prompts and click Compose into Request:
-                </strong>
-                <input
-                  className="input"
-                  placeholder="1. What problem are you trying to solve?"
-                  value={helpProblem}
-                  onChange={(e) => setHelpProblem(e.target.value)}
-                />
-                <input
-                  className="input"
-                  placeholder="2. Who are the users (e.g., customers, staff, managers)?"
-                  value={helpUsers}
-                  onChange={(e) => setHelpUsers(e.target.value)}
-                />
-                <input
-                  className="input"
-                  placeholder="3. Must-have features (e.g., bookings, invoices, alerts)?"
-                  value={helpMustHaves}
-                  onChange={(e) => setHelpMustHaves(e.target.value)}
-                />
-                <input
-                  className="input"
-                  placeholder="4. How will you measure success?"
-                  value={helpSuccess}
-                  onChange={(e) => setHelpSuccess(e.target.value)}
-                />
-                <input
-                  className="input"
-                  placeholder="5. Target deadline or rollout schedule?"
-                  value={helpDeadline}
-                  onChange={(e) => setHelpDeadline(e.target.value)}
-                />
-                <div>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      const lines = [
-                        helpProblem.trim() && `Goal / Problem: ${helpProblem.trim()}.`,
-                        helpUsers.trim() && `Users: ${helpUsers.trim()}.`,
-                        helpMustHaves.trim() && `Must-have capabilities: ${helpMustHaves.trim()}.`,
-                        helpSuccess.trim() && `Success measure: ${helpSuccess.trim()}.`,
-                        helpDeadline.trim() && `Target deadline: ${helpDeadline.trim()}.`,
-                      ].filter(Boolean);
-                      if (lines.length > 0) {
-                        setRawText(lines.join("\n"));
-                        if (helpDeadline.trim() && !targetTimeline.trim()) setTargetTimeline(helpDeadline.trim());
-                        setWriteMode("free");
-                      }
-                    }}
-                  >
-                    Compose into Request Box
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div className="field" style={{ marginBottom: 8 }}>
-              <label htmlFor="req-raw">
-                Paste email, meeting notes, RFP, or rough idea{" "}
-                <span style={{ color: "var(--danger)" }}>*</span>
-              </label>
-              <textarea
-                id="req-raw"
-                className="textarea"
-                rows={9}
-                required
-                minLength={15}
-                aria-describedby="req-raw-hint"
-                placeholder="Paste the client's email, RFP excerpt, meeting notes, or rough product idea..."
-                value={rawText}
-                onChange={(e) => {
-                  setRawText(e.target.value);
-                  setPreviewReport(null);
-                }}
-              />
-              <div
-                id="req-raw-hint"
-                className="field-hint"
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  flexWrap: "wrap",
-                  gap: 8,
-                  marginTop: 4,
-                }}
-              >
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                  <Lock size={12} aria-hidden="true" />
-                  Stored verbatim as received so team and client always share the same source text.
-                </span>
-                <span className="mono">{rawText.length} / 80,000 chars (min 15)</span>
-              </div>
-            </div>
-          </section>
-
-          <section className="card" style={{ marginBottom: 16 }}>
-            <div className="card-header">
-              <h2 className="card-title">Optional Context (Helpful, Never Required)</h2>
-            </div>
-
-            <div className="field">
-              <label htmlFor="req-notes">Stakeholder &amp; Background Notes</label>
-              <textarea
-                id="req-notes"
-                className="textarea"
-                rows={2}
-                aria-describedby="req-notes-hint"
-                placeholder="Optional: current manual workflow, key decision-makers, or legacy system notes..."
-                value={stakeholderNotes}
-                onChange={(e) => setStakeholderNotes(e.target.value)}
-              />
-              <span id="req-notes-hint" className="field-hint">
-                Optional background facts help ClarityFlow spot hidden assumptions and role gaps.
+              <span style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
+                Part {inputStep} of 2
               </span>
             </div>
 
-            <div className="form-two-col">
-              <div className="field" style={{ marginBottom: 0 }}>
-                <label htmlFor="req-timeline">Target Timeline (Optional)</label>
-                <input
-                  id="req-timeline"
-                  className="input"
-                  type="text"
-                  aria-describedby="req-timeline-hint"
-                  placeholder="e.g. 8 weeks, or Q3 Launch"
-                  value={targetTimeline}
-                  onChange={(e) => setTargetTimeline(e.target.value)}
-                />
-                <span id="req-timeline-hint" className="field-hint">
-                  Used to flag unrealistic deadlines relative to requested features.
-                </span>
-              </div>
-
-              <div className="field" style={{ marginBottom: 0 }}>
-                <label htmlFor="req-budget">Budget Range (Optional)</label>
-                <input
-                  id="req-budget"
-                  className="input"
-                  type="text"
-                  aria-describedby="req-budget-hint"
-                  placeholder="e.g. $25,000 - $40,000 or Lean MVP"
-                  value={budgetRange}
-                  onChange={(e) => setBudgetRange(e.target.value)}
-                />
-                <span id="req-budget-hint" className="field-hint">
-                  Used to highlight scope-versus-budget risks in the brief.
-                </span>
-              </div>
-            </div>
-
-            {project && project.requests.length > 0 && (
-              <div
-                style={{
-                  marginTop: 14,
-                  padding: "10px 12px",
-                  borderRadius: 6,
-                  background: "var(--bg-page)",
-                  border: "1px solid var(--border-subtle)",
-                  fontSize: "0.84rem",
-                }}
-              >
-                <div style={{ fontWeight: 600, marginBottom: 6 }}>
-                  Re-analysis Mode (Project already has {project.requests.length} analyzed version)
-                </div>
-                <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                    <input
-                      type="radio"
-                      name="reanalysis-mode"
-                      checked={!replaceExisting}
-                      onChange={() => {
-                        setReplaceExisting(false);
-                        setPreviewReport(null);
-                      }}
-                    />
-                    <span>Compare new request against prior version (track impact)</span>
-                  </label>
-                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                    <input
-                      type="radio"
-                      name="reanalysis-mode"
-                      checked={replaceExisting}
-                      onChange={() => {
-                        setReplaceExisting(true);
-                        setPreviewReport(null);
-                      }}
-                    />
-                    <span>Replace unconfirmed draft items cleanly</span>
-                  </label>
-                </div>
-              </div>
-            )}
-
-            {previewReport && (
-              <div
-                style={{
-                  marginTop: 14,
-                  padding: "14px",
-                  borderRadius: 8,
-                  background: "var(--accent-soft)",
-                  border: "1px solid var(--border-strong)",
-                }}
-              >
-                <div style={{ fontWeight: 700, marginBottom: 8, color: "var(--text-primary)" }}>
-                  Resubmission Change Preview ({replaceExisting ? "Replace unconfirmed drafts" : "Incremental comparison"})
-                </div>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
-                  <span className="badge badge-confirmed">Added: {previewReport.added.length}</span>
-                  <span className="badge badge-ambiguous">Changed: {previewReport.changed.length}</span>
-                  <span className="badge badge-conflicting">Removed: {previewReport.removed.length}</span>
-                  <span className="badge badge-neutral">
-                    Possible duplicates: {previewReport.possible_duplicates.length}
-                  </span>
-                </div>
-                <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)", marginBottom: 10 }}>
-                  {previewReport.protected_kept.length} approved/confirmed item(s) protected (never auto-deleted) ·{" "}
-                  {previewReport.answered_questions_skipped} answered question(s) preserved ·{" "}
-                  {previewReport.sentences_processed}/{previewReport.sentences_total} sentences parsed
-                </div>
-
-                {previewReport.added.length > 0 && (
-                  <div style={{ marginBottom: 8, fontSize: "0.82rem" }}>
-                    <strong>Added:</strong>{" "}
-                    {previewReport.added.slice(0, 6).map((item) => item.title).join(" · ")}
-                    {previewReport.added.length > 6 ? ` (+${previewReport.added.length - 6} more)` : ""}
+            {inputStep === 1 && (
+              <>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                  <div style={{ display: "inline-flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${writeMode === "free" ? "btn-primary" : "btn-secondary"}`}
+                      onClick={() => setWriteMode("free")}
+                    >
+                      Write freely
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${writeMode === "guided_form" ? "btn-primary" : "btn-secondary"}`}
+                      onClick={() => setWriteMode("guided_form")}
+                    >
+                      Help me write
+                    </button>
                   </div>
-                )}
-                {previewReport.changed.length > 0 && (
-                  <div style={{ marginBottom: 8, fontSize: "0.82rem" }}>
-                    <strong>Changed:</strong>{" "}
-                    {previewReport.changed
-                      .slice(0, 6)
-                      .map((item) => `${item.code ? `${item.code}: ` : ""}${item.new_title}`)
-                      .join(" · ")}
-                    {previewReport.changed.length > 6 ? ` (+${previewReport.changed.length - 6} more)` : ""}
-                  </div>
-                )}
-                {previewReport.removed.length > 0 && (
-                  <div style={{ marginBottom: 8, fontSize: "0.82rem" }}>
-                    <strong>Removed (unconfirmed only):</strong>{" "}
-                    {previewReport.removed.slice(0, 6).map((item) => item.title).join(" · ")}
-                    {previewReport.removed.length > 6 ? ` (+${previewReport.removed.length - 6} more)` : ""}
-                  </div>
-                )}
-                {previewReport.possible_duplicates.length > 0 && (
-                  <div style={{ marginBottom: 10, fontSize: "0.82rem", color: "#92400E" }}>
-                    <strong>Possible duplicates (kept separate for review):</strong>{" "}
-                    {previewReport.possible_duplicates
-                      .slice(0, 4)
-                      .map((d) => `"${d.new_title}" ~ ${d.code || d.existing_title}`)
-                      .join(" · ")}
-                  </div>
-                )}
 
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => void runSubmitAnalysis()}
+                  <select
+                    aria-label="Load sample request"
+                    className="select"
+                    style={{ width: 230, minHeight: 38, padding: "4px 8px", fontSize: "0.85rem" }}
+                    defaultValue=""
                     disabled={analyzing}
-                  >
-                    <Sparkles size={14} />
-                    <span>{analyzing ? t("reqBtnAnalyzing") : t("reqBtnConfirmApply")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setPreviewReport(null)}
-                    disabled={analyzing}
-                  >
-                    Edit Request Further
-                  </button>
-                </div>
-              </div>
-            )}
-          </section>
-
-          {/* Primary Action */}
-          <div className="card">
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {project && project.requests.length > 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => void handlePreviewChanges()}
-                    disabled={previewing || analyzing || loading}
-                  >
-                    <span>{previewing ? "..." : t("reqBtnPreview")}</span>
-                  </button>
-                )}
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  style={{ padding: "11px 22px", fontSize: "0.95rem" }}
-                  disabled={analyzing || previewing || loading}
-                >
-                  <Sparkles size={16} />
-                  <span>
-                    {analyzing
-                      ? analysisPhase || t("reqBtnAnalyzing")
-                      : project && project.requests.length > 0 && !previewReport
-                        ? `${t("reqBtnPreview")} / ${t("reqBtnAnalyze")}`
-                        : t("reqBtnAnalyze")}
-                  </span>
-                </button>
-              </div>
-
-              {effectiveAssessmentReady && (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={analyzing || loading}
-                  onClick={() => void handleReviewAssessment()}
-                >
-                  <span>{t("reqBtnContinueReview")}</span>
-                  <ArrowRight size={16} />
-                </button>
-              )}
-            </div>
-
-            <div
-              style={{
-                marginTop: 16,
-                paddingTop: 14,
-                borderTop: "1px solid var(--border-subtle)",
-              }}
-            >
-              <div
-                style={{
-                  fontSize: "0.8125rem",
-                  fontWeight: 700,
-                  color: "var(--text-primary)",
-                }}
-              >
-                What ClarityFlow generates from this request:
-              </div>
-              <div className="output-preview-grid">
-                {EXPECTED_OUTPUTS.map((item) => (
-                  <div
-                    key={item}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 7,
-                      fontSize: "0.8125rem",
-                      color: "var(--text-secondary)",
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        handleLoadSample(e.target.value);
+                        e.target.value = "";
+                      }
                     }}
                   >
-                    <CheckCircle2 size={14} color="#047857" style={{ flexShrink: 0 }} />
-                    <span>{item}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </form>
+                    <option value="">Load a sample request...</option>
+                    {SAMPLE_PRESETS.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {preset.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-        {/* Right Column: Preserved Submission History */}
-        <aside className="card" aria-labelledby="submission-history-heading">
-          <div className="card-header">
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <History size={17} color="var(--accent)" />
-              <h2 id="submission-history-heading" className="card-title">
-                Submission History ({project?.requests.length ?? 0})
-              </h2>
-            </div>
-          </div>
-
-          {loading ? (
-            <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--text-muted)" }}>
-              Loading submission history...
-            </p>
-          ) : !project || project.requests.length === 0 ? (
-            <div
-              style={{
-                padding: "24px 16px",
-                borderRadius: 8,
-                background: "var(--bg-page)",
-                border: "1px dashed var(--border-strong)",
-                textAlign: "center",
-              }}
-            >
-              <div
-                style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 10,
-                  background: "var(--bg-surface)",
-                  border: "1px solid var(--border-subtle)",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  color: "var(--text-secondary)",
-                  marginBottom: 10,
-                }}
-              >
-                <Clock size={18} />
-              </div>
-              <h3 style={{ margin: "0 0 6px", fontSize: "0.95rem", fontWeight: 600 }}>
-                No requests analyzed for this project yet
-              </h3>
-              <p
-                style={{
-                  margin: 0,
-                  fontSize: "0.84rem",
-                  color: "var(--text-secondary)",
-                  lineHeight: 1.5,
-                }}
-              >
-                When you run an analysis, each submitted request is saved here as a versioned
-                snapshot with its timestamp, constraints, and exact original client wording so your
-                team can always compare changes over time.
-              </p>
-            </div>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--text-muted)" }}>
-                Each version preserves the exact original client request text submitted for analysis.
-              </p>
-              {project.requests.map((reqDoc) => {
-                const isExpanded = Boolean(expandedHistoryIds[reqDoc.id]);
-                const isLong = reqDoc.raw_text.length > 260;
-                const displayText =
-                  isExpanded || !isLong
-                    ? reqDoc.raw_text
-                    : `${reqDoc.raw_text.slice(0, 260)}...`;
-
-                return (
+                {writeMode === "guided_form" && (
                   <div
-                    key={reqDoc.id}
                     style={{
-                      padding: 14,
+                      padding: 12,
                       borderRadius: 8,
-                      background: "var(--bg-page)",
+                      background: "var(--accent-soft)",
                       border: "1px solid var(--border-subtle)",
+                      marginBottom: 12,
+                      display: "grid",
+                      gap: 8,
                     }}
                   >
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        flexWrap: "wrap",
-                        gap: 6,
-                        marginBottom: 8,
-                      }}
-                    >
-                      <span className="badge badge-neutral mono">Version {reqDoc.version}</span>
-                      <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                        {new Date(reqDoc.created_at).toLocaleString()}
-                      </span>
-                    </div>
-
-                    <p
-                      style={{
-                        margin: 0,
-                        fontSize: "0.84rem",
-                        color: "var(--text-secondary)",
-                        whiteSpace: "pre-line",
-                        lineHeight: 1.5,
-                      }}
-                    >
-                      {displayText}
-                    </p>
-
-                    {(reqDoc.target_timeline || reqDoc.budget_range) && (
-                      <div
-                        style={{
-                          display: "flex",
-                          flexWrap: "wrap",
-                          gap: 6,
-                          marginTop: 8,
-                          fontSize: "0.75rem",
-                        }}
-                      >
-                        {reqDoc.target_timeline && (
-                          <span className="badge badge-neutral">
-                            Timeline: {reqDoc.target_timeline}
-                          </span>
-                        )}
-                        {reqDoc.budget_range && (
-                          <span className="badge badge-neutral">
-                            Budget: {reqDoc.budget_range}
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        flexWrap: "wrap",
-                        gap: 8,
-                        marginTop: 10,
-                        paddingTop: 8,
-                        borderTop: "1px solid var(--border-subtle)",
-                      }}
-                    >
-                      {isLong ? (
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          style={{ padding: "3px 6px", fontSize: "0.75rem" }}
-                          onClick={() => toggleExpandHistory(reqDoc.id)}
-                        >
-                          {isExpanded ? "Show Less" : "Read Full Request"}
-                        </button>
-                      ) : (
-                        <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                          Exact request preserved
-                        </span>
-                      )}
-
+                    <strong style={{ fontSize: "0.88rem" }}>
+                      Fill any questions below and click Compose:
+                    </strong>
+                    <input
+                      className="input"
+                      placeholder="1. What problem are you trying to solve?"
+                      value={helpProblem}
+                      onChange={(e) => setHelpProblem(e.target.value)}
+                    />
+                    <input
+                      className="input"
+                      placeholder="2. Who will use this (customers, staff, managers)?"
+                      value={helpUsers}
+                      onChange={(e) => setHelpUsers(e.target.value)}
+                    />
+                    <input
+                      className="input"
+                      placeholder="3. Must-have features (orders, invoices, alerts)?"
+                      value={helpMustHaves}
+                      onChange={(e) => setHelpMustHaves(e.target.value)}
+                    />
+                    <input
+                      className="input"
+                      placeholder="4. How will you measure success?"
+                      value={helpSuccess}
+                      onChange={(e) => setHelpSuccess(e.target.value)}
+                    />
+                    <input
+                      className="input"
+                      placeholder="5. Target deadline?"
+                      value={helpDeadline}
+                      onChange={(e) => setHelpDeadline(e.target.value)}
+                    />
+                    <div>
                       <button
                         type="button"
-                        className="btn btn-ghost btn-sm"
-                        style={{ padding: "3px 8px", fontSize: "0.75rem" }}
+                        className="btn btn-primary btn-sm"
                         onClick={() => {
-                          setRawText(reqDoc.raw_text);
-                          setStakeholderNotes(reqDoc.stakeholder_notes);
-                          setTargetTimeline(reqDoc.target_timeline);
-                          setBudgetRange(reqDoc.budget_range);
-                          setSampleNotice(
-                            `Loaded Version ${reqDoc.version} back into the editor for review.`
-                          );
+                          const lines = [
+                            helpProblem.trim() && `Goal / Problem: ${helpProblem.trim()}.`,
+                            helpUsers.trim() && `Users: ${helpUsers.trim()}.`,
+                            helpMustHaves.trim() && `Must-have capabilities: ${helpMustHaves.trim()}.`,
+                            helpSuccess.trim() && `Success measure: ${helpSuccess.trim()}.`,
+                            helpDeadline.trim() && `Target deadline: ${helpDeadline.trim()}.`,
+                          ].filter(Boolean);
+                          if (lines.length > 0) {
+                            setRawText(lines.join("\n"));
+                            if (helpDeadline.trim() && !targetTimeline.trim()) setTargetTimeline(helpDeadline.trim());
+                            setWriteMode("free");
+                          }
                         }}
                       >
-                        <RotateCcw size={12} />
-                        <span>Load into Editor</span>
+                        Compose into Request Box
                       </button>
                     </div>
                   </div>
-                );
-              })}
+                )}
+
+                <div className="field" style={{ marginBottom: 10 }}>
+                  <label htmlFor="req-raw">
+                    What do you want this system to do? <span style={{ color: "var(--danger)" }}>*</span>
+                  </label>
+                  <textarea
+                    id="req-raw"
+                    className="textarea"
+                    rows={7}
+                    required
+                    minLength={15}
+                    aria-describedby="req-raw-hint"
+                    placeholder="Example: Customers should browse items, place orders, and pay in cash or online. Staff need a simple order dashboard."
+                    value={rawText}
+                    onChange={(e) => {
+                      setRawText(e.target.value);
+                      setPreviewReport(null);
+                    }}
+                  />
+                  <div
+                    id="req-raw-hint"
+                    className="field-hint"
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      flexWrap: "wrap",
+                      gap: 8,
+                      marginTop: 4,
+                    }}
+                  >
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                      <Lock size={12} aria-hidden="true" />
+                      Your exact words stay saved safely.
+                    </span>
+                    <span className="mono">{rawText.length} / 80,000 chars</span>
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 16 }}>
+                  <Link to={`/app/projects/${projectId}/setup`} className="btn btn-secondary">
+                    Previous: Project Setup
+                  </Link>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      if (rawText.trim().length < 15) {
+                        setError("Please write at least 15 characters describing what you need.");
+                        return;
+                      }
+                      setError("");
+                      setInputStep(2);
+                    }}
+                  >
+                    Next: Details &amp; Analyze
+                  </button>
+                </div>
+              </>
+            )}
+
+            {inputStep === 2 && (
+              <>
+                <div className="form-two-col" style={{ marginBottom: 12 }}>
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label htmlFor="req-timeline">Target Timeline (Optional)</label>
+                    <input
+                      id="req-timeline"
+                      className="input"
+                      type="text"
+                      placeholder="e.g. 8 weeks, or Q3 Launch"
+                      value={targetTimeline}
+                      onChange={(e) => setTargetTimeline(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label htmlFor="req-budget">Budget Range (Optional)</label>
+                    <input
+                      id="req-budget"
+                      className="input"
+                      type="text"
+                      placeholder="e.g. $25,000 or Lean MVP"
+                      value={budgetRange}
+                      onChange={(e) => setBudgetRange(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="field" style={{ marginBottom: 12 }}>
+                  <label htmlFor="req-notes">Extra Background Notes (Optional)</label>
+                  <textarea
+                    id="req-notes"
+                    className="textarea"
+                    rows={2}
+                    placeholder="Optional: current workflow or special constraints..."
+                    value={stakeholderNotes}
+                    onChange={(e) => setStakeholderNotes(e.target.value)}
+                  />
+                </div>
+
+                {project && project.requests.length > 0 && (
+                  <div
+                    style={{
+                      marginBottom: 14,
+                      padding: "10px 12px",
+                      borderRadius: 6,
+                      background: "var(--bg-page)",
+                      border: "1px solid var(--border-subtle)",
+                      fontSize: "0.86rem",
+                    }}
+                  >
+                    <div style={{ fontWeight: 600, marginBottom: 6 }}>
+                      Re-analysis Option (Version {project.requests.length} already exists)
+                    </div>
+                    <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                        <input
+                          type="radio"
+                          name="reanalysis-mode"
+                          checked={!replaceExisting}
+                          onChange={() => {
+                            setReplaceExisting(false);
+                            setPreviewReport(null);
+                          }}
+                        />
+                        <span>Compare with previous version</span>
+                      </label>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                        <input
+                          type="radio"
+                          name="reanalysis-mode"
+                          checked={replaceExisting}
+                          onChange={() => {
+                            setReplaceExisting(true);
+                            setPreviewReport(null);
+                          }}
+                        />
+                        <span>Replace unconfirmed drafts</span>
+                      </label>
+                    </div>
+                  </div>
+                )}
+
+                {previewReport && (
+                  <div
+                    style={{
+                      marginBottom: 14,
+                      padding: "14px",
+                      borderRadius: 8,
+                      background: "var(--accent-soft)",
+                      border: "1px solid var(--border-strong)",
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, marginBottom: 8 }}>
+                      Change Preview ({replaceExisting ? "Replace unconfirmed drafts" : "Compare changes"})
+                    </div>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+                      <span className="badge badge-confirmed">Added: {previewReport.added.length}</span>
+                      <span className="badge badge-ambiguous">Changed: {previewReport.changed.length}</span>
+                      <span className="badge badge-conflicting">Removed: {previewReport.removed.length}</span>
+                    </div>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => void runSubmitAnalysis()}
+                        disabled={analyzing}
+                      >
+                        <Sparkles size={14} />
+                        <span>{analyzing ? t("reqBtnAnalyzing") : t("reqBtnConfirmApply")}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => setPreviewReport(null)}
+                        disabled={analyzing}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10, marginTop: 16 }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setInputStep(1)}
+                    disabled={analyzing}
+                  >
+                    Previous: Edit Request
+                  </button>
+
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button
+                      type="submit"
+                      className="btn btn-primary"
+                      disabled={analyzing || previewing || loading}
+                    >
+                      <Sparkles size={16} />
+                      <span>
+                        {analyzing
+                          ? analysisPhase || t("reqBtnAnalyzing")
+                          : project && project.requests.length > 0 && !previewReport
+                            ? `${t("reqBtnPreview")} / ${t("reqBtnAnalyze")}`
+                            : t("reqBtnAnalyze")}
+                      </span>
+                    </button>
+
+                    {effectiveAssessmentReady && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={analyzing || loading}
+                        onClick={() => void handleReviewAssessment()}
+                      >
+                        <span>Next: {t("reqBtnContinueReview")}</span>
+                        <ArrowRight size={16} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </form>
+
+        {/* Compact Collapsible Previous Versions */}
+        {project && project.requests.length > 0 && (
+          <div className="card card-compact">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontWeight: 600, fontSize: "0.9rem" }}>
+                <History size={16} color="var(--accent)" />
+                Previous Request Versions ({project.requests.length})
+              </span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setShowHistory((v) => !v)}
+              >
+                {showHistory ? "Hide Versions" : "Show Versions"}
+              </button>
             </div>
-          )}
-        </aside>
+
+            {showHistory && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 12 }}>
+                {project.requests.map((reqDoc) => {
+                  const isExpanded = Boolean(expandedHistoryIds[reqDoc.id]);
+                  const isLong = reqDoc.raw_text.length > 220;
+                  const displayText =
+                    isExpanded || !isLong ? reqDoc.raw_text : `${reqDoc.raw_text.slice(0, 220)}...`;
+                  return (
+                    <div
+                      key={reqDoc.id}
+                      style={{
+                        padding: 12,
+                        borderRadius: 8,
+                        background: "var(--bg-page)",
+                        border: "1px solid var(--border-subtle)",
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                        <span className="badge badge-neutral mono">Version {reqDoc.version}</span>
+                        <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                          {new Date(reqDoc.created_at).toLocaleString()}
+                        </span>
+                      </div>
+                      <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--text-secondary)", whiteSpace: "pre-line" }}>
+                        {displayText}
+                      </p>
+                      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8 }}>
+                        {isLong ? (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => toggleExpandHistory(reqDoc.id)}
+                          >
+                            {isExpanded ? "Show Less" : "Read Full"}
+                          </button>
+                        ) : (
+                          <span />
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            setRawText(reqDoc.raw_text);
+                            setStakeholderNotes(reqDoc.stakeholder_notes);
+                            setTargetTimeline(reqDoc.target_timeline);
+                            setBudgetRange(reqDoc.budget_range);
+                            setInputStep(1);
+                            setSampleNotice(`Loaded Version ${reqDoc.version} into the editor.`);
+                          }}
+                        >
+                          <RotateCcw size={12} />
+                          <span>Load into Editor</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

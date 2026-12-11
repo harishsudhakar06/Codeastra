@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, Edit3, Eye, GitCompareArrows, HelpCircle, Layers, LayoutGrid, ListChecks, Plus, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, Edit3, Eye, GitCompareArrows, HelpCircle, Layers, LayoutGrid, ListChecks, Plus, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ApiError, api } from "../../api/client";
@@ -139,6 +139,8 @@ export function RequirementAnalysisPage() {
   const [bulkResult, setBulkResult] = useState<BulkActionResult | null>(null);
   const [showStatusGuide, setShowStatusGuide] = useState(false);
   const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<"requirements" | "findings" | "dependencies" | "options">("requirements");
+  const [analysisStep, setAnalysisStep] = useState<1 | 2 | 3 | 4>(1);
+  const [showAllStepItems, setShowAllStepItems] = useState(false);
   const [confirmAllBusy, setConfirmAllBusy] = useState(false);
   const [classificationFilter, setClassificationFilter] = useState<FindingClassificationFilter>("all");
   const [editingFindingId, setEditingFindingId] = useState<string | null>(null);
@@ -161,6 +163,7 @@ export function RequirementAnalysisPage() {
 
   useEffect(() => {
     if (searchParams.get("impact")) {
+      setAnalysisStep(4);
       setActiveWorkspaceTab("dependencies");
     }
   }, [searchParams]);
@@ -848,6 +851,409 @@ export function RequirementAnalysisPage() {
         customNeedsReview={`${project.confirmed_count} confirmed, ${project.open_issues_count} needing clarification or conflict resolution, and ${project.unapproved_suggestions_count} AI suggestion(s) kept separate from scope.`}
       />
 
+      {/* Step-by-Step Stepper Inside Step 3 (Short, Sweet, Next / Previous Guided Review) */}
+      <div className="card card-compact" style={{ marginBottom: 18 }}>
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+          }}
+        >
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            <button
+              type="button"
+              className={`btn btn-sm ${analysisStep === 1 ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => {
+                setShowAllStepItems(false);
+                setAnalysisStep(1);
+              }}
+            >
+              1. Looks Right ({looksRightReqs.length})
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${analysisStep === 2 ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => {
+                setShowAllStepItems(false);
+                setAnalysisStep(2);
+              }}
+            >
+              2. Gaps &amp; Suggestions ({needsAnswerReqs.length + suggestionReqs.length})
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${analysisStep === 3 ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => setAnalysisStep(3)}
+            >
+              3. Visual Sketch
+            </button>
+            {(technicalView || !isOwner) && (
+              <button
+                type="button"
+                className={`btn btn-sm ${analysisStep === 4 ? "btn-primary" : "btn-secondary"}`}
+                onClick={() => setAnalysisStep(4)}
+              >
+                <GitCompareArrows size={14} />
+                <span>4. Technical &amp; Graph</span>
+              </button>
+            )}
+          </div>
+          <span style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
+            Review step {analysisStep} of {(technicalView || !isOwner) ? 4 : 3}
+          </span>
+        </div>
+      </div>
+
+      {error && (
+        <div
+          className="alert alert-error"
+          role="alert"
+          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}
+        >
+          <span>{error}</span>
+          {conflictReloadNeeded && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setError("");
+                setConflictReloadNeeded(false);
+                setEditingReqId(null);
+                void loadProject({ silent: true });
+              }}
+            >
+              Reload Latest
+            </button>
+          )}
+        </div>
+      )}
+
+      {studioFeedback && (
+        <div className="alert alert-success" role="status">
+          {studioFeedback}
+        </div>
+      )}
+
+      {findingsFeedback && (
+        <div className="alert alert-success" role="status" style={{ marginBottom: 12 }}>
+          <span>{findingsFeedback}</span>
+        </div>
+      )}
+
+      {/* Sub-step 1: What We Understood (Looks Right) */}
+      {analysisStep === 1 && (
+        <section className="card" style={{ marginBottom: 20 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12, marginBottom: 14 }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: "1.2rem" }}>1. What We Understood From Your Request</h2>
+              <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: "var(--text-secondary)" }}>
+                Check these clear points first. Click <strong>Confirm all</strong> if they match what you meant, then click <strong>Next</strong>.
+              </p>
+            </div>
+            {isOwner && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={confirmAllBusy || (confirmedPendingFindings.length === 0 && looksRightUnconfirmedIds.length === 0)}
+                onClick={() => void handleConfirmAllLooksRight()}
+              >
+                <Check size={14} />
+                <span>{confirmAllBusy ? "Confirming..." : `Confirm all (${looksRightReqs.length})`}</span>
+              </button>
+            )}
+          </div>
+
+          {looksRightReqs.length === 0 ? (
+            <div className="alert alert-info">
+              No plain requirements extracted yet — click <strong>Next</strong> to check missing details or edit your request.
+            </div>
+          ) : (
+            <div style={{ display: "grid", gap: 10 }}>
+              {(showAllStepItems ? looksRightReqs : looksRightReqs.slice(0, 5)).map((req) => (
+                <div
+                  key={req.id}
+                  className="card card-compact"
+                  style={{ borderLeft: "4px solid var(--success)", background: "var(--bg-page)" }}
+                >
+                  {editingReqId === req.id ? (
+                    <div style={{ display: "grid", gap: 8 }}>
+                      <input className="input" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+                      <textarea className="textarea" rows={2} value={editDesc} onChange={(e) => setEditDesc(e.target.value)} />
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <button type="button" className="btn btn-primary btn-sm" disabled={savingEdit} onClick={() => void handleSaveReqEdit(req)}>
+                          {savingEdit ? "Saving..." : "Save"}
+                        </button>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditingReqId(null)}>
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+                      <div style={{ flex: 1, minWidth: 220 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+                          {(technicalView || !isOwner) && (
+                            <span className="mono" style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>{req.code}</span>
+                          )}
+                          <RequirementStatusBadge status={req.status} />
+                        </div>
+                        <strong style={{ display: "block", fontSize: "0.98rem", marginBottom: 2 }}>{translateSystemText(req.title)}</strong>
+                        <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--text-secondary)" }}>
+                          {translateSystemText(req.description)}
+                        </p>
+                      </div>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => startEditingReq(req)}>
+                          <Edit3 size={13} />
+                          <span>Edit</span>
+                        </button>
+                        <button type="button" className="btn btn-danger btn-sm" onClick={() => handleDelete(req)} title="Not what I meant">
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {looksRightReqs.length > 5 && (
+                <div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setShowAllStepItems((v) => !v)}
+                  >
+                    {showAllStepItems ? "Show fewer items" : `Show all ${looksRightReqs.length} items`}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 18, paddingTop: 14, borderTop: "1px solid var(--border-subtle)" }}>
+            <Link to={`/app/projects/${project.id}/request`} className="btn btn-secondary">
+              <ArrowLeft size={15} />
+              <span>Previous: Edit Request</span>
+            </Link>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setShowAllStepItems(false);
+                setAnalysisStep(2);
+              }}
+            >
+              <span>Next: Gaps &amp; Suggestions</span>
+              <ArrowRight size={15} />
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Sub-step 2: Needs Your Answer + Optional Suggestions */}
+      {analysisStep === 2 && (
+        <section className="card" style={{ marginBottom: 20 }}>
+          <div style={{ marginBottom: 14 }}>
+            <h2 style={{ margin: 0, fontSize: "1.2rem" }}>2. Gaps to Check &amp; Optional Suggestions</h2>
+            <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: "var(--text-secondary)" }}>
+              Nothing below is added to your plan automatically. Answer open gaps next, and optionally click <strong>Add</strong> on any helpful idea.
+            </p>
+          </div>
+
+          <div style={{ display: "grid", gap: 16 }}>
+            <div>
+              <h3 style={{ margin: "0 0 8px", fontSize: "1rem", color: "var(--warning)" }}>
+                Needs your answer ({needsAnswerReqs.length})
+              </h3>
+              {needsAnswerReqs.length === 0 ? (
+                <div className="alert alert-success">No missing or conflicting items found here!</div>
+              ) : (
+                <div style={{ display: "grid", gap: 8 }}>
+                  {(showAllStepItems ? needsAnswerReqs : needsAnswerReqs.slice(0, 5)).map((req) => (
+                    <div
+                      key={req.id}
+                      className="card card-compact"
+                      style={{ borderLeft: req.status === "conflicting" ? "4px solid var(--danger)" : "4px solid var(--warning)", background: "var(--bg-page)" }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+                        <div style={{ flex: 1 }}>
+                          <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 4 }}>
+                            <RequirementStatusBadge status={req.status} />
+                            {(technicalView || !isOwner) && <span className="mono" style={{ fontSize: "0.75rem" }}>{req.code}</span>}
+                          </div>
+                          <strong style={{ display: "block", fontSize: "0.95rem" }}>{translateSystemText(req.title)}</strong>
+                          <p style={{ margin: "2px 0 0", fontSize: "0.86rem", color: "var(--text-secondary)" }}>
+                            {translateSystemText(req.description)}
+                          </p>
+                        </div>
+                        <button type="button" className="btn btn-danger btn-sm" onClick={() => handleDelete(req)} title="Dismiss">
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {needsAnswerReqs.length > 5 && (
+                    <button type="button" className="btn btn-secondary btn-sm" style={{ justifySelf: "start" }} onClick={() => setShowAllStepItems((v) => !v)}>
+                      {showAllStepItems ? "Show fewer" : `Show all ${needsAnswerReqs.length} items`}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {suggestionReqs.length > 0 && (
+              <div>
+                <h3 style={{ margin: "0 0 8px", fontSize: "1rem" }}>
+                  Optional Suggestions ({suggestionReqs.length}) — Never auto-added
+                </h3>
+                <div style={{ display: "grid", gap: 8 }}>
+                  {suggestionReqs.slice(0, 4).map((req) => (
+                    <div
+                      key={req.id}
+                      className="card card-compact"
+                      style={{ borderLeft: "4px dashed #6B7280", background: "var(--bg-page)" }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                        <div style={{ flex: 1 }}>
+                          <RequirementStatusBadge status={req.status} />
+                          <strong style={{ display: "block", fontSize: "0.94rem", marginTop: 4 }}>{translateSystemText(req.title)}</strong>
+                          <p style={{ margin: "2px 0 0", fontSize: "0.85rem", color: "var(--text-secondary)" }}>
+                            {translateSystemText(req.description)}
+                          </p>
+                        </div>
+                        <div style={{ display: "flex", gap: 6 }}>
+                          {req.status !== "confirmed" && req.status !== "client_selected" && (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={() => handleStatusChange(req, req.status === "inferred" ? "confirmed" : "client_selected")}
+                            >
+                              <Check size={14} />
+                              <span>Add</span>
+                            </button>
+                          )}
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleDelete(req)}>
+                            No thanks
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 18, paddingTop: 14, borderTop: "1px solid var(--border-subtle)" }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                setShowAllStepItems(false);
+                setAnalysisStep(1);
+              }}
+            >
+              <ArrowLeft size={15} />
+              <span>Previous: Looks Right</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setAnalysisStep(3)}
+            >
+              <span>Next: See Visual Sketch</span>
+              <ArrowRight size={15} />
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Sub-step 3: How Your System Could Look + Continue to Questions */}
+      {analysisStep === 3 && (
+        <div style={{ display: "grid", gap: 16, marginBottom: 20 }}>
+          <SystemVisualsPanel project={project} />
+
+          <div className="card card-compact" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+            <div>
+              <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", fontWeight: 700 }}>DETECTED BUSINESS TYPE</div>
+              <strong style={{ fontSize: "1rem" }}>{translateDomain(ctx.primary_domain || project.domain)}</strong>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setDomainInput(ctx.primary_domain || project.domain);
+                setShowDomainEdit((prev) => !prev);
+              }}
+            >
+              {showDomainEdit ? "Cancel" : "Change Business Type"}
+            </button>
+            {showDomainEdit && (
+              <form onSubmit={handleDomainCorrection} style={{ display: "flex", gap: 6, flexWrap: "wrap", width: "100%" }}>
+                <select
+                  className="select"
+                  style={{ fontSize: "0.85rem", padding: "6px 10px" }}
+                  value={domainInput}
+                  onChange={(e) => setDomainInput(e.target.value)}
+                >
+                  {(domainCatalog.length > 0
+                    ? domainCatalog.map((d) => d.name).filter((n) => n !== "Auto-detect")
+                    : FALLBACK_DOMAIN_NAMES
+                  ).map((dName) => (
+                    <option key={dName} value={dName}>
+                      {dName}
+                    </option>
+                  ))}
+                </select>
+                {domainInput === "Custom Domain" && (
+                  <input
+                    className="input"
+                    style={{ width: 200 }}
+                    placeholder="Custom business type..."
+                    value={customDomainInput}
+                    onChange={(e) => setCustomDomainInput(e.target.value)}
+                  />
+                )}
+                <button type="submit" className="btn btn-primary btn-sm" disabled={correctingDomain}>
+                  {correctingDomain ? "Updating..." : "Apply"}
+                </button>
+              </form>
+            )}
+          </div>
+
+          <div className="card card-compact" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setAnalysisStep(2)}
+            >
+              <ArrowLeft size={15} />
+              <span>Previous: Gaps &amp; Suggestions</span>
+            </button>
+
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {(technicalView || !isOwner) && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setAnalysisStep(4)}
+                >
+                  <span>Technical Details &amp; Graph</span>
+                </button>
+              )}
+              <Link to={`/app/projects/${project.id}/clarifications`} className="btn btn-primary">
+                <span>Next: Answer Questions ({project.pending_questions_count})</span>
+                <ArrowRight size={15} />
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {analysisStep === 4 && (
+      <>
       {/* How Your System Could Look (Requirement-Derived Offline SVG Sketches) */}
       <SystemVisualsPanel project={project} />
 
@@ -2592,6 +2998,19 @@ export function RequirementAnalysisPage() {
             ))}
           </div>
         </section>
+      )}
+
+      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 16 }}>
+        <button type="button" className="btn btn-secondary" onClick={() => setAnalysisStep(3)}>
+          <ArrowLeft size={15} />
+          <span>Previous: Visual Sketch</span>
+        </button>
+        <Link to={`/app/projects/${project.id}/clarifications`} className="btn btn-primary">
+          <span>Next: Answer Questions ({project.pending_questions_count})</span>
+          <ArrowRight size={15} />
+        </Link>
+      </div>
+      </>
       )}
     </div>
   );

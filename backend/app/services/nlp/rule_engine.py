@@ -610,6 +610,8 @@ class RuleEngine:
                 continue
             if slot.slot_name == "payment_provider" and self._has_negated_payment(lowered):
                 continue
+            if len(raw_text.strip()) < 500 and len(questions) >= 5 and slot.priority not in {"critical", "high"}:
+                continue
 
             covered_slot_names.add(slot.slot_name)
             rules_triggered.append(f"yaml_slot:{slot.slot_name}")
@@ -673,9 +675,13 @@ class RuleEngine:
         ]
 
         # 4. System-suggested domain best practices (strictly status='suggested', provenance='suggested')
+        # Keep short user prompts concise (max 2 primary suggestions; up to 4 on detailed prompts)
+        max_suggestions = 2 if len(raw_text.strip()) < 600 else 4
         seen_suggestion_titles: set[str] = set()
-        for prof in active_profiles[:2]:
+        for prof in active_profiles[:1]:
             for suggestion in prof.suggested_defaults:
+                if len(seen_suggestion_titles) >= max_suggestions:
+                    break
                 if suggestion["title"] in seen_suggestion_titles:
                     continue
                 seen_suggestion_titles.add(suggestion["title"])
