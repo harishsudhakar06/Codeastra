@@ -1,6 +1,5 @@
 import {
   Bell,
-  Briefcase,
   CheckSquare,
   FileEdit,
   FilePlus2,
@@ -21,7 +20,6 @@ import { Link, NavLink, useLocation, useNavigate, useParams } from "react-router
 import { useAuth } from "../context/AuthContext";
 import { useI18n } from "../context/LanguageContext";
 import { useProjectWorkspace } from "../context/ProjectContext";
-import { getResumeStagePath } from "../utils/workflow";
 import { BrandLogo } from "./BrandLogo";
 import { PreferencesBar } from "./PreferencesBar";
 
@@ -52,14 +50,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const projectLink = (subpath: string, fallback: string) =>
     currentProjectId ? `/app/projects/${currentProjectId}/${subpath}` : fallback;
-
-  const handleProjectSwitch = (newId: string) => {
-    setActiveProjectId(newId);
-    const chosen = projects.find((p) => p.id === newId);
-    if (routeProjectId && chosen) {
-      navigate(getResumeStagePath(chosen));
-    }
-  };
 
   const handleLogout = async () => {
     await logout();
@@ -335,37 +325,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Menu size={20} />
             </button>
 
-            <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, maxWidth: 420, flex: 1 }}>
-              <Briefcase size={16} style={{ color: "var(--text-muted)", flexShrink: 0 }} />
-              {projects.length > 0 ? (
-                <select
-                  aria-label="Active Project"
-                  className="select"
-                  style={{ padding: "6px 10px", fontSize: "0.875rem" }}
-                  value={currentProjectId}
-                  onChange={(e) => handleProjectSwitch(e.target.value)}
+            <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+              {activeProject ? (
+                <Link
+                  key={activeProject.id}
+                  to={`/app/projects/${activeProject.id}/analysis`}
+                  className="header-live-pill"
+                  title="Active project"
                 >
-                  {projects.map((proj) => (
-                    <option key={proj.id} value={proj.id}>
-                      {proj.title} ({proj.certainty_score}%)
-                    </option>
-                  ))}
-                </select>
+                  <span className="header-live-dot" aria-hidden="true" />
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 320 }}>
+                    {activeProject.title}
+                  </span>
+                  <span className="badge badge-confirmed" style={{ fontSize: "0.7rem" }}>
+                    Step {activeProject.workflow_stage >= 6 ? 5 : activeProject.workflow_stage}/5
+                  </span>
+                </Link>
               ) : (
-                <span style={{ fontSize: "0.875rem", color: "var(--text-muted)" }}>
-                  {t("topNoProjects")}
-                </span>
+                <div className="header-live-pill">
+                  <span className="header-live-dot" aria-hidden="true" />
+                  <span>{projects.length > 0 ? "ClarityFlow Workspace" : t("topNoProjects")}</span>
+                </div>
               )}
             </div>
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             {activeProject && activeProject.my_role === "developer" ? (
-              <span className="badge badge-confirmed">Developer / Stakeholder Access</span>
+              <span className="badge badge-confirmed header-action-item">Developer / Stakeholder Access</span>
             ) : activeProject ? (
               <div
                 role="group"
                 aria-label="Detail view toggle"
+                className="header-action-item"
                 style={{
                   display: "inline-flex",
                   borderRadius: 8,
@@ -393,11 +385,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             ) : null}
 
-            <PreferencesBar compact />
+            <div className="header-action-item">
+              <PreferencesBar compact />
+            </div>
 
             <Link
               to="/app/notifications"
-              className="btn btn-secondary btn-sm"
+              className="btn btn-secondary btn-sm header-action-item"
               aria-label="Notifications"
               style={{ position: "relative" }}
             >

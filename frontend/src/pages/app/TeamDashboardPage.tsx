@@ -1,6 +1,5 @@
 import {
   AlertTriangle,
-  Bell,
   CheckCircle2,
   FolderKanban,
   Gauge,
@@ -137,7 +136,7 @@ export function TeamDashboardPage() {
         </div>
       </div>
 
-      <div className="two-col-grid">
+      <div>
         <div className="card">
           <div className="card-header">
             <h2 className="card-title">Invited Collaborator Projects</h2>
@@ -221,41 +220,6 @@ export function TeamDashboardPage() {
               </table>
             </div>
           )}
-        </div>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          <div className="card">
-            <div className="card-header">
-              <h2 className="card-title">Notifications</h2>
-              <Link to="/app/notifications" style={{ fontSize: "0.8125rem", color: "var(--accent)", fontWeight: 600 }}>
-                Manage ({data.unread_notifications} unread)
-              </Link>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {data.notifications.slice(0, 4).map((n) => (
-                <Link
-                  key={n.id}
-                  to={n.link_path}
-                  style={{
-                    display: "block",
-                    padding: 10,
-                    borderRadius: 8,
-                    background: n.is_read ? "var(--bg-page)" : "var(--accent-soft)",
-                    border: "1px solid var(--border-subtle)",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: "0.85rem" }}>
-                    <Bell size={13} />
-                    <span>{n.title}</span>
-                  </div>
-                  <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)", marginTop: 3 }}>
-                    {n.message}
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </div>
-
         </div>
       </div>
     </div>

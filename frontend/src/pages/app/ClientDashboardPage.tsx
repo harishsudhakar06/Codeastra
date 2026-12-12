@@ -1,6 +1,5 @@
 import {
   AlertCircle,
-  Bell,
   CheckCircle2,
   FilePlus2,
   FolderKanban,
@@ -8,11 +7,10 @@ import {
   HelpCircle,
   PlayCircle,
   RotateCcw,
-  Sparkles,
   Trash2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import { CertaintyMeter } from "../../components/CertaintyMeter";
 import { EmptyState } from "../../components/EmptyState";
@@ -28,11 +26,8 @@ export function ClientDashboardPage() {
   const { user } = useAuth();
   const { t, translateDomain } = useI18n();
   const { setActiveProjectId, activeProjectId, refreshWorkspace } = useProjectWorkspace();
-  const navigate = useNavigate();
   const [data, setData] = useState<DashboardData | null>(null);
   const [deletedProjects, setDeletedProjects] = useState<ProjectSummary[]>([]);
-  const [showDeleted, setShowDeleted] = useState(false);
-  const [loadingSample, setLoadingSample] = useState(false);
   const [page, setPage] = useState(1);
   const pageSize = 6;
   const [loading, setLoading] = useState(true);
@@ -59,35 +54,12 @@ export function ClientDashboardPage() {
     void loadDashboard();
   }, []);
 
-  const handleLoadSampleProject = async () => {
-    if (loadingSample) return;
-    setLoadingSample(true);
-    setError("");
-    try {
-      const created = await api.createProject({
-        title: "FreshBasket Neighborhood Store Portal",
-        client_name: user?.organization || "Sample Retail Shop",
-        domain: "Retail and E-commerce",
-        summary: "Online product catalog, checkout and local delivery tracking for customers.",
-      });
-      await api.submitProjectRequest(created.id, {
-        raw_text:
-          "Customers can browse products, add groceries to a shopping cart, and pay online or cash on delivery.\nShop owners update inventory stock counts, print GST invoices, and track local deliveries.",
-        target_timeline: "8 weeks",
-        budget_range: "$25,000",
-      });
-      setActiveProjectId(created.id);
-      await refreshWorkspace();
-      navigate(`/app/projects/${created.id}/analysis`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create sample project.");
-    } finally {
-      setLoadingSample(false);
-    }
-  };
-
   const handleDeleteProject = async (proj: ProjectSummary) => {
-    if (!window.confirm(`Move "${proj.title}" to Trash? You can restore it anytime from Deleted Projects.`)) {
+    if (
+      !window.confirm(
+        `Move "${proj.title}" to Trash? You can restore it from the bottom of this page within 3 days before permanent removal.`
+      )
+    ) {
       return;
     }
     try {
@@ -107,6 +79,13 @@ export function ClientDashboardPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to restore project.");
     }
+  };
+
+  const getDaysLeftToRestore = (deletedAt?: string | null) => {
+    if (!deletedAt) return 3;
+    const elapsedMs = Date.now() - new Date(deletedAt).getTime();
+    const remainingDays = Math.ceil((3 * 24 * 60 * 60 * 1000 - elapsedMs) / (24 * 60 * 60 * 1000));
+    return Math.max(1, Math.min(3, remainingDays));
   };
 
   if (loading) {
@@ -145,15 +124,6 @@ export function ClientDashboardPage() {
           <p className="page-subtitle">{t("dashClientSubtitle")}</p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={loadingSample}
-            onClick={() => void handleLoadSampleProject()}
-          >
-            <Sparkles size={16} />
-            <span>{loadingSample ? "Creating Sample..." : "Load a sample project"}</span>
-          </button>
           <Link to="/app/projects/new" className="btn btn-primary">
             <FilePlus2 size={16} />
             <span>{t("sideCreateProject")}</span>
@@ -232,65 +202,21 @@ export function ClientDashboardPage() {
         />
       </div>
 
-      <div className="two-col-grid">
+      <div style={{ display: "grid", gap: 20 }}>
         <div className="card">
           <div className="card-header">
             <h2 className="card-title">My projects ({ownedProjects.length})</h2>
-            {deletedProjects.length > 0 && (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setShowDeleted((v) => !v)}
-              >
-                <RotateCcw size={14} />
-                <span>{showDeleted ? "Hide Trash" : `Deleted (${deletedProjects.length})`}</span>
-              </button>
-            )}
           </div>
-
-          {showDeleted && deletedProjects.length > 0 && (
-            <div style={{ display: "grid", gap: 8, marginBottom: 16 }}>
-              {deletedProjects.map((dp) => (
-                <div
-                  key={dp.id}
-                  className="card card-compact"
-                  style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, background: "var(--warning-soft)" }}
-                >
-                  <span style={{ fontSize: "0.88rem" }}>
-                    <strong>{dp.title}</strong> (Deleted)
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => void handleRestoreProject(dp.id)}
-                  >
-                    Restore
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
 
           {ownedProjects.length === 0 ? (
             <EmptyState
               icon={FolderKanban}
               title={t("emptyNoProjects")}
-              description="Start with your own project idea or load an interactive sample project to explore the full scoping workflow."
+              description="Start your first project in two short steps: name it and describe what you want to build."
               action={
-                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
-                  <Link to="/app/projects/new" className="btn btn-primary">
-                    Create your first project
-                  </Link>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    disabled={loadingSample}
-                    onClick={() => void handleLoadSampleProject()}
-                  >
-                    <Sparkles size={15} />
-                    <span>{loadingSample ? "Loading..." : "Load a sample project"}</span>
-                  </button>
-                </div>
+                <Link to="/app/projects/new" className="btn btn-primary">
+                  Create your first project
+                </Link>
               }
             />
           ) : (
@@ -425,68 +351,83 @@ export function ClientDashboardPage() {
           )}
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          <div className="card">
-            <div className="card-header">
-              <h2 className="card-title">Notifications</h2>
-              <Link to="/app/notifications" style={{ fontSize: "0.8125rem", color: "var(--accent)", fontWeight: 600 }}>
-                View all ({data.unread_notifications} unread)
-              </Link>
-            </div>
-            {data.notifications.length === 0 ? (
-              <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--text-muted)" }}>
-                No notifications yet.
-              </p>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                {data.notifications.slice(0, 4).map((n) => (
-                  <Link
-                    key={n.id}
-                    to={n.link_path}
-                    style={{
-                      display: "block",
-                      padding: 10,
-                      borderRadius: 8,
-                      background: n.is_read ? "var(--bg-page)" : "var(--accent-soft)",
-                      border: "1px solid var(--border-subtle)",
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: "0.85rem" }}>
-                      <Bell size={13} />
-                      <span>{n.title}</span>
-                    </div>
-                    <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)", marginTop: 3 }}>
-                      {n.message}
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            )}
+        <div className="card">
+          <div className="card-header">
+            <h2 className="card-title">How Roles &amp; Workflows Work</h2>
+            <Link to="/app/team-dashboard" className="btn btn-secondary btn-sm">
+              Open Developer / Stakeholder Workspace
+            </Link>
           </div>
-
-          <div className="card">
-            <div className="card-header">
-              <h2 className="card-title">How Roles &amp; Workflows Work</h2>
+          <div className="two-col-grid" style={{ gap: 12, fontSize: "0.86rem", color: "var(--text-secondary)" }}>
+            <div style={{ padding: 12, borderRadius: 8, background: "var(--accent-soft)", border: "1px solid var(--border-subtle)" }}>
+              <strong style={{ color: "var(--accent)", display: "block", marginBottom: 4 }}>
+                Customer / Project Owner Workflow
+              </strong>
+              Describe goals, review plain-English findings, confirm scope (&ldquo;Looks right&rdquo;), answer topic sets of 3, approve deliverables, and export the final PDF brief.
             </div>
-            <div style={{ display: "grid", gap: 10, fontSize: "0.86rem", color: "var(--text-secondary)" }}>
-              <div style={{ padding: 10, borderRadius: 8, background: "var(--accent-soft)", border: "1px solid var(--border-subtle)" }}>
-                <strong style={{ color: "var(--accent)", display: "block", marginBottom: 2 }}>
-                  Customer / Project Owner Workflow
-                </strong>
-                Describe goals, review plain-English findings, confirm scope (&ldquo;Looks right&rdquo;), answer topic sets of 3, approve deliverables, and export the final PDF brief.
-              </div>
-              <div style={{ padding: 10, borderRadius: 8, background: "var(--bg-page)", border: "1px solid var(--border-subtle)" }}>
-                <strong style={{ color: "var(--text-primary)", display: "block", marginBottom: 2 }}>
-                  Developer / Stakeholder Workflow (Invited via Link)
-                </strong>
-                Access technical REQ IDs, source span quotes, cycle-checked dependency links, change-impact paths, Given/When/Then criteria, and full snapshot history—without owner scope sign-off authority.
-              </div>
-              <Link to="/app/team-dashboard" className="btn btn-secondary btn-sm">
-                Open Developer / Stakeholder Workspace
-              </Link>
+            <div style={{ padding: 12, borderRadius: 8, background: "var(--bg-page)", border: "1px solid var(--border-subtle)" }}>
+              <strong style={{ color: "var(--text-primary)", display: "block", marginBottom: 4 }}>
+                Developer / Stakeholder Workflow (Invited via Link)
+              </strong>
+              Access technical REQ IDs, source span quotes, cycle-checked dependency links, change-impact paths, Given/When/Then criteria, and full snapshot history—without owner scope sign-off authority.
             </div>
           </div>
         </div>
+
+        {deletedProjects.length > 0 && (
+          <div
+            className="card"
+            style={{
+              background: "var(--warning-soft)",
+              borderColor: "#fcd34d",
+            }}
+          >
+            <div className="card-header">
+              <div>
+                <h2 className="card-title" style={{ margin: 0 }}>
+                  Recently Deleted Projects ({deletedProjects.length})
+                </h2>
+                <p style={{ margin: "4px 0 0", fontSize: "0.84rem", color: "var(--text-secondary)" }}>
+                  Restore any deleted project below, or it will be permanently removed automatically after 3 days.
+                </p>
+              </div>
+            </div>
+            <div style={{ display: "grid", gap: 10 }}>
+              {deletedProjects.map((dp) => {
+                const daysLeft = getDaysLeftToRestore(dp.deleted_at);
+                return (
+                  <div
+                    key={dp.id}
+                    className="card card-compact"
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 10,
+                      background: "var(--bg-surface)",
+                    }}
+                  >
+                    <div>
+                      <strong style={{ fontSize: "0.95rem" }}>{dp.title}</strong>
+                      <div style={{ fontSize: "0.8rem", color: "var(--warning)" }}>
+                        Will be permanently removed in {daysLeft} {daysLeft === 1 ? "day" : "days"}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => void handleRestoreProject(dp.id)}
+                    >
+                      <RotateCcw size={14} />
+                      <span>Restore Deleted Project</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

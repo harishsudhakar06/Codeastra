@@ -142,6 +142,23 @@ class ProjectService:
         return project
 
     @staticmethod
+    def _purge_expired_deleted_projects(db: Session, user_id: str) -> None:
+        cutoff = utcnow().replace(tzinfo=None) - timedelta(days=3)
+        deleted_owned = (
+            db.query(Project)
+            .filter(Project.owner_id == user_id, Project.deleted_at.is_not(None))
+            .all()
+        )
+        purged = False
+        for proj in deleted_owned:
+            d_at = proj.deleted_at.replace(tzinfo=None) if proj.deleted_at else None
+            if d_at and d_at <= cutoff:
+                db.delete(proj)
+                purged = True
+        if purged:
+            db.commit()
+
+    @staticmethod
     def list_accessible_projects(
         db: Session,
         user: User,
@@ -151,6 +168,8 @@ class ProjectService:
         limit: int | None = None,
         offset: int = 0,
     ) -> tuple[list[Project], int]:
+        if include_deleted:
+            ProjectService._purge_expired_deleted_projects(db, user.id)
         query = (
             db.query(Project, ProjectMember.role)
             .join(ProjectMember, ProjectMember.project_id == Project.id)
