@@ -428,7 +428,7 @@ export function ProjectRequestInputPage() {
                   className={`btn btn-sm ${inputStep === 1 ? "btn-primary" : "btn-secondary"}`}
                   onClick={() => setInputStep(1)}
                 >
-                  1. Write Your Need
+                  {t("reqPart1Tab")}
                 </button>
                 <button
                   type="button"
@@ -442,11 +442,11 @@ export function ProjectRequestInputPage() {
                     setInputStep(2);
                   }}
                 >
-                  2. Details &amp; Analyze
+                  {t("reqPart2Tab")}
                 </button>
               </div>
               <span style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
-                Part {inputStep} of 2
+                {t("cpPartWord")} {inputStep} {t("ofWord")} 2
               </span>
             </div>
 
@@ -459,19 +459,19 @@ export function ProjectRequestInputPage() {
                       className={`btn btn-sm ${writeMode === "free" ? "btn-primary" : "btn-secondary"}`}
                       onClick={() => setWriteMode("free")}
                     >
-                      Write freely
+                      {t("reqWriteFreely")}
                     </button>
                     <button
                       type="button"
                       className={`btn btn-sm ${writeMode === "guided_form" ? "btn-primary" : "btn-secondary"}`}
                       onClick={() => setWriteMode("guided_form")}
                     >
-                      Help me write
+                      {t("reqHelpMeWrite")}
                     </button>
                   </div>
 
                   <select
-                    aria-label="Load sample request"
+                    aria-label={t("reqLoadSample")}
                     className="select"
                     style={{ width: 230, minHeight: 38, padding: "4px 8px", fontSize: "0.85rem" }}
                     defaultValue=""
@@ -483,7 +483,7 @@ export function ProjectRequestInputPage() {
                       }
                     }}
                   >
-                    <option value="">Load a sample request...</option>
+                    <option value="">{t("reqLoadSample")}</option>
                     {SAMPLE_PRESETS.map((preset) => (
                       <option key={preset.id} value={preset.id}>
                         {preset.label}
@@ -564,7 +564,7 @@ export function ProjectRequestInputPage() {
 
                 <div className="field" style={{ marginBottom: 10 }}>
                   <label htmlFor="req-raw">
-                    What do you want this system to do? <span style={{ color: "var(--danger)" }}>*</span>
+                    {t("reqWhatDoYouWant")} <span style={{ color: "var(--danger)" }}>*</span>
                   </label>
                   <textarea
                     id="req-raw"
@@ -601,7 +601,7 @@ export function ProjectRequestInputPage() {
 
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 16 }}>
                   <Link to={`/app/projects/${projectId}/setup`} className="btn btn-secondary">
-                    Previous: Project Setup
+                    {t("reqPrevSetupBtn")}
                   </Link>
                   <button
                     type="button"
@@ -615,7 +615,7 @@ export function ProjectRequestInputPage() {
                       setInputStep(2);
                     }}
                   >
-                    Next: Details &amp; Analyze
+                    {t("reqNextDetailsBtn")}
                   </button>
                 </div>
               </>
@@ -625,7 +625,7 @@ export function ProjectRequestInputPage() {
               <>
                 <div className="form-two-col" style={{ marginBottom: 12 }}>
                   <div className="field" style={{ marginBottom: 0 }}>
-                    <label htmlFor="req-timeline">Target Timeline (Optional)</label>
+                    <label htmlFor="req-timeline">{t("reqTimelineLabel")}</label>
                     <input
                       id="req-timeline"
                       className="input"
@@ -637,7 +637,7 @@ export function ProjectRequestInputPage() {
                   </div>
 
                   <div className="field" style={{ marginBottom: 0 }}>
-                    <label htmlFor="req-budget">Budget Range (Optional)</label>
+                    <label htmlFor="req-budget">{t("reqBudgetLabel")}</label>
                     <input
                       id="req-budget"
                       className="input"
@@ -650,7 +650,7 @@ export function ProjectRequestInputPage() {
                 </div>
 
                 <div className="field" style={{ marginBottom: 12 }}>
-                  <label htmlFor="req-notes">Extra Background Notes (Optional)</label>
+                  <label htmlFor="req-notes">{t("reqNotesLabel")}</label>
                   <textarea
                     id="req-notes"
                     className="textarea"
@@ -751,7 +751,7 @@ export function ProjectRequestInputPage() {
                     onClick={() => setInputStep(1)}
                     disabled={analyzing}
                   >
-                    Previous: Edit Request
+                    {t("reqPrevEditBtn")}
                   </button>
 
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

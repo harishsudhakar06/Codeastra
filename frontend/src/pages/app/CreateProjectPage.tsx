@@ -177,29 +177,10 @@ export function CreateProjectPage() {
 
   return (
     <div style={{ maxWidth: 960 }}>
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">
-            {loadedProject ? t("step1Short") : t("createProjTitle")}
-          </h1>
-          <p className="page-subtitle">
-            {t("createProjSubtitle")}
-          </p>
-        </div>
-      </div>
-
       <GuidedWorkflow
         currentStage={1}
         project={loadedProject}
-        continueDisabled={title.trim().length < 3 || loadingExisting}
-        continueDisabledReason={
-          title.trim().length < 3 ? "Enter a project title (at least 3 characters) to proceed." : undefined
-        }
-        continueLabel={
-          loadedProject
-            ? t("step2Short")
-            : t("createProjSubmit")
-        }
+        hideStatusBar
         onContinue={saveAndContinue}
       />
 
@@ -222,7 +203,7 @@ export function CreateProjectPage() {
               className={`btn btn-sm ${formStep === 1 ? "btn-primary" : "btn-secondary"}`}
               onClick={() => setFormStep(1)}
             >
-              1. Project Name
+              {t("cpPart1Tab")}
             </button>
             <button
               type="button"
@@ -236,11 +217,11 @@ export function CreateProjectPage() {
                 setFormStep(2);
               }}
             >
-              2. Business Type
+              {t("cpPart2Tab")}
             </button>
           </div>
           <span style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
-            Part {formStep} of 2
+            {t("cpPartWord")} {formStep} {t("ofWord")} 2
           </span>
         </div>
 
@@ -248,14 +229,14 @@ export function CreateProjectPage() {
         {savedNotice && <div className="alert alert-success">{savedNotice}</div>}
 
         {loadingExisting ? (
-          <p style={{ margin: 0, color: "var(--text-muted)" }}>Loading project details...</p>
+          <p style={{ margin: 0, color: "var(--text-muted)" }}>{t("loadingText")}</p>
         ) : (
           <form onSubmit={handleSubmit}>
             {formStep === 1 && (
               <>
                 <div className="field">
                   <label htmlFor="proj-title">
-                    What is your project called? <span style={{ color: "var(--danger)" }}>*</span>
+                    {t("cpNameQuestion")} <span style={{ color: "var(--danger)" }}>*</span>
                   </label>
                   <input
                     id="proj-title"
@@ -263,32 +244,25 @@ export function CreateProjectPage() {
                     type="text"
                     required
                     minLength={3}
-                    placeholder="e.g. Neighborhood Grocery Delivery App"
+                    placeholder={t("cpNamePlaceholder")}
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                   />
                 </div>
 
                 <div className="field">
-                  <label htmlFor="proj-client">Company or Shop Name (Optional)</label>
+                  <label htmlFor="proj-client">{t("cpCompanyLabel")}</label>
                   <input
                     id="proj-client"
                     className="input"
                     type="text"
-                    placeholder="e.g. FreshBasket Store"
+                    placeholder={t("cpCompanyPlaceholder")}
                     value={clientName}
                     onChange={(e) => setClientName(e.target.value)}
                   />
                 </div>
 
-                <div style={{ display: "flex", gap: 10, justifyContent: "space-between", marginTop: 18 }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => navigate("/app/client-dashboard")}
-                  >
-                    Previous: My Projects
-                  </button>
+                <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 18 }}>
                   <button
                     type="button"
                     className="btn btn-primary"
@@ -301,7 +275,7 @@ export function CreateProjectPage() {
                       setFormStep(2);
                     }}
                   >
-                    Next: Business Type
+                    {t("cpNextBusinessBtn")}
                   </button>
                 </div>
               </>
@@ -310,15 +284,15 @@ export function CreateProjectPage() {
             {formStep === 2 && (
               <>
                 <div className="field">
-                  <label>What kind of business is this project for?</label>
+                  <label>{t("cpBusinessQuestion")}</label>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 10 }}>
                     {[
-                      { value: "Retail and E-commerce", label: "Shop / Retail", icon: ShoppingBag },
-                      { value: "Healthcare and Hospitals", label: "Hospital / Clinic", icon: Stethoscope },
-                      { value: "Logistics and Supply Chain", label: "Logistics", icon: Truck },
-                      { value: "Education, Schools and Colleges", label: "Education", icon: GraduationCap },
-                      { value: "Manufacturing and Industrial Operations", label: "Manufacturing", icon: Factory },
-                      { value: "Auto-detect", label: "Other / Not sure", icon: HelpCircle },
+                      { value: "Retail and E-commerce", label: t("domainShop"), icon: ShoppingBag },
+                      { value: "Healthcare and Hospitals", label: t("domainHospital"), icon: Stethoscope },
+                      { value: "Logistics and Supply Chain", label: t("domainLogistics"), icon: Truck },
+                      { value: "Education, Schools and Colleges", label: t("domainEducation"), icon: GraduationCap },
+                      { value: "Manufacturing and Industrial Operations", label: t("domainManufacturing"), icon: Factory },
+                      { value: "Auto-detect", label: t("domainOther"), icon: HelpCircle },
                     ].map((tile) => {
                       const TileIcon = tile.icon;
                       const activeTile = domain === tile.value;
@@ -360,14 +334,14 @@ export function CreateProjectPage() {
                       onClick={() => setShowMoreDomains((v) => !v)}
                     >
                       <Building2 size={14} />
-                      <span>{showMoreDomains ? "Hide other industries" : "More industries"}</span>
+                      <span>{showMoreDomains ? t("cpHideIndustries") : t("cpMoreIndustries")}</span>
                     </button>
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
                       onClick={() => setShowOptional((v) => !v)}
                     >
-                      {showOptional ? "Hide optional notes" : "+ Add optional goal or focus"}
+                      {showOptional ? t("cpHideOptional") : t("cpAddOptional")}
                     </button>
                   </div>
 
@@ -384,11 +358,11 @@ export function CreateProjectPage() {
                     >
                       {domainCatalog.map((opt) => (
                         <option key={opt.name} value={opt.name}>
-                          {opt.name}
+                          {translateDomain(opt.name)}
                         </option>
                       ))}
                       {!domainCatalog.some((d) => d.name === domain) && domain && (
-                        <option value={domain}>{domain}</option>
+                        <option value={domain}>{translateDomain(domain)}</option>
                       )}
                     </select>
                   )}
@@ -396,7 +370,7 @@ export function CreateProjectPage() {
                   {loadedProject && domain !== loadedProject.domain && (
                     <div className="alert alert-info" style={{ marginTop: 10, marginBottom: 0 }}>
                       <strong>Domain change preview:</strong> Saving will switch domain rules from{" "}
-                      <em>{loadedProject.domain}</em> to <em>{domain}</em> while keeping your confirmed requirements.
+                      <em>{translateDomain(loadedProject.domain)}</em> to <em>{translateDomain(domain)}</em> while keeping your confirmed requirements.
                     </div>
                   )}
                 </div>
@@ -510,14 +484,14 @@ export function CreateProjectPage() {
                     className="btn btn-secondary"
                     onClick={() => setFormStep(1)}
                   >
-                    Previous: Project Name
+                    {t("cpPrevNameBtn")}
                   </button>
                   <button type="submit" className="btn btn-primary" disabled={submitting}>
                     {submitting
-                      ? "Saving..."
+                      ? "..."
                       : loadedProject
-                      ? "Save & Next: Add Request"
-                      : "Next: Describe Your Idea"}
+                      ? t("cpSaveNextBtn")
+                      : t("cpNextDescribeBtn")}
                   </button>
                 </div>
               </>

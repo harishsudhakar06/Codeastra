@@ -167,6 +167,14 @@ export function RequirementAnalysisPage() {
       setActiveWorkspaceTab("dependencies");
     }
   }, [searchParams]);
+
+  useEffect(() => {
+    if (technicalView) {
+      setAnalysisStep(4);
+    } else {
+      setAnalysisStep((prev) => (prev === 4 && project?.my_role !== "developer" ? 1 : prev));
+    }
+  }, [technicalView, project?.my_role]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [conflictReloadNeeded, setConflictReloadNeeded] = useState(false);
@@ -871,7 +879,7 @@ export function RequirementAnalysisPage() {
                 setAnalysisStep(1);
               }}
             >
-              1. Looks Right ({looksRightReqs.length})
+              {t("anaTab1")} ({looksRightReqs.length})
             </button>
             <button
               type="button"
@@ -881,14 +889,14 @@ export function RequirementAnalysisPage() {
                 setAnalysisStep(2);
               }}
             >
-              2. Gaps &amp; Suggestions ({needsAnswerReqs.length + suggestionReqs.length})
+              {t("anaTab2")} ({needsAnswerReqs.length + suggestionReqs.length})
             </button>
             <button
               type="button"
               className={`btn btn-sm ${analysisStep === 3 ? "btn-primary" : "btn-secondary"}`}
               onClick={() => setAnalysisStep(3)}
             >
-              3. Visual Sketch
+              {t("anaTab3")}
             </button>
             {(technicalView || !isOwner) && (
               <button
@@ -897,13 +905,16 @@ export function RequirementAnalysisPage() {
                 onClick={() => setAnalysisStep(4)}
               >
                 <GitCompareArrows size={14} />
-                <span>4. Technical &amp; Graph</span>
+                <span>{t("anaTab4")}</span>
               </button>
             )}
           </div>
           <span style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
-            Review step {analysisStep} of {(technicalView || !isOwner) ? 4 : 3}
+            {t("anaReviewStep")} {analysisStep} {t("ofWord")} {(technicalView || !isOwner) ? 4 : 3}
           </span>
+        </div>
+        <div style={{ marginTop: 8, fontSize: "0.78rem", color: technicalView || !isOwner ? "var(--accent)" : "var(--text-muted)", fontWeight: 600 }}>
+          {technicalView || !isOwner ? t("anaTechBanner") : t("anaCustBanner")}
         </div>
       </div>
 
@@ -948,9 +959,9 @@ export function RequirementAnalysisPage() {
         <section className="card" style={{ marginBottom: 20 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12, marginBottom: 14 }}>
             <div>
-              <h2 style={{ margin: 0, fontSize: "1.2rem" }}>1. What We Understood From Your Request</h2>
+              <h2 style={{ margin: 0, fontSize: "1.2rem" }}>{t("anaStep1Title")}</h2>
               <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: "var(--text-secondary)" }}>
-                Check these clear points first. Click <strong>Confirm all</strong> if they match what you meant, then click <strong>Next</strong>.
+                {t("anaStep1Desc")}
               </p>
             </div>
             {isOwner && (
@@ -961,7 +972,7 @@ export function RequirementAnalysisPage() {
                 onClick={() => void handleConfirmAllLooksRight()}
               >
                 <Check size={14} />
-                <span>{confirmAllBusy ? "Confirming..." : `Confirm all (${looksRightReqs.length})`}</span>
+                <span>{confirmAllBusy ? "..." : `${t("anaConfirmAll")} (${looksRightReqs.length})`}</span>
               </button>
             )}
           </div>
@@ -1035,7 +1046,7 @@ export function RequirementAnalysisPage() {
           <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 18, paddingTop: 14, borderTop: "1px solid var(--border-subtle)" }}>
             <Link to={`/app/projects/${project.id}/request`} className="btn btn-secondary">
               <ArrowLeft size={15} />
-              <span>Previous: Edit Request</span>
+              <span>{t("reqPrevEditBtn")}</span>
             </Link>
             <button
               type="button"
@@ -1045,7 +1056,7 @@ export function RequirementAnalysisPage() {
                 setAnalysisStep(2);
               }}
             >
-              <span>Next: Gaps &amp; Suggestions</span>
+              <span>{t("anaTab2")}</span>
               <ArrowRight size={15} />
             </button>
           </div>
@@ -1056,16 +1067,16 @@ export function RequirementAnalysisPage() {
       {analysisStep === 2 && (
         <section className="card" style={{ marginBottom: 20 }}>
           <div style={{ marginBottom: 14 }}>
-            <h2 style={{ margin: 0, fontSize: "1.2rem" }}>2. Gaps to Check &amp; Optional Suggestions</h2>
+            <h2 style={{ margin: 0, fontSize: "1.2rem" }}>{t("anaStep2Title")}</h2>
             <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: "var(--text-secondary)" }}>
-              Nothing below is added to your plan automatically. Answer open gaps next, and optionally click <strong>Add</strong> on any helpful idea.
+              {t("anaStep2Desc")}
             </p>
           </div>
 
           <div style={{ display: "grid", gap: 16 }}>
             <div>
               <h3 style={{ margin: "0 0 8px", fontSize: "1rem", color: "var(--warning)" }}>
-                Needs your answer ({needsAnswerReqs.length})
+                {t("anaNeedsAnswerHeading")} ({needsAnswerReqs.length})
               </h3>
               {needsAnswerReqs.length === 0 ? (
                 <div className="alert alert-success">No missing or conflicting items found here!</div>
@@ -1106,7 +1117,7 @@ export function RequirementAnalysisPage() {
             {suggestionReqs.length > 0 && (
               <div>
                 <h3 style={{ margin: "0 0 8px", fontSize: "1rem" }}>
-                  Optional Suggestions ({suggestionReqs.length}) — Never auto-added
+                  {t("anaOptionalSugHeading")} ({suggestionReqs.length})
                 </h3>
                 <div style={{ display: "grid", gap: 8 }}>
                   {suggestionReqs.slice(0, 4).map((req) => (
@@ -1131,11 +1142,11 @@ export function RequirementAnalysisPage() {
                               onClick={() => handleStatusChange(req, req.status === "inferred" ? "confirmed" : "client_selected")}
                             >
                               <Check size={14} />
-                              <span>Add</span>
+                              <span>{t("anaAddBtn")}</span>
                             </button>
                           )}
                           <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleDelete(req)}>
-                            No thanks
+                            {t("anaNoThanksBtn")}
                           </button>
                         </div>
                       </div>
@@ -1156,14 +1167,14 @@ export function RequirementAnalysisPage() {
               }}
             >
               <ArrowLeft size={15} />
-              <span>Previous: Looks Right</span>
+              <span>{t("anaTab1")}</span>
             </button>
             <button
               type="button"
               className="btn btn-primary"
               onClick={() => setAnalysisStep(3)}
             >
-              <span>Next: See Visual Sketch</span>
+              <span>{t("anaNextVisual")}</span>
               <ArrowRight size={15} />
             </button>
           </div>
@@ -1230,7 +1241,7 @@ export function RequirementAnalysisPage() {
               onClick={() => setAnalysisStep(2)}
             >
               <ArrowLeft size={15} />
-              <span>Previous: Gaps &amp; Suggestions</span>
+              <span>{t("anaTab2")}</span>
             </button>
 
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -1240,11 +1251,11 @@ export function RequirementAnalysisPage() {
                   className="btn btn-secondary"
                   onClick={() => setAnalysisStep(4)}
                 >
-                  <span>Technical Details &amp; Graph</span>
+                  <span>{t("anaTab4")}</span>
                 </button>
               )}
               <Link to={`/app/projects/${project.id}/clarifications`} className="btn btn-primary">
-                <span>Next: Answer Questions ({project.pending_questions_count})</span>
+                <span>{t("anaNextQuestions")} ({project.pending_questions_count})</span>
                 <ArrowRight size={15} />
               </Link>
             </div>

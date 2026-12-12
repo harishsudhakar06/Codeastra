@@ -32,6 +32,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const isCreatingNew = location.pathname === "/app/projects/new";
   const currentProjectId = isCreatingNew
@@ -58,6 +59,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const closeMobile = () => setSidebarOpen(false);
 
+  const handleToggleSidebar = () => {
+    if (typeof window !== "undefined" && window.innerWidth <= 960) {
+      setSidebarOpen((prev) => !prev);
+    } else {
+      setSidebarCollapsed((prev) => !prev);
+    }
+  };
+
   return (
     <div className="app-layout">
       <div
@@ -65,7 +74,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         onClick={closeMobile}
       />
 
-      <aside className={`app-sidebar ${sidebarOpen ? "open" : ""}`} aria-label="Application sidebar">
+      <aside
+        className={`app-sidebar ${sidebarOpen ? "open" : ""} ${sidebarCollapsed ? "collapsed" : ""}`}
+        aria-label="Application sidebar"
+      >
         <div className="sidebar-brand">
           <Link to="/" onClick={closeMobile}>
             <BrandLogo lightText />
@@ -123,16 +135,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div>
             <div className="sidebar-section-label">
               {activeProject?.my_role === "developer"
-                ? "Developer / Stakeholder Workflow"
-                : `Customer Workflow · ${t("sideScopingJourney")}`}
+                ? t("devWorkflowTag")
+                : `${t("custWorkflowTag")} · ${t("sideScopingJourney")}`}
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               {(activeProject?.my_role === "developer"
                 ? [
-                    { stage: 3, label: "1. Technical Scope & Graph", to: projectLink("analysis", "/app/analysis"), icon: ListChecks },
-                    { stage: 5, label: "2. Criteria & Deliverables", to: projectLink("deliverables", "/app/deliverables"), icon: CheckSquare },
-                    { stage: 6, label: "3. Project Brief (Review)", to: projectLink("brief", "/app/brief"), icon: FileEdit },
-                    { stage: 3, label: "4. Full Change Snapshots", to: projectLink("history", "/app/history"), icon: History },
+                    { stage: 3, label: t("devStep1"), to: projectLink("analysis", "/app/analysis"), icon: ListChecks },
+                    { stage: 5, label: t("devStep2"), to: projectLink("deliverables", "/app/deliverables"), icon: CheckSquare },
+                    { stage: 6, label: t("devStep3"), to: projectLink("brief", "/app/brief"), icon: FileEdit },
+                    { stage: 3, label: t("devStep4"), to: projectLink("history", "/app/history"), icon: History },
                   ]
                 : [
                     { stage: 1, label: `1. ${t("step1Short")}`, to: projectLink("setup", "/app/projects/new"), icon: FilePlus2 },
@@ -318,9 +330,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, flex: 1 }}>
             <button
               type="button"
-              className="btn btn-ghost mobile-only"
-              onClick={() => setSidebarOpen(true)}
-              aria-label="Open navigation menu"
+              className="btn btn-ghost btn-sm header-action-item"
+              onClick={handleToggleSidebar}
+              aria-label={t("toggleSidebarLabel")}
+              title={t("toggleSidebarLabel")}
+              style={{ minHeight: 36, padding: "6px 8px" }}
             >
               <Menu size={20} />
             </button>
@@ -331,20 +345,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   key={activeProject.id}
                   to={`/app/projects/${activeProject.id}/analysis`}
                   className="header-live-pill"
-                  title="Active project"
+                  title={activeProject.title}
                 >
                   <span className="header-live-dot" aria-hidden="true" />
-                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 320 }}>
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 280 }}>
                     {activeProject.title}
                   </span>
                   <span className="badge badge-confirmed" style={{ fontSize: "0.7rem" }}>
-                    Step {activeProject.workflow_stage >= 6 ? 5 : activeProject.workflow_stage}/5
+                    {t("stepWord")} {activeProject.workflow_stage >= 6 ? 5 : activeProject.workflow_stage}/5
                   </span>
                 </Link>
               ) : (
                 <div className="header-live-pill">
                   <span className="header-live-dot" aria-hidden="true" />
-                  <span>{projects.length > 0 ? "ClarityFlow Workspace" : t("topNoProjects")}</span>
+                  <span>{projects.length > 0 ? t("appName") : t("topNoProjects")}</span>
                 </div>
               )}
             </div>
@@ -352,8 +366,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             {activeProject && activeProject.my_role === "developer" ? (
-              <span className="badge badge-confirmed header-action-item">Developer / Stakeholder Access</span>
-            ) : activeProject ? (
+              <span className="badge badge-confirmed header-action-item">{t("devAccessBadge")}</span>
+            ) : (
               <div
                 role="group"
                 aria-label="Detail view toggle"
@@ -372,7 +386,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   style={{ borderRadius: 0, minHeight: 34, padding: "4px 10px" }}
                   onClick={() => setTechnicalView(false)}
                 >
-                  Customer view
+                  {t("customerViewLabel")}
                 </button>
                 <button
                   type="button"
@@ -380,10 +394,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   style={{ borderRadius: 0, minHeight: 34, padding: "4px 10px" }}
                   onClick={() => setTechnicalView(true)}
                 >
-                  Technical view
+                  {t("technicalViewLabel")}
                 </button>
               </div>
-            ) : null}
+            )}
 
             <div className="header-action-item">
               <PreferencesBar compact />

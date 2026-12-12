@@ -71,7 +71,7 @@ const QUESTION_STATUS_LABEL: Record<string, { label: string; badgeClass: string 
 export function ClarificationCentrePage() {
   const { projectId: routeId } = useParams();
   const { t } = useI18n();
-  const { activeProjectId, projects, refreshWorkspace, syncProjectSummary } = useProjectWorkspace();
+  const { activeProjectId, projects, refreshWorkspace, syncProjectSummary, technicalView } = useProjectWorkspace();
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
@@ -478,7 +478,12 @@ export function ClarificationCentrePage() {
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <span className="badge badge-neutral">{topic}</span>
-            <PriorityBadge priority={q.priority} />
+            {(technicalView || project.my_role === "developer") && (
+              <>
+                <PriorityBadge priority={q.priority} />
+                {q.slot_name && <span className="badge badge-client_selected mono">slot: {q.slot_name}</span>}
+              </>
+            )}
             {isRevisiting && <span className="badge badge-client_selected">Updating Answer</span>}
           </div>
           {isRevisiting && (
@@ -756,24 +761,26 @@ export function ClarificationCentrePage() {
         </div>
       </div>
 
-      <div className="card card-compact" style={{ marginBottom: 20 }}>
-        <IntelligenceScorePanel
-          extractionConfidence={project.extraction_confidence}
-          requirementCompleteness={project.requirement_completeness}
-          conflictSeverity={project.conflict_severity}
-          conflictCount={project.conflict_count}
-          riskCount={project.risk_count}
-          riskSeverity={project.risk_severity}
-          clarificationProgress={project.clarification_progress}
-          deliverableApprovalProgress={project.deliverable_approval_progress}
-          certaintyScore={project.certainty_score}
-          certaintyExplanation={project.certainty_explanation}
-          metricsBreakdown={project.metrics_breakdown}
-          pendingQuestionsCount={unresolvedPendingCount}
-          deferredQuestionsCount={deferred.length}
-          answeredQuestionsCount={answered.length}
-        />
-      </div>
+      {(technicalView || project.my_role === "developer") && (
+        <div className="card card-compact" style={{ marginBottom: 20 }}>
+          <IntelligenceScorePanel
+            extractionConfidence={project.extraction_confidence}
+            requirementCompleteness={project.requirement_completeness}
+            conflictSeverity={project.conflict_severity}
+            conflictCount={project.conflict_count}
+            riskCount={project.risk_count}
+            riskSeverity={project.risk_severity}
+            clarificationProgress={project.clarification_progress}
+            deliverableApprovalProgress={project.deliverable_approval_progress}
+            certaintyScore={project.certainty_score}
+            certaintyExplanation={project.certainty_explanation}
+            metricsBreakdown={project.metrics_breakdown}
+            pendingQuestionsCount={unresolvedPendingCount}
+            deferredQuestionsCount={deferred.length}
+            answeredQuestionsCount={answered.length}
+          />
+        </div>
+      )}
 
       {error && (
         <div className="alert alert-error" role="alert">

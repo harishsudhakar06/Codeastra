@@ -23,6 +23,7 @@ interface GuidedWorkflowProps {
   onContinue?: () => Promise<boolean | void> | boolean | void;
   onBack?: () => Promise<void> | void;
   customNeedsReview?: string;
+  hideStatusBar?: boolean;
 }
 
 export function GuidedWorkflow({
@@ -34,6 +35,7 @@ export function GuidedWorkflow({
   onContinue,
   onBack,
   customNeedsReview,
+  hideStatusBar = false,
 }: GuidedWorkflowProps) {
   const navigate = useNavigate();
   const { t } = useI18n();
@@ -205,7 +207,8 @@ export function GuidedWorkflow({
         })}
       </div>
 
-      {/* Single Calm Status & Action Bar */}
+      {/* Single Calm Status & Action Bar (optional) */}
+      {!hideStatusBar && (
       <div
         style={{
           display: "flex",
@@ -278,6 +281,7 @@ export function GuidedWorkflow({
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }
