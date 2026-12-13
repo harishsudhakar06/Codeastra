@@ -86,6 +86,7 @@ def get_project_detail(
     req_groups = ReadinessIntelligenceEngine.group_requirements_by_module(project)
     traceability = GovernanceEngine.build_traceability_matrix(project)
     register = GovernanceEngine.build_decision_assumption_register(project)
+    brief_validation = GovernanceEngine.validate_brief_quality(project, budget_assessment=budget_assessment)
     is_frozen = bool(project.brief and project.brief.approved_at)
     if not is_dev:
         budget_assessment["parameters_used"] = {}
@@ -117,6 +118,7 @@ def get_project_detail(
         change_requests=list(getattr(project, "change_requests", None) or []),
         traceability_matrix=[TraceabilityRowOut(**row) for row in traceability],
         decision_register=DecisionRegisterOut(**register),
+        brief_validation=brief_validation,
     )
 
 

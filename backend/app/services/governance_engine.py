@@ -388,6 +388,80 @@ class GovernanceEngine:
         }
 
     @classmethod
+    def validate_brief_quality(
+        cls,
+        project: Project,
+        budget_assessment: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Validates domain purity, grammar completeness, deliverable quality, and timeline/budget consistency."""
+        warnings: list[str] = []
+        ctx = dict(getattr(project, "detected_context", None) or {})
+        domain_low = (project.domain or "").lower()
+        is_medical = any(k in domain_low for k in ("health", "hospital", "clinic"))
+        sec_domains = [str(d).lower() for d in (ctx.get("secondary_domains") or [])]
+
+        if is_medical and any(
+            any(k in sd for k in ("education", "school", "college", "edtech", "learning", "event"))
+            for sd in sec_domains
+        ):
+            warnings.append("Cross-domain leakage: Education/College domain appeared alongside Healthcare.")
+
+        req_blob = " ".join(
+            f"{r.title} {r.description}".lower()
+            for r in (project.requirements or [])
+            if r.status != "rejected"
+        )
+        if is_medical and any(k in req_blob for k in ("ferpa", "faculty advisor", "club moderator", "learning materials & curriculum", "grading workflow")):
+            warnings.append("Cross-domain leakage: Education compliance or curriculum items detected in Healthcare brief.")
+
+        bad_fragments = ("should while ", "should cash ", "should staff.", "should online.")
+        reqs = [r for r in (project.requirements or []) if r.status != "rejected"]
+        fragment_reqs = [
+            r.code for r in reqs if any(bf in f"{r.title} {r.description}".lower() for bf in bad_fragments)
+        ]
+        if fragment_reqs:
+            warnings.append(f"Malformed grammatical requirement split detected ({', '.join(fragment_reqs[:4])}).")
+
+        delivs = [d for d in (project.deliverables or []) if d.approval_status != "rejected"]
+        bad_delivs = [
+            getattr(d, "code", d.title)
+            for d in delivs
+            if any(
+                bad in (d.title or "").lower()
+                for bad in (
+                    "deliver receptionists:",
+                    "while administrators",
+                    "support online",
+                    "some decisions are not yet",
+                    "analyse requirements",
+                    "analyze requirements",
+                )
+            )
+        ]
+        if bad_delivs:
+            warnings.append(f"Malformed or non-actionable deliverables detected ({', '.join(bad_delivs[:4])}).")
+
+        open_questions = [
+            q for q in (project.clarifications or []) if q.status in {"pending", "unresolved", "deferred"}
+        ]
+        brief = getattr(project, "brief", None)
+        timeline_status = (budget_assessment or {}).get("timeline_budget_joint_assessment", "")
+        has_timeline_conflict = timeline_status == "not_jointly_achievable"
+
+        return {
+            "passed": len(warnings) == 0,
+            "warnings": warnings,
+            "checks": {
+                "domain_consistency": not any("Cross-domain leakage" in w for w in warnings),
+                "requirement_grammar_clean": len(fragment_reqs) == 0,
+                "deliverable_quality_clean": len(bad_delivs) == 0,
+                "open_clarifications_count": len(open_questions),
+                "timeline_conflict_flagged": has_timeline_conflict,
+                "scope_approved": bool(brief and brief.approved_at),
+            },
+        }
+
+    @classmethod
     def build_handover_package(
         cls,
         db: Session,
@@ -401,6 +475,7 @@ class GovernanceEngine:
         brief = project.brief
         traceability = cls.build_traceability_matrix(project)
         register = cls.build_decision_assumption_register(project)
+        brief_validation = cls.validate_brief_quality(project, budget_assessment=budget_assessment)
         reqs = list(project.requirements or [])
         deliverables = list(project.deliverables or [])
         links = list(project.links or [])
@@ -411,6 +486,7 @@ class GovernanceEngine:
             "project_id": project.id,
             "project_title": project.title,
             "domain": project.domain,
+            "brief_validation": brief_validation,
             "is_scope_frozen": bool(brief and brief.approved_at),
             "approved_scope_version": brief.approved_project_version if (brief and brief.approved_at) else None,
             "approved_at": brief.approved_at.isoformat() if (brief and brief.approved_at) else None,

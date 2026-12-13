@@ -261,6 +261,11 @@ class BudgetFeasibilityEngine:
         low = (timeline_text or "").lower().strip()
         if not low or low in {"unspecified", "flexible", "tbd"}:
             return None
+        m_day = re.search(r"(\d+(?:\.\d+)?)\s*(?:-|to|–)?\s*(\d+(?:\.\d+)?)?\s*days?", low)
+        if m_day:
+            a = float(m_day.group(1)) / 7.0
+            b = (float(m_day.group(2)) / 7.0) if m_day.group(2) else a
+            return (a + b) / 2.0
         m_wk = re.search(r"(\d+(?:\.\d+)?)\s*(?:-|to|–)?\s*(\d+(?:\.\d+)?)?\s*weeks?", low)
         if m_wk:
             a = float(m_wk.group(1))
@@ -286,8 +291,18 @@ class BudgetFeasibilityEngine:
         if not raw_timeline and ctx.get("target_timeline") and str(ctx.get("target_timeline")).lower() != "unspecified":
             raw_timeline = str(ctx["target_timeline"])
 
-        # Fallback: inspect client request text for inline currency amounts if budget_range was left blank
+        # Fallback: inspect client request text for inline currency amounts or timelines if blank
         all_reqs = [r for r in (getattr(project, "requirements", None) or []) if r.status != "rejected"]
+        if not raw_timeline and latest_req:
+            m_tl_inline = re.search(
+                r"\b(?:first\s+(?:version|release)|mvp|ready|launch|within|in)\s+"
+                r"(\d+(?:\s*(?:-|to|–)\s*\d+)?\s*(?:days?|weeks?|months?))\b|\b(\d+\s*(?:days?|weeks?|months?))\b",
+                latest_req.raw_text,
+                flags=re.IGNORECASE,
+            )
+            if m_tl_inline:
+                raw_timeline = (m_tl_inline.group(1) or m_tl_inline.group(2) or "").strip()
+
         if not raw_budget and latest_req:
             m_inline = re.search(
                 r"((?:₹|\$|€|£|¥)\s*\d[\d,]*(?:\.\d+)?(?:\s*(?:k|lakh|crore|million|m))?|\d[\d,]*(?:\.\d+)?\s*(?:lakh|crore|usd|inr|eur|gbp|jpy))",
@@ -296,6 +311,10 @@ class BudgetFeasibilityEngine:
             )
             if m_inline:
                 raw_budget = m_inline.group(1)
+            elif re.search(r"\b(?:limited|tight|small|low)\s+(?:initial\s+)?budget\b", latest_req.raw_text, flags=re.IGNORECASE):
+                m_lim = re.search(r"\b((?:limited|tight|small|low)\s+(?:initial\s+)?budget)\b", latest_req.raw_text, flags=re.IGNORECASE)
+                if m_lim:
+                    raw_budget = m_lim.group(1).strip().capitalize()
 
         currency, client_min, client_max = cls.parse_budget_string(raw_budget)
         cfg = CURRENCY_CONFIG.get(currency, CURRENCY_CONFIG["USD"])
@@ -334,7 +353,12 @@ class BudgetFeasibilityEngine:
             if r.stakeholder_role:
                 roles.add(r.stakeholder_role)
         role_count = max(1, len(roles) if roles else (2 if len(all_reqs) >= 3 else 1))
-        module_count = max(len(functional_modules), min(len(all_reqs), 4)) if all_reqs else 0
+        unique_module_areas = {
+            (getattr(r, "module_area", "") or r.title[:32]).strip().lower()
+            for r in functional_modules
+        }
+        effective_func_modules = max(len(unique_module_areas), min(len(functional_modules), 6)) if functional_modules else 0
+        module_count = max(effective_func_modules, min(len(all_reqs), 4)) if all_reqs else 0
         integration_count = len(integrations)
         combined_text = " ".join(
             [latest_req.raw_text if latest_req else ""] + [f"{r.title} {r.description}" for r in all_reqs]
@@ -433,6 +457,21 @@ class BudgetFeasibilityEngine:
         )
 
         if client_min is None or client_max is None:
+            if is_rush_timeline and timeline_weeks is not None:
+                tl_display = raw_timeline or f"~{round(timeline_weeks, 1)} weeks"
+                joint_status = "not_jointly_achievable"
+                joint_expl = (
+                    f"Timeline conflict: stated target ({tl_display} ≈ {round(timeline_weeks, 1)} weeks) is not achievable "
+                    f"for the estimated ~{estimated_weeks}-week full scope ({est_range_display}) without reducing Release 1 "
+                    f"features or expanding team capacity. Enter a numeric budget in your local currency (e.g., INR, USD, EUR) to complete budget assessment."
+                )
+            else:
+                joint_status = "insufficient_data"
+                joint_expl = (
+                    f"Estimated build time is ~{estimated_weeks} weeks"
+                    + (f" vs stated timeline ({raw_timeline}). " if raw_timeline else ". ")
+                    + "Provide a numeric budget in your local currency to confirm joint timeline-budget feasibility."
+                )
             return {
                 "client_budget_display": raw_budget or "Not provided",
                 "currency": currency,
@@ -441,18 +480,17 @@ class BudgetFeasibilityEngine:
                 "estimated_range_display": est_range_display,
                 "feasibility_status": "Insufficient Information",
                 "difference_summary": (
-                    f"Estimated scope range is {est_range_display}, but no numeric client budget has been entered yet."
+                    f"Estimated scope range is {est_range_display}, but no numeric client budget has been entered yet"
+                    + (f" (stated budget note: '{raw_budget}')." if raw_budget else ".")
                 ),
                 "cost_drivers": cost_drivers,
                 "high_cost_items": high_cost_items,
                 "cost_reduction_suggestions": [
-                    "Enter a numeric client budget or select a budget tier in Step 2 to compare against scope.",
+                    "Enter a numeric client budget in your local currency (e.g., INR, USD, EUR, GBP) in Step 2 or Clarify Questions to validate affordability.",
                     *cost_reduction_suggestions[:2],
                 ],
-                "timeline_budget_joint_assessment": "insufficient_data",
-                "timeline_budget_explanation": (
-                    f"Estimated build time is ~{estimated_weeks} weeks. Provide a numeric budget to confirm joint timeline-budget feasibility."
-                ),
+                "timeline_budget_joint_assessment": joint_status,
+                "timeline_budget_explanation": joint_expl,
                 "assumptions": assumptions,
                 "disclaimer": disclaimer,
                 "parameters_used": profile,

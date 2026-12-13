@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -777,6 +777,7 @@ class ProjectDetailResponse(ProjectSummaryResponse):
     change_requests: list[ChangeRequestResponse] = []
     traceability_matrix: list[TraceabilityRowOut] = []
     decision_register: DecisionRegisterOut | None = None
+    brief_validation: dict[str, Any] | None = None
 
 
 class AnalysisRunResponse(BaseModel):

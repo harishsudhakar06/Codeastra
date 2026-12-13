@@ -1306,13 +1306,18 @@ class ProjectService:
             project = db.query(Project).filter(Project.id == project_id).first()
             user = db.query(User).filter(User.id == user_id).first()
 
+        detected_tl = str((result.detected_context or {}).get("target_timeline") or "").strip()
+        detected_bg = str((result.detected_context or {}).get("budget_range") or "").strip()
+        resolved_tl = payload.target_timeline.strip() or ("" if detected_tl.lower() in {"", "unspecified"} else detected_tl)
+        resolved_bg = payload.budget_range.strip() or ("" if detected_bg.lower() in {"", "unspecified"} else detected_bg)
+
         req_record = ProjectRequest(
             project_id=project.id,
             submitted_by_id=user.id,
             raw_text=payload.raw_text.strip(),
             stakeholder_notes=payload.stakeholder_notes.strip(),
-            target_timeline=payload.target_timeline.strip(),
-            budget_range=payload.budget_range.strip(),
+            target_timeline=resolved_tl,
+            budget_range=resolved_bg,
             analysis_metadata=result.metadata,
             version=next_version,
         )
@@ -1323,7 +1328,7 @@ class ProjectService:
         merged_req_ctx = dict(result.detected_context or {})
         if prior_ctx.get("subdomain") and not merged_req_ctx.get("subdomain"):
             merged_req_ctx["subdomain"] = prior_ctx["subdomain"]
-        if prior_ctx.get("secondary_domains"):
+        if prior_ctx.get("secondary_domains") and not payload.replace_existing and prior_ctx.get("primary_domain") == result.domain:
             sec_list = list(merged_req_ctx.get("secondary_domains") or [])
             for sd in prior_ctx["secondary_domains"]:
                 if sd not in sec_list and sd != result.domain:
@@ -1740,7 +1745,43 @@ class ProjectService:
             if not combined_answer:
                 raise BadRequestError("Please select an option or provide an answer.")
 
+            low_ans = combined_answer.lower().strip()
+            extra_notes = payload.answer_text.strip()
+            vague_placeholders = (
+                "define for mvp",
+                "defer to phase 2",
+                "flexible target milestone",
+                "flexible / to be approved",
+                "adyen / braintree / square",
+                "custom clinic webhook integration + embedded webrtc video",
+            )
+            is_vague_placeholder = (
+                low_ans in {"define for mvp", "tbd", "to be confirmed", "to be decided", "flexible", "pending"}
+                or (any(vp in low_ans for vp in vague_placeholders) and len(extra_notes) < 8)
+            )
+
             question.selected_option = payload.selected_option
+            if is_vague_placeholder:
+                question.answer_text = f"[Needs specifics — clarify exact provider, regulation, or measurable target] {combined_answer}"
+                question.status = "unresolved"
+                question.answered_by_id = user.id
+                question.answered_at = None
+                if question.requirement_id:
+                    req = db.query(Requirement).filter(Requirement.id == question.requirement_id).first()
+                    if req:
+                        req.status = "unresolved"
+                        req.approval_status = "unresolved"
+                        req.rationale = "Placeholder response lacks concrete provider, jurisdiction, or measurable decision; still requires client specifics."
+                cls._log_activity(
+                    db,
+                    project_id=project.id,
+                    actor=user,
+                    action_type="question_needs_specifics",
+                    summary=f"Recorded tentative answer needing specifics for '{question.question_text[:70]}'",
+                )
+                db.flush()
+                return question
+
             question.answer_text = payload.answer_text.strip() or payload.selected_option
             question.status = requested_status if requested_status in {"answered", "approved"} else "answered"
             question.answered_by_id = user.id

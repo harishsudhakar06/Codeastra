@@ -171,6 +171,35 @@ class RuleEngine:
         )
         lowered = combined_text.lower()
 
+        inferred_tl = target_timeline.strip()
+        if not inferred_tl:
+            m_tl = re.search(
+                r"\b(?:first\s+(?:version|release)|mvp|deliver(?:ed|y)?|ready|launch)?\s*(?:within|in)\s+"
+                r"(\d+(?:\s*(?:-|to|–)\s*\d+)?\s*(?:days?|weeks?|months?))\b",
+                lowered,
+            )
+            if not m_tl:
+                m_tl = re.search(r"\b(\d+\s*(?:days?|weeks?|months?))\b", lowered)
+            if m_tl:
+                inferred_tl = m_tl.group(1).strip()
+
+        inferred_budget = budget_range.strip()
+        if not inferred_budget:
+            m_bg_amt = re.search(
+                r"((?:₹|\$|€|£|¥)\s*\d[\d,]*(?:\.\d+)?(?:\s*(?:k|lakh|crore|million|m))?"
+                r"|\d[\d,]*(?:\.\d+)?\s*(?:lakh|crore|usd|inr|eur|gbp|jpy))",
+                lowered,
+                flags=re.IGNORECASE,
+            )
+            if m_bg_amt:
+                inferred_budget = m_bg_amt.group(1).strip()
+            elif re.search(r"\b(limited\s+(?:initial\s+)?budget|tight\s+budget|small\s+budget|low\s+budget)\b", lowered):
+                m_lim = re.search(r"\b((?:limited|tight|small|low)\s+(?:initial\s+)?budget)\b", lowered)
+                inferred_budget = m_lim.group(1).strip().capitalize() if m_lim else "Limited initial budget (amount unspecified)"
+
+        effective_timeline = inferred_tl
+        effective_budget = inferred_budget
+
         domain_profile, secondary_profiles, domain_confidence, evidence = (
             self._identify_domain(
                 lowered_all=lowered,
@@ -184,8 +213,8 @@ class RuleEngine:
             secondary_profiles=secondary_profiles,
             confidence=domain_confidence,
             evidence=evidence,
-            target_timeline=target_timeline,
-            budget_range=budget_range,
+            target_timeline=effective_timeline,
+            budget_range=effective_budget,
         )
 
         raw_sentences, raw_total, raw_truncated = self._split_sentences_with_stats(
@@ -527,8 +556,8 @@ class RuleEngine:
         missing_dimensions = self._detect_missing_dimensions(
             lowered=lowered,
             profiles=active_profiles,
-            target_timeline=target_timeline,
-            budget_range=budget_range,
+            target_timeline=effective_timeline,
+            budget_range=effective_budget,
             already_covered=prereq_covered_dims,
         )
         for dim in missing_dimensions:
@@ -559,10 +588,10 @@ class RuleEngine:
             matched_phrase = next((np for np in (slot.negated_patterns or []) if np.lower() in lowered), None)
             if not matched_phrase and slot.slot_name == "payment_provider" and self._has_negated_payment(lowered):
                 matched_phrase = "no online payment / cash only"
-            if not matched_phrase and slot.slot_name == "timeline" and target_timeline.strip():
-                matched_phrase = target_timeline.strip()
-            if not matched_phrase and slot.slot_name == "budget" and budget_range.strip():
-                matched_phrase = budget_range.strip()
+            if not matched_phrase and slot.slot_name == "timeline" and effective_timeline:
+                matched_phrase = effective_timeline
+            if not matched_phrase and slot.slot_name == "budget" and effective_budget and any(ch.isdigit() for ch in effective_budget):
+                matched_phrase = effective_budget
             if matched_phrase:
                 auto_filled_slots[slot.slot_name] = {
                     "answer": matched_phrase,
@@ -624,9 +653,9 @@ class RuleEngine:
                 continue
             if not slot.always_check and slot.trigger_keywords and not any(tk.lower() in lowered for tk in slot.trigger_keywords):
                 continue
-            if slot.slot_name == "timeline" and target_timeline.strip():
+            if slot.slot_name == "timeline" and effective_timeline:
                 continue
-            if slot.slot_name == "budget" and budget_range.strip():
+            if slot.slot_name == "budget" and effective_budget and any(ch.isdigit() for ch in effective_budget):
                 continue
             if slot.slot_name == "payment_provider" and self._has_negated_payment(lowered):
                 continue
@@ -782,7 +811,7 @@ class RuleEngine:
             requirements=requirements,
             relationships=relationships,
             lowered=lowered,
-            target_timeline=target_timeline,
+            target_timeline=effective_timeline,
         )
         detected_context["identified_risks"] = identified_risks
 
@@ -804,14 +833,24 @@ class RuleEngine:
         explicit_domain: str,
     ) -> tuple[DomainProfile, list[DomainProfile], float, list[str]]:
         scored: list[tuple[int, DomainProfile, list[str]]] = []
+        sanitized_all = re.sub(
+            r"\b(?:lab|blood|diagnostic|pathology|covid)\s+tests?\b",
+            "laboratory diagnostics",
+            lowered_all,
+        )
 
         for profile in DOMAIN_PROFILES:
             score = 0
             hits: list[str] = []
+            text_to_scan = (
+                sanitized_all
+                if any(k in profile.name.lower() for k in ("education", "school", "college", "edtech", "learning"))
+                else lowered_all
+            )
             for kw in profile.keywords:
                 kw_pat = rf"\b{re.escape(kw)}\b" if " " not in kw else re.escape(kw)
                 in_title = bool(re.search(kw_pat, title_goal_lowered))
-                in_text = bool(re.search(kw_pat, lowered_all))
+                in_text = bool(re.search(kw_pat, text_to_scan))
                 if in_title or in_text:
                     hits.append(kw)
                     weight = 2 if kw in profile.strong_keywords else 1
@@ -827,16 +866,44 @@ class RuleEngine:
         def _filter_compatible_secondaries(primary_prof: DomainProfile, items: list[tuple[int, DomainProfile, list[str]]]) -> list[DomainProfile]:
             p_low = primary_prof.name.lower()
             is_medical = any(k in p_low for k in ("health", "hospital", "clinic"))
+            is_education = any(k in p_low for k in ("education", "school", "college", "edtech", "learning"))
+            is_retail = any(k in p_low for k in ("retail", "e-commerce", "bookstore", "library"))
+            is_logistics = any(k in p_low for k in ("logistics", "fleet", "supply chain", "transport"))
+
+            def _has_explicit_signals(terms: tuple[str, ...], minimum: int = 2) -> bool:
+                cnt = sum(1 for t in terms if re.search(rf"\b{re.escape(t)}\b", lowered_all))
+                return cnt >= minimum
+
             out: list[DomainProfile] = []
             for sc, p, _ in items:
                 if p.name == primary_prof.name:
                     continue
-                if is_medical and any(k in p.name.lower() for k in ("bookstore", "e-commerce", "library")):
-                    # Avoid leaking retail bookstore/catalog dimensions onto clinical portals ("book appointments")
+                cand_low = p.name.lower()
+                if "robot" in cand_low and not self._has_robot_context(lowered_all):
                     continue
-                if "robot" in p.name.lower() and not self._has_robot_context(lowered_all):
-                    continue
-                if sc >= max(3, (scored[0][0] // 4) if scored else 3):
+
+                if is_medical:
+                    if any(k in cand_low for k in ("bookstore", "e-commerce", "library", "retail")) and not _has_explicit_signals(("bookstore", "e-commerce", "sku", "shopping cart", "checkout", "isbn"), 2):
+                        continue
+                    if any(k in cand_low for k in ("education", "school", "college", "edtech", "learning", "event")) and not _has_explicit_signals(("student", "students", "university", "college", "curriculum", "syllabus", "classroom", "semester", "college fest"), 2):
+                        continue
+                    if any(k in cand_low for k in ("manufacturing", "industrial", "logistics", "fleet", "agriculture", "construction", "creative", "hospitality")):
+                        continue
+
+                if is_education:
+                    if any(k in cand_low for k in ("health", "hospital", "clinic")) and not _has_explicit_signals(("patient", "patients", "hospital", "clinic", "medical record", "prescription"), 2):
+                        continue
+                    if any(k in cand_low for k in ("bookstore", "e-commerce", "manufacturing", "logistics")) and not _has_explicit_signals(("warehouse", "freight", "sku", "ecommerce", "factory"), 2):
+                        continue
+
+                if is_retail or is_logistics:
+                    if any(k in cand_low for k in ("health", "hospital", "clinic")) and not _has_explicit_signals(("patient", "hospital", "clinic", "medical record"), 2):
+                        continue
+                    if any(k in cand_low for k in ("education", "school", "college", "edtech", "learning")) and not _has_explicit_signals(("student", "university", "college", "curriculum", "semester"), 2):
+                        continue
+
+                threshold = max(3, (scored[0][0] // 4) if scored else 3)
+                if sc >= threshold:
                     out.append(p)
                 if len(out) >= 3:
                     break
@@ -900,6 +967,8 @@ class RuleEngine:
             (r"\bmembers?\b|\bpatrons?\b", "Members"),
             (r"\bpatients?\b", "Patients"),
             (r"\bdoctors?\b|\bclinicians?\b", "Clinicians / Doctors"),
+            (r"\breceptionists?\b|\bfront\s+desk\b", "Receptionists"),
+            (r"\bnurses?\b|\bnursing\b", "Nurses"),
             (r"\bvendors?\b|\bsuppliers?\b|\bmerchants?\b", "Vendors / Suppliers"),
             (r"\bmanagers?\b|\bsupervisors?\b", "Managers / Supervisors"),
             (r"\banalysts?\b", "Analysts"),
@@ -940,7 +1009,8 @@ class RuleEngine:
                 "Campus Security",
                 "Safety Department",
             ],
-            "Healthcare & Clinical Systems": ["Compliance Officer", "Clinic Administrators", "IT Security"],
+            "Healthcare & Clinical Systems": ["Patients", "Doctors", "Receptionists", "Clinic Administrators"],
+            "Healthcare and Hospitals": ["Compliance Officer", "IT Security / Privacy Lead"],
             "FinTech & Payments": ["Finance & Reconciliation Lead", "Risk / Compliance Officer"],
             "Retail & Bookstore E-Commerce": ["Store Owner / Catalogue Manager", "Customer Support / Fulfillment Staff"],
             "Education & Learning Management": ["Faculty / Instructors", "Academic Administrators"],
@@ -1172,11 +1242,31 @@ class RuleEngine:
         lines = [line.strip(" \t•-*") for line in text.splitlines() if line.strip()]
         sentences: list[tuple[str, str]] = []
         sent_idx = 0
+        contrast_split_re = re.compile(
+            r",\s+(?:while|whereas)\s+"
+            r"(?=(?:the\s+)?[a-zA-Z][a-zA-Z\s/&-]{1,35}?\s+"
+            r"(?:should|must|can|will|may|need\s+to|needs\s+to|manage|manages|handle|handles|track|tracks|"
+            r"view|views|approve|approves|support|supports|process|processes|access|is|are)\b)",
+            flags=re.IGNORECASE,
+        )
         for line in lines:
             cleaned_line = re.sub(r"^\d+[\.\)]\s+", "", line).strip()
             parts = re.split(r"(?<=[.!?])\s+|;\s+", cleaned_line)
+            expanded_parts: list[str] = []
             for part in parts:
                 p = part.strip()
+                if not p:
+                    continue
+                sub_clauses = contrast_split_re.split(p)
+                for idx_c, sub in enumerate(sub_clauses):
+                    clean_sub = sub.strip()
+                    if idx_c > 0 and clean_sub:
+                        clean_sub = re.sub(r"^(?:while|whereas)\s+", "", clean_sub, flags=re.IGNORECASE).strip()
+                        if clean_sub:
+                            clean_sub = clean_sub[0].upper() + clean_sub[1:]
+                    if clean_sub:
+                        expanded_parts.append(clean_sub)
+            for p in expanded_parts:
                 if len(p) >= 10 and not cls._is_hint_or_meaningless(p):
                     sent_idx += 1
                     sentences.append((p, f"{source_label} · Sentence {sent_idx}"))
@@ -1317,7 +1407,7 @@ class RuleEngine:
             modal = match.group("modal").strip()
             actions_raw = match.group("actions").strip()
             parts = self._split_verb_phrases(actions_raw)
-            if len(parts) > 1:
+            if len(parts) > 1 and all(self._looks_like_clean_verb_phrase(p) for p in parts):
                 items: list[dict] = []
                 for action in parts:
                     atomic_desc = f"{actor} {modal} {action}."
@@ -1349,19 +1439,44 @@ class RuleEngine:
             }
         ]
 
-    @staticmethod
-    def _split_verb_phrases(actions_raw: str) -> list[str]:
-        # Split Oxford comma lists or "X and Y" verb phrases cleanly
+    _ACTION_VERB_START_RE = re.compile(
+        r"^(?:be\s+able\s+to|manage|create|view|track|book|schedule|register|process|handle|update|"
+        r"delete|edit|approve|reject|export|import|generate|send|receive|notify|monitor|configure|"
+        r"assign|verify|search|filter|browse|pay|checkout|access|upload|download|share|review|audit|"
+        r"sync|support|enable|allow|restrict|log|issue|dispense|order|deliver|cancel|reschedule|"
+        r"maintain|record|prescribe|check|collect|store|archive|escalate|alert|display|integrate)\b",
+        flags=re.IGNORECASE,
+    )
+
+    @classmethod
+    def _looks_like_clean_verb_phrase(cls, phrase: str) -> bool:
+        clean = phrase.strip().rstrip(".")
+        words = clean.split()
+        if len(words) < 2:
+            return False
+        if words[0].lower() in {"while", "whereas", "and", "or", "but", "although", "with", "for", "to"}:
+            return False
+        return bool(cls._ACTION_VERB_START_RE.match(clean))
+
+    @classmethod
+    def _split_verb_phrases(cls, actions_raw: str) -> list[str]:
+        # Split Oxford comma lists or "X and Y" verb phrases ONLY when the pieces are real independent verb clauses,
+        # never inside noun/adjective lists like "support online and cash payments" or "doctors, staff, departments".
+        if re.search(r"\b(?:while|whereas)\b", actions_raw, flags=re.IGNORECASE):
+            return [actions_raw]
         normalized = re.sub(r",\s*and\s+", ", ", actions_raw)
         comma_parts = [p.strip() for p in normalized.split(",") if p.strip()]
+        if len(comma_parts) > 1:
+            if not all(cls._looks_like_clean_verb_phrase(p) for p in comma_parts):
+                return [actions_raw]
+            return comma_parts
+
         expanded: list[str] = []
-        for part in comma_parts:
-            # Split "<verb1 ...> and <verb2 ...>" only when both sides look like verb phrases (>= 2 words each)
-            and_split = re.split(r"\s+and\s+", part)
-            if len(and_split) == 2 and all(len(s.split()) >= 2 for s in and_split):
-                expanded.extend(s.strip() for s in and_split)
-            else:
-                expanded.append(part)
+        and_split = re.split(r"\s+and\s+", actions_raw)
+        if len(and_split) == 2 and all(cls._looks_like_clean_verb_phrase(s) for s in and_split):
+            expanded.extend(s.strip() for s in and_split)
+        else:
+            expanded.append(actions_raw)
         return [p for p in expanded if len(p) >= 4]
 
     @staticmethod
@@ -1395,6 +1510,8 @@ class RuleEngine:
             ("student", "Students"),
             ("organizer", "Organizers"),
             ("admin", "Administrators"),
+            ("receptionist", "Receptionists"),
+            ("nurse", "Nurses"),
             ("patient", "Patients"),
             ("doctor", "Clinicians"),
             ("operator", "Operators"),
@@ -1851,10 +1968,15 @@ class RuleEngine:
                     continue
                 if dim in retail_only_dimensions and prof_idx > 0 and is_medical_primary:
                     continue
+                if dim in {"learning_activities", "assessment", "progress_tracking"} and (
+                    is_medical_primary
+                    or (prof_idx > 0 and not any(k in lowered for k in ("student", "course", "curriculum", "exam", "university", "college", "school")))
+                ):
+                    continue
 
                 if dim == "timeline" and target_timeline.strip():
                     continue
-                if dim == "budget" and budget_range.strip():
+                if dim == "budget" and any(ch.isdigit() for ch in budget_range):
                     continue
                 if dim == "tenancy" and not multi_org_signal:
                     continue
@@ -1942,7 +2064,7 @@ class RuleEngine:
                 [
                     "4–6 weeks MVP",
                     "8–12 weeks full launch",
-                    "Flexible target milestone (to be confirmed)",
+                    "Specific calendar date (enter exact deadline in notes)",
                 ],
                 "required_missing",
             ),
@@ -1983,8 +2105,9 @@ class RuleEngine:
                 "integration",
                 [
                     "Stripe (cards, ACH, webhooks & automated payouts)",
-                    "Adyen / Braintree / Square",
-                    "Free / invoice-only in Phase 1 (no online card processing)",
+                    "Razorpay (UPI, cards, wallets & local bank settlement)",
+                    "PayPal / Square checkout (cards & in-clinic POS)",
+                    "Free / counter-only in Phase 1 (no online card processing)",
                 ],
                 "required_missing",
             ),
@@ -2301,9 +2424,12 @@ class RuleEngine:
                 "Required scoping dimension was not covered in the initial request.",
                 "functional",
                 "medium",
-                f"Please clarify requirements for {dimension.replace('_', ' ')}.",
+                f"Please clarify exact rules, providers, and acceptance criteria for {dimension.replace('_', ' ')}.",
                 "scope",
-                ["Define for MVP", "Defer to Phase 2"],
+                [
+                    f"Include in Release 1 with concrete rules/provider specified in notes",
+                    f"Exclude from Release 1 (defer {dimension.replace('_', ' ')} to Phase 2)",
+                ],
                 "required_missing",
             ),
         )

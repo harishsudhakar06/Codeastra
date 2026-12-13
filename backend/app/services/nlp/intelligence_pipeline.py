@@ -699,6 +699,29 @@ class IntelligencePipeline:
             effort_note = "Not estimated (target schedule & budget guardrails unspecified)"
 
         deliverables: list[dict] = []
+
+        def _is_malformed_fragment(req: ExtractedRequirement) -> bool:
+            txt = f"{req.title} {req.description}".lower().strip()
+            if len((req.description or "").strip()) < 14:
+                return True
+            bad_phrases = (
+                "some decisions are not yet finalised",
+                "some decisions are not yet finalized",
+                "learning materials and curriculum format",
+                "test format and grading workflow",
+                "analyse requirements",
+                "analyze requirements",
+                "should while ",
+                "should cash ",
+                "should staff.",
+                "should online.",
+            )
+            if any(bp in txt for bp in bad_phrases):
+                return True
+            if re.match(r"^(?:while|whereas|and|or|but|it|they)\b", (req.title or "").lower()):
+                return True
+            return False
+
         eligible_reqs = [
             req
             for req in requirements
@@ -710,31 +733,37 @@ class IntelligencePipeline:
                 "budget_constraint",
                 "unresolved_decision",
                 "system_suggestion",
+                "missing_specification",
+                "conflict",
             }
+            and not _is_malformed_fragment(req)
         ]
 
         if not eligible_reqs:
             return []
 
-        def _tailored_acceptance(req: ExtractedRequirement) -> str:
-            low = f"{req.title} {req.description}".lower()
-            if "auth" in low or "login" in low or "role" in low or "access" in low:
-                return f"Role-based access controls enforce permissions for {req.stakeholder_role or 'stated user roles'}; unauthorized endpoints return HTTP 403 and pass automated integration tests."
+        def _tailored_acceptance(req_list: list[ExtractedRequirement], group_title: str) -> str:
+            low = " ".join(f"{r.title} {r.description}" for r in req_list).lower()
+            roles_used = ", ".join(dict.fromkeys(r.stakeholder_role for r in req_list if r.stakeholder_role)) or "authorized users"
+            if "auth" in low or "login" in low or "access" in low or "role" in low:
+                return f"Role-based access controls enforce strict boundaries for {roles_used}; unauthorized endpoints return HTTP 403 and pass automated integration tests."
             if "patient" in low and ("registr" in low or "intake" in low):
-                return "Patients can complete intake & registration records with validated identity fields and persistent storage."
+                return "Patients receive a unique Clinic Patient ID upon intake with phone/DOB duplicate prevention persisted in PostgreSQL."
+            if "appointment" in low or "booking" in low:
+                return "Appointment scheduling prevents overlapping double-bookings across doctors and updates availability in real time."
             if "registr" in low or "signup" in low or "enroll" in low:
-                return f"Eligible {req.stakeholder_role or 'users'} can complete registration cleanly with duplicate/capacity validation persisted in PostgreSQL."
+                return f"Eligible {roles_used} complete registration cleanly with duplicate/capacity validation persisted in PostgreSQL."
             if "inventory" in low or "stock" in low or "warehouse" in low:
                 return "Inventory counts update atomically across transactions with low-stock threshold tracking and audit trail."
+            if "payment" in low or "fee" in low or "invoice" in low or "billing" in low or "cash" in low:
+                return "Billing supports all confirmed payment modes idempotently with itemized receipts and daily ledger reconciliation."
+            if "doctor" in low or "staff" in low or "department" in low or "admin" in low:
+                return f"Authorized {roles_used} manage clinic schedules, departments, and operational records with validated permissions and integration test coverage."
             if "schedule" in low or "calendar" in low or "timetable" in low or "slot" in low:
                 return "Schedules render accurately with overlap/availability validation and persist updates immediately."
-            if "dashboard" in low or "admin" in low or "report" in low or "analytics" in low:
-                return f"Authorized {req.stakeholder_role or 'administrators'} view real-time domain metrics and manage workflows with integration test coverage."
-            if "responsive" in low or "mobile" in low or "desktop" in low or req.requirement_type == "platform":
+            if "responsive" in low or "mobile" in low or "desktop" in low or any(r.requirement_type == "platform" for r in req_list):
                 return "Core workflows render cleanly across desktop (>=1280px) and mobile (~375px) viewports without horizontal overflow."
-            if "payment" in low or "fee" in low or "invoice" in low or "billing" in low:
-                return "Financial/billing state transitions are atomic and idempotent, recording confirmed receipts cleanly."
-            return f"Functional behavior for '{req.title}' verified end-to-end via automated API/UI tests matching client acceptance criteria."
+            return f"All capabilities covered under '{group_title}' execute end-to-end with validated inputs, persistence, and automated regression tests."
 
         def _phase_for(req: ExtractedRequirement) -> str:
             if req.requirement_type == "security" or req.category == "security_compliance":
@@ -745,55 +774,74 @@ class IntelligencePipeline:
                 return req.module_area[:75]
             return "Core Functional Delivery"
 
-        # Identify foundational deliverables so downstream ones can declare genuine dependencies (not fake universal ones)
-        created_by_role_or_topic: list[tuple[str, str]] = []  # (code, topic_keywords)
-
-        for idx, req in enumerate(eligible_reqs, start=1):
-            code = f"DEL-{idx:03d}"
+        def _clean_group_key(req: ExtractedRequirement) -> tuple[str, str]:
+            phase = _phase_for(req)
             low = f"{req.title} {req.description}".lower()
-            role_prefix = f"{req.stakeholder_role}: " if req.stakeholder_role and not req.title.lower().startswith(req.stakeholder_role.lower()) else ""
-            title = f"{role_prefix}{req.title}".strip()
-            if title.lower().startswith("implement:"):
-                title = title[10:].strip()
-            if not title.lower().endswith(("module", "workflow", "portal", "capability", "support", "controls", "management", "system")):
-                deliv_title = f"Deliver {title}"
-            else:
-                deliv_title = title
+            if req.requirement_type == "platform" or req.category == "non_functional" and ("responsive" in low or "mobile" in low):
+                return phase, "Responsive Web & Cross-Device Support"
+            if getattr(req, "module_area", "") and req.module_area != "Core Functional Workflow":
+                mod = req.module_area.strip()
+                if not mod.lower().endswith(("module", "workflow", "portal", "support", "management", "operations", "control")):
+                    mod = f"{mod} Module"
+                return phase, mod
+            clean_t = req.title.strip().rstrip(".")
+            if clean_t.lower().startswith("implement:"):
+                clean_t = clean_t[10:].strip()
+            # Keep crisp noun-phrase module titles without awkward "Deliver Receptionists: While..." prefixes
+            if ":" in clean_t:
+                left, right = clean_t.split(":", 1)
+                right_clean = right.strip()
+                if len(right_clean.split()) >= 2:
+                    clean_t = f"{left.strip()} — {right_clean[:1].upper()}{right_clean[1:]}"
+            return phase, clean_t[:120]
 
-            # Infer real logical dependency from earlier deliverables if applicable
+        grouped_reqs: dict[tuple[str, str], list[ExtractedRequirement]] = {}
+        for req in eligible_reqs:
+            g_key = _clean_group_key(req)
+            grouped_reqs.setdefault(g_key, []).append(req)
+
+        created_by_role_or_topic: list[tuple[str, str]] = []
+        prio_rank = {"critical": 4, "high": 3, "medium": 2, "low": 1}
+
+        for idx, ((phase, group_title), req_group) in enumerate(grouped_reqs.items(), start=1):
+            code = f"DEL-{idx:03d}"
+            combined_low = " ".join(f"{r.title} {r.description}" for r in req_group).lower()
             deps: list[str] = []
             for prev_code, prev_kw in created_by_role_or_topic:
-                if ("registr" in low or "schedule" in low or "dashboard" in low) and any(
-                    k in prev_kw for k in ["event", "manage", "create"]
-                ):
+                if ("registr" in combined_low or "schedule" in combined_low or "dashboard" in combined_low or "appointment" in combined_low) and any(
+                    k in prev_kw for k in ["patient", "event", "create"]
+                ) and prev_code not in deps:
                     deps.append(prev_code)
-                elif ("organizer" in low or "admin" in low) and "auth" in prev_kw and "auth" not in low:
+                elif ("organizer" in combined_low or "admin" in combined_low) and "auth" in prev_kw and "auth" not in combined_low and prev_code not in deps:
                     deps.append(prev_code)
 
             dep_str = ", ".join(dict.fromkeys(deps)) if deps else "None (can be developed independently)"
-            prio_rationale = req.priority_rationale or f"Derived from {req.priority}-priority client-stated requirement."
+            highest_req = max(req_group, key=lambda r: prio_rank.get(r.priority, 2))
+            desc_parts = list(dict.fromkeys(r.description.strip() for r in req_group if r.description and r.description.strip()))
+            deliv_desc = " ".join(desc_parts)[:900]
+            prio_rationale = highest_req.priority_rationale or f"Derived from {highest_req.priority}-priority client-stated requirements."
 
             deliverables.append(
                 {
                     "code": code,
-                    "title": deliv_title[:250],
-                    "description": req.description,
-                    "phase": _phase_for(req),
-                    "priority": req.priority,
+                    "title": group_title[:250],
+                    "description": deliv_desc,
+                    "phase": phase,
+                    "priority": highest_req.priority,
                     "priority_rationale": prio_rationale,
-                    "acceptance_criteria": _tailored_acceptance(req),
+                    "acceptance_criteria": _tailored_acceptance(req_group, group_title),
                     "dependencies": dep_str,
                     "estimated_effort": effort_note,
                     "is_confirmed": False,
                     "approval_status": "proposed",
                     "source": "proposed_checklist",
                     "due_label": default_due,
-                    "linked_temp_id": req.temp_id,
-                    "linked_temp_ids": [req.temp_id],
+                    "linked_temp_id": req_group[0].temp_id,
+                    "linked_temp_ids": [r.temp_id for r in req_group],
                     "related_requirement_codes": [],
                 }
             )
-            created_by_role_or_topic.append((code, low))
+            created_by_role_or_topic.append((code, combined_low))
 
         # Verification gate deliverable tied only to generated deliverables
         if deliverables:

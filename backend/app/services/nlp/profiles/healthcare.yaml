@@ -181,3 +181,102 @@ decision_slots:
     contradiction_pairs:
       - ["no online payment", "stripe"]
       - ["cash only", "online checkout"]
+  - slot_name: patient_registration_identity
+    category: scope
+    priority: critical
+    trigger_keywords:
+      - patient
+      - registration
+      - intake
+      - onboarding
+    skip_if_keywords:
+      - national id
+      - abha
+      - phone otp
+      - duplicate detection
+    question_text: How should patient registration assign unique patient IDs and prevent duplicate patient records across visits?
+    reason: Duplicate patient records cause dangerous fragmented medical histories and billing mismatches.
+    options:
+      - Auto-generated Clinic Patient ID + phone number & DOB duplicate check
+      - National Health ID (ABHA / SSN) verification + clinic ID fallback
+      - Staff-verified registration at reception desk with ID photo scan
+  - slot_name: appointment_rules
+    category: scope
+    priority: high
+    trigger_keywords:
+      - appointment
+      - booking
+      - schedule
+      - doctor
+    skip_if_keywords:
+      - cancellation window
+      - no-show
+      - buffer minutes
+      - slot duration
+    question_text: What rules govern appointment slot duration, walk-in queues, rescheduling, and patient cancellations/no-shows?
+    reason: Doctors and receptionists need explicit queue and cancellation policies before calendar booking logic is built.
+    options:
+      - Fixed doctor slot durations + walk-in priority queue + 12h cancellation cutoff
+      - Variable consultation duration by visit type + automated SMS reminder & no-show flagging
+      - Receptionist-managed slots only (no self-service patient cancellation)
+  - slot_name: medical_record_privacy
+    category: compliance
+    priority: critical
+    trigger_keywords:
+      - medical record
+      - prescription
+      - clinical
+      - doctor
+      - patient
+    skip_if_keywords:
+      - retention period
+      - emergency override
+      - break-glass
+      - audit log
+    question_text: Who may view or edit clinical notes and prescriptions, what is the record retention period, and how is emergency break-glass access logged?
+    reason: Receptionists handle billing and scheduling, whereas clinical records require strict doctor-level access controls and emergency override auditing.
+    options:
+      - Doctors only for clinical notes/prescriptions; receptionists see scheduling & billing only + audited emergency override
+      - Attending doctor + authorized nursing staff with signed patient consent & 7-year retention
+      - Clinic-wide read for doctors within same branch + immutable view/export audit log
+  - slot_name: prescription_lab_workflow
+    category: scope
+    priority: high
+    trigger_keywords:
+      - prescription
+      - pharmacy
+      - lab
+      - laboratory
+      - report
+      - diagnostic
+    skip_if_keywords:
+      - e-prescription
+      - hl7
+      - lis
+      - pdf print
+    question_text: How should digital prescriptions, pharmacy dispensing, and lab/diagnostic test orders be handled?
+    reason: Determines whether the MVP issues printable digital PDFs/orders or connects directly to pharmacy inventory and external lab LIS APIs.
+    options:
+      - Printable/downloadable PDF e-prescriptions + manual lab order & PDF report upload
+      - Internal clinic pharmacy & in-house lab sample tracking linked to patient visit
+      - External pharmacy/diagnostic partner webhook integration (HL7 / REST API)
+  - slot_name: multi_branch_operations
+    category: architecture
+    priority: high
+    trigger_keywords:
+      - branch
+      - branches
+      - multi-branch
+      - multiple clinic
+      - departments
+      - scale
+    skip_if_keywords:
+      - shared patient database
+      - isolated branch
+      - single branch phase 1
+    question_text: If the clinic scales across multiple branches or departments, should patient records and doctors share a central database or stay isolated per branch?
+    reason: Multi-branch data isolation vs shared central records changes database tenancy, billing reconciliation, and reporting architecture.
+    options:
+      - Central shared patient & medical record database across branches with branch-scoped schedules & billing
+      - Single-branch launch in Release 1; multi-branch partitioning deferred to Phase 2
+      - Strictly separated branch databases with centralized administrator roll-up reports
