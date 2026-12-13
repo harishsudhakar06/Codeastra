@@ -22,6 +22,7 @@ import { IntelligenceScorePanel } from "../../components/CertaintyMeter";
 import { EmptyState } from "../../components/EmptyState";
 import { ExpertRecommendationCard, ReadinessAssessmentCard } from "../../components/ExpertRecommendationCard";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
+import { useAuth } from "../../context/AuthContext";
 import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { ProjectBrief, ProjectDetail, Requirement } from "../../types";
@@ -107,13 +108,16 @@ export function EditableProjectBriefPage() {
   const { projectId: routeId } = useParams();
   const navigate = useNavigate();
   const { t } = useI18n();
+  const { user } = useAuth();
   const {
     activeProjectId,
     projects,
     refreshWorkspace,
     technicalView,
+    setTechnicalView,
     isDeveloperAuthorized,
   } = useProjectWorkspace();
+  const isDemoAccount = (user?.email || "").toLowerCase() === "client@clarityflow.demo";
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
@@ -137,6 +141,7 @@ export function EditableProjectBriefPage() {
   const [exporting, setExporting] = useState(false);
   const [approving, setApproving] = useState(false);
   const [showApprovalConfirm, setShowApprovalConfirm] = useState(false);
+  const [handoverAfterApprove, setHandoverAfterApprove] = useState(false);
   const [ackUnresolved, setAckUnresolved] = useState(false);
   const [approvalNotes, setApprovalNotes] = useState("");
   const [expertBusy, setExpertBusy] = useState(false);
@@ -454,6 +459,14 @@ export function EditableProjectBriefPage() {
       setMessage(
         `Project Scope approved (Project v${approved.approved_project_version ?? updatedDetail.version ?? 1}, Brief v${approved.version}).`
       );
+      if (handoverAfterApprove) {
+        setHandoverAfterApprove(false);
+        if (updatedDetail.can_access_technical_view || isDeveloperAuthorized) {
+          setTechnicalView(true);
+          navigate(`/app/projects/${project.id}/developer-workspace`);
+          return;
+        }
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to approve project scope.");
     } finally {
@@ -1687,7 +1700,10 @@ export function EditableProjectBriefPage() {
             <button
               type="button"
               className="btn btn-secondary"
-              onClick={() => setShowApprovalConfirm(false)}
+              onClick={() => {
+                setShowApprovalConfirm(false);
+                setHandoverAfterApprove(false);
+              }}
               disabled={approving}
             >
               Cancel
@@ -1767,11 +1783,72 @@ export function EditableProjectBriefPage() {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => setShowApprovalConfirm(true)}
+              onClick={() => {
+                setHandoverAfterApprove(false);
+                setShowApprovalConfirm(true);
+              }}
             >
               <ShieldCheck size={16} />
               <span>Approve Project Scope</span>
             </button>
+          )}
+        </div>
+      </div>
+
+      {/* Prominent Customer -> Developer Handover Transition after Stage 5 */}
+      <div
+        className="card"
+        style={{
+          marginTop: 18,
+          background: "var(--accent-soft)",
+          border: "1px solid var(--accent)",
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 14,
+        }}
+      >
+        <div style={{ flex: 1, minWidth: 250 }}>
+          <h2 style={{ margin: 0, fontSize: "1.08rem", fontWeight: 700, color: "var(--text-primary)" }}>
+            Hand Over to Development
+          </h2>
+          <p style={{ margin: "4px 0 0", fontSize: "0.88rem", color: "var(--text-secondary)", lineHeight: 1.5 }}>
+            Your requirements have been analysed and organised. Review and approve the project scope before continuing to technical planning.
+          </p>
+          {inferredReqs.length > 0 && (
+            <div style={{ marginTop: 6, fontSize: "0.8rem", color: "#B45309" }}>
+              Note: {inferredReqs.length} inferred assumption(s) remain clearly marked and are not treated as confirmed requirements.
+            </div>
+          )}
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {!project.brief ? (
+            <span className="badge badge-neutral">Generate brief before handover</span>
+          ) : (isDeveloperAuthorized || project.can_access_technical_view || isDemoAccount) ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                if (!isScopeApproved && isOwner) {
+                  setHandoverAfterApprove(true);
+                  setShowApprovalConfirm(true);
+                } else {
+                  setTechnicalView(true);
+                  navigate(`/app/projects/${project.id}/developer-workspace`);
+                }
+              }}
+            >
+              <GitBranch size={16} />
+              <span>Hand Over to Development</span>
+              <ArrowRight size={15} />
+            </button>
+          ) : (
+            <Link to={`/app/projects/${project.id}/members`} className="btn btn-primary">
+              <GitBranch size={16} />
+              <span>Invite Developer for Technical Handover</span>
+              <ArrowRight size={15} />
+            </Link>
           )}
         </div>
       </div>

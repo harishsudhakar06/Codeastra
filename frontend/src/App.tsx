@@ -9,6 +9,7 @@ import { ClientDashboardPage } from "./pages/app/ClientDashboardPage";
 import { ClarificationCentrePage } from "./pages/app/ClarificationCentrePage";
 import { CreateProjectPage } from "./pages/app/CreateProjectPage";
 import { DeliverablesChecklistPage } from "./pages/app/DeliverablesChecklistPage";
+import { DeveloperWorkspacePage } from "./pages/app/DeveloperWorkspacePage";
 import { EditableProjectBriefPage } from "./pages/app/EditableProjectBriefPage";
 import { FinalReviewExportPage } from "./pages/app/FinalReviewExportPage";
 import { NotificationCentrePage } from "./pages/app/NotificationCentrePage";
@@ -44,7 +45,7 @@ function DeveloperRoute({ children }: { children: React.ReactNode }) {
   if (loadingProjects) return <div className="card">Checking developer workspace access...</div>;
   const hasDevAccess =
     ["developer", "team", "admin"].includes((user.role || "").toLowerCase()) ||
-    projects.some((p) => p.my_role === "developer");
+    projects.some((p) => p.my_role === "developer" || p.can_access_technical_view);
   if (!hasDevAccess) {
     return <Navigate to="/app/client-dashboard" replace />;
   }
@@ -131,6 +132,16 @@ export function App() {
                 <AppPage>
                   <DeveloperRoute>
                     <TeamDashboardPage />
+                  </DeveloperRoute>
+                </AppPage>
+              }
+            />
+            <Route
+              path="/app/projects/:projectId/developer-workspace"
+              element={
+                <AppPage>
+                  <DeveloperRoute>
+                    <DeveloperWorkspacePage />
                   </DeveloperRoute>
                 </AppPage>
               }

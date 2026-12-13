@@ -23,7 +23,7 @@ def seed_demo_data(db: Session) -> None:
     if not demo_client:
         demo_client = User(
             email="client@clarityflow.demo",
-            full_name="ClarityFlow Customer Demo",
+            full_name="ClarityFlow Demo",
             password_hash=hash_password("ClarityDemo123!"),
             role="client",
             organization="ClarityFlow Demo Sandbox",
@@ -42,19 +42,6 @@ def seed_demo_data(db: Session) -> None:
         )
         for lp in legacy_projects:
             db.delete(lp)
-
-    demo_dev = db.query(User).filter(User.email == "developer@clarityflow.demo").first()
-    if not demo_dev:
-        demo_dev = User(
-            email="developer@clarityflow.demo",
-            full_name="ClarityFlow Developer Demo",
-            password_hash=hash_password("ClarityDevDemo123!"),
-            role="developer",
-            organization="ClarityFlow Engineering Sandbox",
-            job_title="Software Architect",
-        )
-        db.add(demo_dev)
-        db.flush()
 
     db.commit()
 

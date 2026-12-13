@@ -145,11 +145,6 @@ export const api = {
       method: "POST",
     }),
 
-  demoDeveloperLogin: () =>
-    request<AuthTokenResponse>("/auth/demo-login-developer", {
-      method: "POST",
-    }),
-
   demoReset: () =>
     request<{ message: string; deleted_projects: number }>("/auth/demo-reset", {
       method: "POST",
@@ -630,6 +625,9 @@ export const api = {
 
   getHandoverPackage: (projectId: string) =>
     request<Record<string, unknown>>(`/projects/${projectId}/handover-package`),
+
+  getTechnicalWorkspace: (projectId: string) =>
+    request<Record<string, unknown>>(`/projects/${projectId}/technical-workspace`),
 
   listBriefRevisions: (projectId: string) =>
     request<ProjectBriefRevision[]>(`/projects/${projectId}/brief/revisions`),

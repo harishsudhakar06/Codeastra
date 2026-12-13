@@ -40,22 +40,13 @@ def demo_login(db: Session = Depends(get_db)) -> AuthTokenResponse:
     return AuthService._issue_session_token(db, demo_user)
 
 
-@router.post("/demo-login-developer", response_model=AuthTokenResponse, dependencies=[Depends(rate_limit("login", 20, 60))])
-def demo_login_developer(db: Session = Depends(get_db)) -> AuthTokenResponse:
-    seed_demo_data(db)
-    dev_user = db.query(User).filter(User.email == "developer@clarityflow.demo").first()
-    if not dev_user:
-        return AuthService.login(db, LoginRequest(email="developer@clarityflow.demo", password="ClarityDevDemo123!"))
-    return AuthService._issue_session_token(db, dev_user)
-
-
 @router.post("/demo-reset")
 def demo_reset(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    if (current_user.email or "").lower() not in {"client@clarityflow.demo", "developer@clarityflow.demo"}:
-        raise ForbiddenError("Demo reset is restricted to the official demo accounts.")
+    if (current_user.email or "").lower() != "client@clarityflow.demo":
+        raise ForbiddenError("Demo reset is restricted to the official ClarityFlow demo account.")
     counts = reset_demo_workspace(db, current_user)
     return {
         "message": "Demo workspace reset to a clean empty state (0 projects).",

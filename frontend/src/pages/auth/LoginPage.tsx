@@ -6,7 +6,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useI18n } from "../../context/LanguageContext";
 
 export function LoginPage() {
-  const { login, demoLogin, demoDeveloperLogin } = useAuth();
+  const { login, demoLogin } = useAuth();
   const { t } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
@@ -45,11 +45,11 @@ export function LoginPage() {
     }
   };
 
-  const handleDemoLogin = async (mode: "customer" | "developer") => {
+  const handleDemoLogin = async () => {
     setError("");
     setDemoBusy(true);
     try {
-      const demoUser = mode === "developer" ? await demoDeveloperLogin() : await demoLogin();
+      const demoUser = await demoLogin();
       navigateForUserRole(demoUser.role);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Demo login failed.");
@@ -126,30 +126,18 @@ export function LoginPage() {
               gap: 8,
             }}
           >
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={submitting || demoBusy}
-                onClick={() => void handleDemoLogin("customer")}
-              >
-                <Sparkles size={15} />
-                <span>{demoBusy ? "Signing in..." : "Try Customer Demo"}</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={submitting || demoBusy}
-                onClick={() => void handleDemoLogin("developer")}
-              >
-                <Sparkles size={15} />
-                <span>{demoBusy ? "Signing in..." : "Try Developer Demo"}</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ width: "100%" }}
+              disabled={submitting || demoBusy}
+              onClick={() => void handleDemoLogin()}
+            >
+              <Sparkles size={15} />
+              <span>{demoBusy ? "Signing in..." : "Demo Login (Full 5-Stage + Developer Handover)"}</span>
+            </button>
             <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", textAlign: "center" }}>
-              Customer: <span className="mono">client@clarityflow.demo</span> / <span className="mono">ClarityDemo123!</span>
-              {" · "}
-              Developer: <span className="mono">developer@clarityflow.demo</span> / <span className="mono">ClarityDevDemo123!</span>
+              Demo account: <span className="mono">client@clarityflow.demo</span> / <span className="mono">ClarityDemo123!</span>
             </div>
           </div>
 

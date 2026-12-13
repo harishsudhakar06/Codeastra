@@ -31,15 +31,50 @@ def test_complete_customer_developer_role_separation(
     cust_headers, cust_user = _auth(client, "cust_sep@example.com", "Customer One", extra_role="developer")
     other_cust_headers, _ = _auth(client, "other_cust@example.com", "Other Customer")
 
-    # 2. Demo Customer starts clean & Developer Demo is separate role
+    # 2. Single Judge Demo account starts clean in Customer Mode (second developer demo removed)
+    assert client.post("/api/v1/auth/demo-login-developer").status_code == 404
     demo_cust = client.post("/api/v1/auth/demo-login")
     assert demo_cust.status_code == 200
     assert demo_cust.json()["user"]["role"] == "client"
+    demo_headers = {"Authorization": f"Bearer {demo_cust.json()['access_token']}"}
+    assert client.get("/api/v1/projects", headers=demo_headers).json() == []
 
-    demo_dev = client.post("/api/v1/auth/demo-login-developer")
-    assert demo_dev.status_code == 200, demo_dev.text
-    assert demo_dev.json()["user"]["role"] == "developer"
-    demo_dev_headers = {"Authorization": f"Bearer {demo_dev.json()['access_token']}"}
+    # Demo user creates a project in Customer Mode; before Stage 5 brief exists (no analysis yet),
+    # /technical-workspace is strictly blocked (403)
+    demo_proj = client.post(
+        "/api/v1/projects",
+        headers=demo_headers,
+        json={"title": "Demo Clinic Portal", "domain": "Healthcare and Hospitals"},
+    ).json()
+    assert demo_proj["can_access_technical_view"] is False
+    assert client.get(f"/api/v1/projects/{demo_proj['id']}/technical-workspace", headers=demo_headers).status_code == 403
+
+    # Once demo user completes Stage 2 analysis (still before Stage 5 approval),
+    # Developer Handover remains locked (403)
+    client.post(
+        f"/api/v1/projects/{demo_proj['id']}/requests",
+        headers=demo_headers,
+        json={"raw_text": "Patients register and doctors manage appointments and billing."},
+    )
+    assert client.get(f"/api/v1/projects/{demo_proj['id']}/technical-workspace", headers=demo_headers).status_code == 403
+
+    # Once demo user explicitly approves Stage 5 Project Brief, Hand Over to Development unlocks on OWN demo project
+    demo_app = client.post(
+        f"/api/v1/projects/{demo_proj['id']}/brief/approve",
+        headers=demo_headers,
+        json={"acknowledged_unresolved": True, "approval_notes": "Demo handover ready"},
+    )
+    assert demo_app.status_code == 200, demo_app.text
+    assert client.get(f"/api/v1/projects/{demo_proj['id']}/technical-workspace", headers=demo_headers).status_code == 200
+
+    # Dedicated developer collaborator user (normal account promoted by invite/role)
+    from app.models.user import User
+    dev_headers, dev_user_dict = _auth(client, "dev_sep@example.com", "Lead Developer")
+    dev_db = db_session.query(User).filter(User.id == dev_user_dict["id"]).first()
+    assert dev_db is not None
+    dev_db.role = "developer"
+    db_session.commit()
+    demo_dev_headers = dev_headers
 
     # 3. Customer creates project & analyzes requirements
     proj = client.post(
@@ -72,9 +107,11 @@ def test_complete_customer_developer_role_separation(
     assert cust_detail["metrics_breakdown"] == {}
     assert cust_detail["budget_assessment"]["parameters_used"] == {}
 
-    # 5. Uninvited developer CANNOT access unrelated customer project (403)
+    # 5. Uninvited developer AND demo user CANNOT access unrelated customer project (403)
     assert client.get(f"/api/v1/projects/{pid}", headers=demo_dev_headers).status_code == 403
     assert client.get(f"/api/v1/projects/{pid}/technical-workspace", headers=demo_dev_headers).status_code == 403
+    assert client.get(f"/api/v1/projects/{pid}", headers=demo_headers).status_code == 403
+    assert client.get(f"/api/v1/projects/{pid}/technical-workspace", headers=demo_headers).status_code == 403
 
     # 6. Invite developer -> invited developer gains authorized technical access to THIS project only
     inv = client.post(

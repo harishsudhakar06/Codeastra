@@ -254,10 +254,24 @@ class ProjectService:
         }
 
     @staticmethod
+    def is_demo_user(user: User | None) -> bool:
+        return bool(user and (user.email or "").strip().lower() == "client@clarityflow.demo")
+
+    @staticmethod
     def is_developer_user(user: User | None, project: Project | None = None) -> bool:
         if user and (user.role or "").lower() in {"developer", "team", "admin"}:
             return True
         if project is not None and getattr(project, "_my_role", "") == "developer":
+            return True
+        # Single judge demo account can transition into Developer Mode strictly after Stage 5 brief approval
+        brief = getattr(project, "brief", None)
+        if (
+            ProjectService.is_demo_user(user)
+            and project is not None
+            and project.owner_id == user.id
+            and brief is not None
+            and (getattr(brief, "approved_at", None) is not None or bool(getattr(project, "brief_reviewed", False)))
+        ):
             return True
         return False
 

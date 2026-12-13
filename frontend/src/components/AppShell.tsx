@@ -1,10 +1,9 @@
 import {
   Bell,
-  CheckSquare,
   FileEdit,
   FilePlus2,
   FileText,
-  History,
+  GitBranch,
   LayoutDashboard,
   ListChecks,
   Lock,
@@ -48,12 +47,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [showDemoIntro, setShowDemoIntro] = useState(false);
   const [resettingDemo, setResettingDemo] = useState(false);
 
-  const isDemoAccount = ["client@clarityflow.demo", "developer@clarityflow.demo"].includes(
-    (user?.email || "").toLowerCase()
-  );
+  const isDemoAccount = (user?.email || "").toLowerCase() === "client@clarityflow.demo";
   const hasSharedDeveloperAccess =
     ["developer", "team", "admin"].includes((user?.role || "").toLowerCase()) ||
-    projects.some((p) => p.my_role === "developer");
+    projects.some((p) => p.my_role === "developer" || p.can_access_technical_view);
 
   useEffect(() => {
     if (
@@ -164,12 +161,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
               {hasSharedDeveloperAccess && (
                 <NavLink
-                  to="/app/team-dashboard"
+                  to={
+                    currentProjectId && activeProject?.can_access_technical_view
+                      ? `/app/projects/${currentProjectId}/developer-workspace`
+                      : "/app/team-dashboard"
+                  }
                   className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
                   onClick={closeMobile}
                 >
                   <span className="sidebar-link-main">
-                    <Users size={17} />
+                    <GitBranch size={17} />
                     <span>Developer Workspace</span>
                   </span>
                 </NavLink>
@@ -238,56 +239,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </NavLink>
                 );
               })}
-
-              {!activeProject || maxUnlocked < 3 ? (
-                <span
-                  className="sidebar-link"
-                  style={{ opacity: 0.45, cursor: "not-allowed" }}
-                  title="Complete Step 2 (Analyze Request) first"
-                >
-                  <span className="sidebar-link-main">
-                    <CheckSquare size={17} />
-                    <span>{t("sideDeliverablesCriteria")}</span>
-                  </span>
-                  <Lock size={13} aria-hidden="true" />
-                </span>
-              ) : (
-                <NavLink
-                  to={projectLink("deliverables", "/app/deliverables")}
-                  className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
-                  onClick={closeMobile}
-                >
-                  <span className="sidebar-link-main">
-                    <CheckSquare size={17} />
-                    <span>{t("sideDeliverablesCriteria")}</span>
-                  </span>
-                </NavLink>
-              )}
-
-              {!activeProject ? (
-                <span
-                  className="sidebar-link"
-                  style={{ opacity: 0.45, cursor: "not-allowed" }}
-                  title="Create or select a project first"
-                >
-                  <span className="sidebar-link-main">
-                    <History size={17} />
-                    <span>{t("sideVersionHistory")}</span>
-                  </span>
-                  <Lock size={13} aria-hidden="true" />
-                </span>
-              ) : (
-                <NavLink
-                  to={projectLink("history", "/app/history")}
-                  className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
-                  onClick={closeMobile}
-                >
-                  <span className="sidebar-link-main">
-                    <History size={17} />
-                    <span>{t("sideVersionHistory")}</span>
-                  </span>
-                </NavLink>
-              )}
             </div>
           </div>
 
@@ -425,19 +376,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <button
                   type="button"
-                  className={`btn btn-sm ${!technicalView ? "btn-primary" : "btn-ghost"}`}
+                  className={`btn btn-sm ${!technicalView && !location.pathname.includes("/developer-workspace") ? "btn-primary" : "btn-ghost"}`}
                   style={{ borderRadius: 0, minHeight: 34, padding: "4px 10px" }}
-                  onClick={() => setTechnicalView(false)}
+                  onClick={() => {
+                    setTechnicalView(false);
+                    if (location.pathname.includes("/developer-workspace") && currentProjectId) {
+                      navigate(`/app/projects/${currentProjectId}/brief`);
+                    }
+                  }}
                 >
-                  {t("customerViewLabel")}
+                  Customer Mode
                 </button>
                 <button
                   type="button"
-                  className={`btn btn-sm ${technicalView ? "btn-primary" : "btn-ghost"}`}
+                  className={`btn btn-sm ${technicalView || location.pathname.includes("/developer-workspace") ? "btn-primary" : "btn-ghost"}`}
                   style={{ borderRadius: 0, minHeight: 34, padding: "4px 10px" }}
-                  onClick={() => setTechnicalView(true)}
+                  onClick={() => {
+                    setTechnicalView(true);
+                    if (currentProjectId && activeProject?.can_access_technical_view) {
+                      navigate(`/app/projects/${currentProjectId}/developer-workspace`);
+                    }
+                  }}
                 >
-                  {t("technicalViewLabel")}
+                  Developer Mode
                 </button>
               </div>
             )}
