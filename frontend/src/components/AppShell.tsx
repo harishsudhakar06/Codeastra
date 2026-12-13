@@ -13,7 +13,6 @@ import {
   MessageSquareMore,
   Settings,
   Users,
-  X,
 } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -84,12 +83,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
           <button
             type="button"
-            className="btn btn-ghost mobile-only"
-            style={{ color: "#cbd5e1", padding: 4 }}
-            onClick={closeMobile}
-            aria-label="Close sidebar"
+            className="btn btn-ghost btn-sm"
+            style={{ color: "#e2e8f0", padding: "6px 8px", minHeight: 34 }}
+            onClick={handleToggleSidebar}
+            aria-label={t("toggleSidebarLabel")}
+            title={t("toggleSidebarLabel")}
           >
-            <X size={18} />
+            <Menu size={18} />
           </button>
         </div>
 
@@ -134,12 +134,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <div>
             <div className="sidebar-section-label">
-              {activeProject?.my_role === "developer"
+              {activeProject?.my_role === "developer" || technicalView
                 ? t("devWorkflowTag")
                 : `${t("custWorkflowTag")} · ${t("sideScopingJourney")}`}
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              {(activeProject?.my_role === "developer"
+              {(activeProject?.my_role === "developer" || technicalView
                 ? [
                     { stage: 3, label: t("devStep1"), to: projectLink("analysis", "/app/analysis"), icon: ListChecks },
                     { stage: 5, label: t("devStep2"), to: projectLink("deliverables", "/app/deliverables"), icon: CheckSquare },
@@ -427,6 +427,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Link>
           </div>
         </header>
+
+        {(technicalView || activeProject?.my_role === "developer") && (
+          <div
+            style={{
+              background: "var(--accent-soft)",
+              borderBottom: "1px solid var(--border-subtle)",
+              padding: "6px 24px",
+              fontSize: "0.78rem",
+              fontWeight: 600,
+              color: "var(--accent)",
+            }}
+          >
+            {t("techActiveStrip")}
+          </div>
+        )}
 
         <main className="app-content">{children}</main>
       </div>

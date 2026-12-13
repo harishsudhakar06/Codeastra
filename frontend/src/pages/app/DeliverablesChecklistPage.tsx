@@ -26,7 +26,7 @@ type DeliverableApprovalOption = Extract<
 export function DeliverablesChecklistPage() {
   const { projectId: routeId } = useParams();
   const { t, translateSystemText } = useI18n();
-  const { activeProjectId, projects, refreshWorkspace, syncProjectSummary } = useProjectWorkspace();
+  const { activeProjectId, projects, refreshWorkspace, syncProjectSummary, technicalView } = useProjectWorkspace();
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
@@ -500,7 +500,7 @@ export function DeliverablesChecklistPage() {
             <div style={{ display: "flex", alignItems: "flex-start", gap: 12, flex: 1, minWidth: 240 }}>
               <div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  {d.code && (
+                  {(technicalView || project.my_role === "developer") && d.code && (
                     <span className="mono" style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--text-muted)" }}>
                       {d.code}
                     </span>
@@ -530,7 +530,7 @@ export function DeliverablesChecklistPage() {
                     {d.description}
                   </p>
                 )}
-                {d.related_requirement_codes && d.related_requirement_codes.length > 0 && (
+                {(technicalView || project.my_role === "developer") && d.related_requirement_codes && d.related_requirement_codes.length > 0 && (
                   <div style={{ marginTop: 4, fontSize: "0.78rem", color: "var(--text-muted)" }}>
                     <strong>Linked Requirements:</strong>{" "}
                     <span className="mono">{d.related_requirement_codes.join(", ")}</span>
@@ -545,12 +545,12 @@ export function DeliverablesChecklistPage() {
                     <span className="badge badge-missing">Needs criteria</span>
                   </div>
                 )}
-                {d.dependencies && (
+                {(technicalView || project.my_role === "developer") && d.dependencies && (
                   <div style={{ marginTop: 2, fontSize: "0.8rem", color: "var(--text-muted)" }}>
                     <strong>Dependencies:</strong> {d.dependencies}
                   </div>
                 )}
-                {d.estimated_effort && (
+                {(technicalView || project.my_role === "developer") && d.estimated_effort && (
                   <div style={{ marginTop: 2, fontSize: "0.78rem", color: "var(--text-muted)" }}>
                     <strong>Effort Basis:</strong> {d.estimated_effort}
                   </div>
@@ -776,27 +776,27 @@ export function DeliverablesChecklistPage() {
         }}
       >
         <div className="card card-compact" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>Proposed</span>
+          <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>{t("delivProposed")}</span>
           <span className="mono badge badge-missing">{proposedCount}</span>
         </div>
         <div className="card card-compact" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>Approved</span>
+          <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>{t("delivApproved")}</span>
           <span className="mono badge badge-confirmed">{approvedCount}</span>
         </div>
         <div className="card card-compact" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>Deferred</span>
+          <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>{t("delivDeferred")}</span>
           <span className="mono badge badge-unresolved">{deferredCount}</span>
         </div>
         <div className="card card-compact" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>Rejected</span>
+          <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>{t("delivRejected")}</span>
           <span className="mono badge badge-conflicting">{rejectedCount}</span>
         </div>
         <div className="card card-compact" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>Completed</span>
+          <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>{t("delivCompleted")}</span>
           <span className="mono badge badge-neutral">{completedCount}</span>
         </div>
         <div className="card card-compact" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>Verified</span>
+          <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>{t("delivVerified")}</span>
           <span className="mono badge badge-confirmed">{verifiedCount}</span>
         </div>
       </div>

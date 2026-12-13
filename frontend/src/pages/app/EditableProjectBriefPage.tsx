@@ -100,7 +100,7 @@ const BRIEF_SECTIONS: BriefSectionMeta[] = [
 export function EditableProjectBriefPage() {
   const { projectId: routeId } = useParams();
   const { t } = useI18n();
-  const { activeProjectId, projects, refreshWorkspace } = useProjectWorkspace();
+  const { activeProjectId, projects, refreshWorkspace, technicalView } = useProjectWorkspace();
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
@@ -431,7 +431,7 @@ export function EditableProjectBriefPage() {
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <h1 className="page-title">{t("briefPageTitle")}</h1>
             <span className={`badge ${project.brief_reviewed ? "badge-confirmed" : "badge-unresolved"}`}>
-              {project.brief_reviewed ? "Approved" : "Draft"}
+              {project.brief_reviewed ? t("briefApprovedBadge") : t("briefDraftBadge")}
             </span>
           </div>
           <p className="page-subtitle">
@@ -477,7 +477,7 @@ export function EditableProjectBriefPage() {
             onClick={handleDownloadMarkdown}
           >
             <FileDown size={14} />
-            <span>Download Markdown</span>
+            <span>{t("briefDownloadMd")}</span>
           </button>
           <button
             type="button"
@@ -500,26 +500,28 @@ export function EditableProjectBriefPage() {
         customNeedsReview="Review or edit brief groups below, download the full 12-section PDF anytime, or inspect the Sign-Off summary."
       />
 
-      <div className="card card-compact" style={{ marginBottom: 20 }}>
-        <IntelligenceScorePanel
-          extractionConfidence={project.extraction_confidence}
-          requirementCompleteness={project.requirement_completeness}
-          conflictSeverity={project.conflict_severity}
-          conflictCount={project.conflict_count}
-          riskCount={project.risk_count}
-          riskSeverity={project.risk_severity}
-          clarificationProgress={project.clarification_progress}
-          deliverableApprovalProgress={project.deliverable_approval_progress}
-          certaintyScore={project.certainty_score}
-          certaintyExplanation={project.certainty_explanation}
-          metricsBreakdown={project.metrics_breakdown}
-          pendingQuestionsCount={project.pending_questions_count}
-          deferredQuestionsCount={project.deferred_questions_count}
-          answeredQuestionsCount={
-            project.clarifications.filter((q) => q.status === "answered").length
-          }
-        />
-      </div>
+      {(technicalView || project.my_role === "developer") && (
+        <div className="card card-compact" style={{ marginBottom: 20 }}>
+          <IntelligenceScorePanel
+            extractionConfidence={project.extraction_confidence}
+            requirementCompleteness={project.requirement_completeness}
+            conflictSeverity={project.conflict_severity}
+            conflictCount={project.conflict_count}
+            riskCount={project.risk_count}
+            riskSeverity={project.risk_severity}
+            clarificationProgress={project.clarification_progress}
+            deliverableApprovalProgress={project.deliverable_approval_progress}
+            certaintyScore={project.certainty_score}
+            certaintyExplanation={project.certainty_explanation}
+            metricsBreakdown={project.metrics_breakdown}
+            pendingQuestionsCount={project.pending_questions_count}
+            deferredQuestionsCount={project.deferred_questions_count}
+            answeredQuestionsCount={
+              project.clarifications.filter((q) => q.status === "answered").length
+            }
+          />
+        </div>
+      )}
 
       {showRevisions && (
         <div className="card card-compact" style={{ marginBottom: 20 }}>
@@ -575,13 +577,14 @@ export function EditableProjectBriefPage() {
               padding: "0 4px",
             }}
           >
-            Structured Brief Sections
+            {t("briefSidebarHeading")}
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             {BRIEF_SECTIONS.map((sec, idx) => {
               const active = idx === activeIndex;
               const edited = isSectionEdited(sec.key);
+              const secTitle = t(`briefSec${sec.number}` as any) || sec.label;
 
               return (
                 <button
@@ -594,7 +597,7 @@ export function EditableProjectBriefPage() {
                     <span className="mono" style={{ marginRight: 6, fontSize: "0.75rem" }}>
                       {sec.number}.
                     </span>
-                    {sec.label}
+                    {secTitle}
                   </span>
                   {edited && (
                     <span className="badge badge-ambiguous" style={{ fontSize: "0.68rem" }}>
@@ -626,7 +629,7 @@ export function EditableProjectBriefPage() {
                 SECTION {activeSection.number} OF 8
               </div>
               <h2 style={{ margin: "2px 0 4px", fontSize: "1.15rem", fontWeight: 700 }}>
-                {activeSection.label}
+                {t(`briefSec${activeSection.number}` as any) || activeSection.label}
               </h2>
               <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--text-secondary)" }}>
                 {activeSection.helper}
@@ -717,7 +720,7 @@ export function EditableProjectBriefPage() {
                 onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
               >
                 <ArrowLeft size={14} />
-                <span>Previous Section</span>
+                <span>{t("briefPrevSec")}</span>
               </button>
               <button
                 type="button"
@@ -727,7 +730,7 @@ export function EditableProjectBriefPage() {
                   setActiveIndex((i) => Math.min(BRIEF_SECTIONS.length - 1, i + 1))
                 }
               >
-                <span>Next Section</span>
+                <span>{t("briefNextSec")}</span>
                 <ArrowRight size={14} />
               </button>
             </div>
@@ -735,11 +738,11 @@ export function EditableProjectBriefPage() {
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleCopy()}>
                 <Copy size={14} />
-                <span>Copy Brief</span>
+                <span>{t("briefCopyBtn")}</span>
               </button>
               <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
                 <Save size={14} />
-                <span>{saving ? "Saving..." : "Save Revision"}</span>
+                <span>{saving ? "..." : t("briefSaveRevBtn")}</span>
               </button>
             </div>
           </div>

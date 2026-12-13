@@ -1,5 +1,7 @@
 import { ArrowRight, Eye } from "lucide-react";
 import React, { useMemo } from "react";
+import { useI18n } from "../context/LanguageContext";
+import { useProjectWorkspace } from "../context/ProjectContext";
 import type { ProjectDetail, Requirement } from "../types";
 
 type SketchKind =
@@ -219,6 +221,8 @@ function SketchWireframeSvg({ kind, title }: { kind: SketchKind; title: string }
 }
 
 export function SystemVisualsPanel({ project }: { project: ProjectDetail }) {
+  const { t } = useI18n();
+  const { technicalView } = useProjectWorkspace();
   const { sketches, flowSteps } = useMemo(() => {
     const activeReqs = (project.requirements || []).filter(
       (r) => (r.approval_status || "") !== "rejected" && r.status !== "suggested"
@@ -268,14 +272,14 @@ export function SystemVisualsPanel({ project }: { project: ProjectDetail }) {
           <Eye size={18} style={{ color: "var(--accent)" }} />
           <div>
             <h2 className="card-title" style={{ margin: 0 }}>
-              How your system could look
+              {t("visTitle")}
             </h2>
             <p style={{ margin: "2px 0 0", fontSize: "0.82rem", color: "var(--text-secondary)" }}>
-              Screen sketches &amp; user flow derived strictly from your active requirements (updates live when requirements change).
+              {t("visSubtitle")}
             </p>
           </div>
         </div>
-        <span className="badge badge-suggested">Illustration, not final design</span>
+        <span className="badge badge-suggested">{t("visNotFinal")}</span>
       </div>
 
       {/* User-flow diagram */}
@@ -295,7 +299,7 @@ export function SystemVisualsPanel({ project }: { project: ProjectDetail }) {
         }}
       >
         <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--accent)" }}>
-          USER FLOW:
+          {t("visFlowHeading")}:
         </span>
         {flowSteps.map((st, idx) => (
           <React.Fragment key={st}>
@@ -335,7 +339,9 @@ export function SystemVisualsPanel({ project }: { project: ProjectDetail }) {
             </div>
             <div style={{ fontSize: "0.76rem", color: "var(--text-muted)" }}>
               <strong>Based on:</strong>{" "}
-              {sk.linkedReqs.map((r) => `${r.code} (${r.title})`).join("; ")}
+              {sk.linkedReqs
+                .map((r) => (technicalView || project.my_role === "developer" ? `${r.code} (${r.title})` : r.title))
+                .join("; ")}
             </div>
           </div>
         ))}

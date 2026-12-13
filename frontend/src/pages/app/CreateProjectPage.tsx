@@ -32,7 +32,7 @@ export function CreateProjectPage() {
   const { projectId } = useParams();
   const { user } = useAuth();
   const { t, translateDomain } = useI18n();
-  const { projects, refreshWorkspace, setActiveProjectId, syncProjectSummary } = useProjectWorkspace();
+  const { projects, refreshWorkspace, setActiveProjectId, syncProjectSummary, technicalView } = useProjectWorkspace();
   const navigate = useNavigate();
 
   const existingProject: ProjectSummary | null = projectId
@@ -391,7 +391,7 @@ export function CreateProjectPage() {
                   </div>
                 )}
 
-                {showOptional && (
+                {(showOptional || technicalView) && (
                   <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border-subtle)" }}>
                     <div className="form-two-col">
                       <div className="field">
@@ -475,6 +475,39 @@ export function CreateProjectPage() {
                         onChange={(e) => setSummary(e.target.value)}
                       />
                     </div>
+                  </div>
+                )}
+
+                {technicalView && (
+                  <div
+                    className="card card-compact"
+                    style={{
+                      marginTop: 14,
+                      background: "var(--bg-page)",
+                      border: "1px solid var(--accent)",
+                    }}
+                  >
+                    <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--accent)", marginBottom: 6 }}>
+                      TECHNICAL DOMAIN PROFILE &amp; RULE ENGINE CONFIG
+                    </div>
+                    {(() => {
+                      const prof = domainCatalog.find((d) => d.name === domain);
+                      return (
+                        <div style={{ display: "grid", gap: 4, fontSize: "0.82rem", color: "var(--text-secondary)" }}>
+                          <div>
+                            <strong>Selected Rule Profile:</strong> <span className="mono">{domain}</span>
+                          </div>
+                          <div>
+                            <strong>Default Modules:</strong>{" "}
+                            {prof?.modules?.length ? prof.modules.join(", ") : "Core Scoping & Clarifications"}
+                          </div>
+                          <div>
+                            <strong>Pre-mapped Stakeholder Roles:</strong>{" "}
+                            {prof?.default_roles?.length ? prof.default_roles.join(", ") : "Owner, Staff, Admin"}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
 

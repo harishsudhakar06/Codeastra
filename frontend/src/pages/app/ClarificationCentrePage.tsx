@@ -464,6 +464,15 @@ export function ClarificationCentrePage() {
     const topic = classifyTopic(q);
     const customOpen = Boolean(showCustomField[q.id] || custom.trim() || !q.options?.length);
 
+    const topicLabelMap: Record<DecisionTopic, string> = {
+      People: t("clarTopicPeople"),
+      "Daily work": t("clarTopicDaily"),
+      Money: t("clarTopicMoney"),
+      "Safety and privacy": t("clarTopicSafety"),
+      Timeline: t("clarTopicTimeline"),
+    };
+    const topicLabel = topicLabelMap[topic] || topic;
+
     return (
       <div key={q.id} className="card">
         <div
@@ -477,7 +486,7 @@ export function ClarificationCentrePage() {
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <span className="badge badge-neutral">{topic}</span>
+            <span className="badge badge-neutral">{topicLabel}</span>
             {(technicalView || project.my_role === "developer") && (
               <>
                 <PriorityBadge priority={q.priority} />
@@ -512,7 +521,7 @@ export function ClarificationCentrePage() {
               color: "var(--text-secondary)",
             }}
           >
-            <strong>Why we ask:</strong> {q.reason}
+            <strong>{t("clarWhyWeAsk")}</strong> {q.reason}
           </p>
         )}
 
@@ -603,7 +612,7 @@ export function ClarificationCentrePage() {
                 }}
               >
                 <Edit3 size={15} style={{ color: "var(--accent)" }} />
-                <span>Something else (write your own answer)</span>
+                <span>{t("clarSomethingElse")}</span>
               </button>
             </div>
           </div>
@@ -636,7 +645,7 @@ export function ClarificationCentrePage() {
                 onClick={() => setGuidedIndex((i) => Math.max(0, i - 1))}
               >
                 <ChevronLeft size={14} />
-                <span>Back</span>
+                <span>{t("wfBack")}</span>
               </button>
             )}
             <button
@@ -646,7 +655,7 @@ export function ClarificationCentrePage() {
               onClick={() => void handleAnswer(q, "defer")}
               title="Keep this listed as open in your Project Brief without blocking progress"
             >
-              {isBusy ? "Saving..." : "Not sure yet"}
+              {isBusy ? "..." : t("clarNotSureYet")}
             </button>
           </div>
           <button
@@ -655,7 +664,7 @@ export function ClarificationCentrePage() {
             disabled={isBusy || (!chosen && !custom.trim())}
             onClick={() => void handleAnswer(q, "answer")}
           >
-            <span>{isBusy ? "Saving..." : isRevisiting ? "Save Updated Answer" : "Next & Save"}</span>
+            <span>{isBusy ? "..." : isRevisiting ? t("clarSaveUpdated") : t("clarNextSave")}</span>
             <ChevronRight size={14} />
           </button>
         </div>
@@ -735,7 +744,7 @@ export function ClarificationCentrePage() {
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: "0.875rem", fontWeight: 600 }}>
             <CheckCircle2 size={16} color="#047857" />
-            Answered / Approved
+            {t("clarAnsweredLabel")}
           </span>
           <span className="mono badge badge-confirmed">{answered.length}</span>
         </div>
@@ -745,7 +754,7 @@ export function ClarificationCentrePage() {
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: "0.875rem", fontWeight: 600 }}>
             <HelpCircle size={16} color="#B45309" />
-            Unanswered (Pending)
+            {t("clarUnansweredLabel")}
           </span>
           <span className="mono badge badge-missing">{unresolvedPendingCount}</span>
         </div>
@@ -755,7 +764,7 @@ export function ClarificationCentrePage() {
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: "0.875rem", fontWeight: 600 }}>
             <Clock size={16} color="#475569" />
-            Deferred / Unresolved
+            {t("clarDeferredLabel")}
           </span>
           <span className="mono badge badge-unresolved">{deferred.length}</span>
         </div>
@@ -794,7 +803,7 @@ export function ClarificationCentrePage() {
       )}
 
       <h2 style={{ fontSize: "1.05rem", fontWeight: 700, marginBottom: 12 }}>
-        Unanswered Questions ({pending.length})
+        {t("clarUnansweredHeading")} ({pending.length})
       </h2>
 
       {/* Simple View Switcher */}
@@ -819,7 +828,7 @@ export function ClarificationCentrePage() {
               onClick={() => void handleModeChange("guided")}
             >
               <HelpCircle size={13} />
-              <span>One-by-One</span>
+              <span>{t("clarModeOneByOne")}</span>
             </button>
             <button
               type="button"
@@ -828,7 +837,7 @@ export function ClarificationCentrePage() {
               onClick={() => void handleModeChange("quick")}
             >
               <Zap size={13} />
-              <span>All Questions (Batch)</span>
+              <span>{t("clarModeBatch")}</span>
             </button>
             <button
               type="button"
@@ -837,7 +846,7 @@ export function ClarificationCentrePage() {
               onClick={() => void handleModeChange("autonomous")}
             >
               <Sparkles size={13} />
-              <span>Essential Only</span>
+              <span>{t("clarModeEssential")}</span>
             </button>
           </div>
         </div>
@@ -938,7 +947,7 @@ export function ClarificationCentrePage() {
         <div>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
             <span className="badge badge-client_selected">
-              Set {currentSetIndex + 1} of {totalSets} · Question {safeGuidedIndex + 1} of {pending.length} · about {estimatedMinutesLeft} min left
+              {t("clarSetWord")} {currentSetIndex + 1} {t("ofWord")} {totalSets} · {t("clarQuestionWord")} {safeGuidedIndex + 1} {t("ofWord")} {pending.length} · ~{estimatedMinutesLeft} {t("clarMinLeft")}
             </span>
             <div style={{ display: "flex", gap: 8 }}>
               <button
@@ -948,7 +957,7 @@ export function ClarificationCentrePage() {
                 onClick={() => setGuidedIndex((i) => Math.max(0, i - 1))}
               >
                 <ChevronLeft size={14} />
-                <span>Back</span>
+                <span>{t("wfBack")}</span>
               </button>
               <button
                 type="button"
@@ -956,7 +965,7 @@ export function ClarificationCentrePage() {
                 disabled={safeGuidedIndex >= pending.length - 1}
                 onClick={() => setGuidedIndex((i) => Math.min(pending.length - 1, i + 1))}
               >
-                <span>Skip forward</span>
+                <span>{t("clarSkipForward")}</span>
                 <ChevronRight size={14} />
               </button>
             </div>
@@ -1020,11 +1029,11 @@ export function ClarificationCentrePage() {
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
             <FileText size={16} style={{ color: "var(--accent)" }} />
             <h3 style={{ margin: 0, fontSize: "0.98rem", fontWeight: 700 }}>
-              Your brief is growing
+              {t("clarGrowingTitle")}
             </h3>
           </div>
           <p style={{ margin: "0 0 10px", fontSize: "0.8rem", color: "var(--text-secondary)" }}>
-            Every answer immediately updates your structured project brief ({project.confirmed_count} confirmed scope, {answered.length} decisions added, {deferred.length} open).
+            {t("clarGrowingDesc")} ({project.confirmed_count} {t("statusConfirmed")}, {answered.length} {t("clarAnsweredLabel")}, {deferred.length} {t("clarDeferredLabel")}).
           </p>
           {answered.length === 0 ? (
             <div style={{ fontSize: "0.8rem", color: "var(--text-muted)", fontStyle: "italic" }}>
@@ -1059,7 +1068,7 @@ export function ClarificationCentrePage() {
             className="btn btn-secondary btn-sm"
             style={{ marginTop: 12, width: "100%", justifyContent: "center" }}
           >
-            Preview Full Brief
+            {t("clarPreviewBrief")}
           </Link>
         </aside>
       </div>
@@ -1067,7 +1076,7 @@ export function ClarificationCentrePage() {
       {(answered.length > 0 || deferred.length > 0) && (
         <div>
           <h2 style={{ fontSize: "1.05rem", fontWeight: 700, marginBottom: 12 }}>
-            Recorded Decisions &amp; Deferred Items ({answered.length + deferred.length})
+            {t("clarRecordedTitle")} ({answered.length + deferred.length})
           </h2>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {[...answered, ...deferred].map((q) => {
@@ -1102,7 +1111,7 @@ export function ClarificationCentrePage() {
                         aria-label={`Revisit answer for ${q.question_text}`}
                       >
                         <Edit3 size={13} />
-                        <span>Revisit</span>
+                        <span>{t("clarRevisit")}</span>
                       </button>
                     </div>
                   </div>
