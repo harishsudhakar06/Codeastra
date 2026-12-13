@@ -369,6 +369,11 @@ class BriefSyncResolveRequest(BaseModel):
     resolution: Literal["accept_system", "keep_manual"]
 
 
+class BriefApproveRequest(BaseModel):
+    acknowledged_unresolved: bool = True
+    approval_notes: str = Field(default="", max_length=600)
+
+
 class ProjectBriefResponse(BaseModel):
     id: str
     project_id: str
@@ -384,6 +389,11 @@ class ProjectBriefResponse(BaseModel):
     manual_edited_sections: list[str] = []
     pending_sync_updates: dict = {}
     autosaved_at: datetime | None = None
+    approved_at: datetime | None = None
+    approved_by_id: str | None = None
+    approved_by_name: str = ""
+    approved_project_version: int | None = None
+    approved_scope_snapshot: dict = {}
     version: int
     last_edited_by_id: str | None
     updated_at: datetime

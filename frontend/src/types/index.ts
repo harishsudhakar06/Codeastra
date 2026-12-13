@@ -380,6 +380,18 @@ export interface ProjectBrief {
   manual_edited_sections?: string[];
   pending_sync_updates?: Record<string, string>;
   autosaved_at?: string | null;
+  approved_at?: string | null;
+  approved_by_id?: string | null;
+  approved_by_name?: string;
+  approved_project_version?: number | null;
+  approved_scope_snapshot?: {
+    confirmed_requirements_count?: number;
+    total_requirements_count?: number;
+    unresolved_questions_at_approval?: Array<{ id?: string; question?: string; status?: string }>;
+    open_issues_at_approval?: Array<{ code?: string; title?: string; status?: string }>;
+    approval_notes?: string;
+    approved_by_email?: string;
+  };
   version: number;
   last_edited_by_id: string | null;
   updated_at: string;

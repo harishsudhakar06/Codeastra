@@ -242,7 +242,7 @@ export function ProjectRequestInputPage() {
     }
   };
 
-  const runSubmitAnalysis = async () => {
+  const runSubmitAnalysis = async (navigateToStep3 = false) => {
     if (analyzing) return;
     setError("");
     setResult(null);
@@ -269,6 +269,15 @@ export function ProjectRequestInputPage() {
       const valid = res.extracted_count > 0 && updated.requirements.length > 0;
       setResult(res);
       setAssessmentReady(valid);
+      if (valid && navigateToStep3) {
+        try {
+          await api.updateWorkflowStage(projectId, 3);
+        } catch {
+          // Proceed cleanly if Step 3 is already unlocked
+        }
+        navigate(`/app/projects/${projectId}/analysis`);
+        return;
+      }
     } catch (err) {
       setAssessmentReady(false);
       setError(err instanceof Error ? err.message : "Analysis failed. Please try again.");
@@ -305,7 +314,7 @@ export function ProjectRequestInputPage() {
       return;
     }
 
-    await runSubmitAnalysis();
+    await runSubmitAnalysis(true);
   };
 
   const latestAnalyzedText = project?.requests?.[0]?.raw_text?.trim() || "";
@@ -361,14 +370,42 @@ export function ProjectRequestInputPage() {
           <div>
             <button
               type="button"
-              className="btn btn-primary btn-sm"
+              className="btn btn-primary"
               disabled={!effectiveAssessmentReady}
               onClick={() => void handleReviewAssessment()}
             >
-              <span>Review Analysis</span>
-              <ArrowRight size={14} />
+              <span>Continue to Step 3: Review Analysis</span>
+              <ArrowRight size={15} />
             </button>
           </div>
+        </div>
+      )}
+
+      {!result && effectiveAssessmentReady && (
+        <div
+          className="card card-compact"
+          style={{
+            marginBottom: 14,
+            background: "var(--accent-soft)",
+            border: "1px solid var(--accent)",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 10,
+          }}
+        >
+          <span style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--text-primary)" }}>
+            Requirements already analyzed ({project?.requirements.length ?? 0} items). Edit below or continue to Step 3.
+          </span>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => void handleReviewAssessment()}
+          >
+            <span>Continue to Step 3: Review Analysis</span>
+            <ArrowRight size={14} />
+          </button>
         </div>
       )}
 
@@ -538,7 +575,7 @@ export function ProjectRequestInputPage() {
                   </div>
                 </div>
 
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 16 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginTop: 16 }}>
                   <Link
                     to={project ? `/app/projects/${project.id}/setup` : "/app/projects/new"}
                     className="btn btn-secondary"
@@ -546,20 +583,56 @@ export function ProjectRequestInputPage() {
                     <ArrowLeft size={15} />
                     <span>{t("wfBack")}</span>
                   </Link>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => {
-                      if (rawText.trim().length < 15) {
-                        setError("Please write at least 15 characters describing what you need.");
-                        return;
-                      }
-                      setError("");
-                      setInputStep(2);
-                    }}
-                  >
-                    {t("reqNextDetailsBtn")}
-                  </button>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={analyzing || previewing}
+                      onClick={() => {
+                        if (rawText.trim().length < 15) {
+                          setError("Please write at least 15 characters describing what you need.");
+                          return;
+                        }
+                        setError("");
+                        setInputStep(2);
+                      }}
+                    >
+                      <span>{t("reqNextDetailsBtn")}</span>
+                    </button>
+                    {effectiveAssessmentReady ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={loading}
+                        onClick={() => void handleReviewAssessment()}
+                      >
+                        <span>Continue to Step 3: Review Analysis</span>
+                        <ArrowRight size={16} />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={analyzing || previewing || loading}
+                        onClick={() => {
+                          if (rawText.trim().length < 15) {
+                            setError("Please write at least 15 characters describing what you need.");
+                            return;
+                          }
+                          if (project && project.requests.length > 0 && !previewReport) {
+                            setInputStep(2);
+                            void handlePreviewChanges();
+                            return;
+                          }
+                          void runSubmitAnalysis(true);
+                        }}
+                      >
+                        <Sparkles size={15} />
+                        <span>{analyzing ? analysisPhase || t("reqBtnAnalyzing") : "Analyze & Continue to Step 3"}</span>
+                        <ArrowRight size={15} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </>
             )}
@@ -719,7 +792,7 @@ export function ProjectRequestInputPage() {
                       <button
                         type="button"
                         className="btn btn-primary btn-sm"
-                        onClick={() => void runSubmitAnalysis()}
+                        onClick={() => void runSubmitAnalysis(true)}
                         disabled={analyzing}
                       >
                         <Sparkles size={14} />
@@ -773,9 +846,10 @@ export function ProjectRequestInputPage() {
                         {analyzing
                           ? analysisPhase || t("reqBtnAnalyzing")
                           : project && project.requests.length > 0 && !previewReport
-                            ? `${t("reqBtnPreview")} / ${t("reqBtnAnalyze")}`
-                            : t("reqBtnAnalyze")}
+                            ? `${t("reqBtnPreview")} & Continue to Step 3`
+                            : "Analyze & Continue to Step 3"}
                       </span>
+                      <ArrowRight size={15} />
                     </button>
 
                     {effectiveAssessmentReady && (

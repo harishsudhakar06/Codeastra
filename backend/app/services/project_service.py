@@ -32,6 +32,7 @@ from app.schemas.project import (
     AcceptInviteResponse,
     AlternativeActionRequest,
     AnalysisRunResponse,
+    BriefApproveRequest,
     BriefSyncResolveRequest,
     BulkActionResultResponse,
     ClarificationAnswerRequest,
@@ -2368,6 +2369,9 @@ class ProjectService:
             create_revision=True,
             revision_summary=f"Edited {req.code} ({prev_status} -> {req.status}, v{req.version}).",
         )
+        if project.brief and project.brief.approved_at is not None:
+            project.brief.approved_at = None
+            project.brief_reviewed = False
         cls._log_activity(
             db,
             project_id=project.id,
@@ -2422,6 +2426,9 @@ class ProjectService:
             create_revision=True,
             revision_summary=f"Removed requirement {title} from brief.",
         )
+        if project.brief and project.brief.approved_at is not None:
+            project.brief.approved_at = None
+            project.brief_reviewed = False
         cls._log_activity(
             db,
             project_id=project.id,
@@ -3052,6 +3059,9 @@ class ProjectService:
 
         text_changed = len(changed_sections) > 0
         now = utcnow()
+        if text_changed and brief.approved_at is not None:
+            brief.approved_at = None
+            project.brief_reviewed = False
 
         if payload.is_autosave:
             if text_changed or reviews_changed:
@@ -3197,6 +3207,80 @@ class ProjectService:
             actor=user,
             action_type="brief_synced",
             summary=f"Synchronized Project Brief from latest requirements (v{brief.version}).",
+        )
+        db.commit()
+        db.refresh(brief)
+        return brief
+
+    @classmethod
+    def approve_brief_scope(
+        cls,
+        db: Session,
+        project: Project,
+        user: User,
+        payload: BriefApproveRequest,
+    ) -> ProjectBrief:
+        if getattr(project, "_my_role", "owner") != "owner":
+            raise ForbiddenError("Only the project owner may approve the project scope.")
+        brief = project.brief
+        if not brief:
+            brief = cls._sync_project_brief(db, project, user)
+            db.flush()
+
+        reqs = list(project.requirements or [])
+        questions = list(project.clarifications or [])
+        open_qs = [
+            {"id": q.id, "question": q.question_text, "status": q.status}
+            for q in questions
+            if q.status in {"pending", "deferred", "dismissed", "unresolved"}
+        ]
+        open_conflicts = [
+            {"code": r.code, "title": r.title, "status": r.status}
+            for r in reqs
+            if r.status in {"conflicting", "missing", "ambiguous", "unresolved"}
+        ]
+        if (open_qs or open_conflicts) and not payload.acknowledged_unresolved:
+            raise BadRequestError(
+                "Please acknowledge the remaining unresolved decisions or conflicts before approving scope."
+            )
+
+        now = utcnow()
+        confirmed_count = sum(1 for r in reqs if r.status in {"confirmed", "client_selected"})
+        brief.version = int(brief.version or 1) + 1
+        brief.approved_at = now
+        brief.approved_by_id = user.id
+        brief.approved_by_name = user.full_name
+        brief.approved_project_version = int(getattr(project, "version", 1) or 1)
+        brief.approved_scope_snapshot = {
+            "confirmed_requirements_count": confirmed_count,
+            "total_requirements_count": len(reqs),
+            "unresolved_questions_at_approval": open_qs,
+            "open_issues_at_approval": open_conflicts,
+            "approval_notes": (payload.approval_notes or "").strip(),
+            "approved_by_email": user.email,
+        }
+        brief.last_edited_by_id = user.id
+        project.brief_reviewed = True
+        project.last_brief_saved_at = now
+        project.workflow_stage = 7
+
+        cls._create_brief_revision(
+            db,
+            brief,
+            user,
+            f"Customer approved Project Scope (Project v{brief.approved_project_version}, Brief v{brief.version}).",
+            is_manual_edit=False,
+        )
+        cls._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type="scope_approved",
+            summary=(
+                f"Project Scope approved by {user.full_name} "
+                f"(Project v{brief.approved_project_version}, Brief v{brief.version})."
+            ),
+            details=brief.approved_scope_snapshot,
         )
         db.commit()
         db.refresh(brief)
@@ -3377,6 +3461,9 @@ class ProjectService:
             )
         elif create_revision and auto_changed:
             brief.version += 1
+            if brief.approved_at is not None:
+                brief.approved_at = None
+                project.brief_reviewed = False
             cls._create_brief_revision(
                 db,
                 brief,

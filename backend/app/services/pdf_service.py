@@ -623,6 +623,18 @@ def generate_project_brief_pdf(project: Project, lang: str = "en") -> bytes:
             space_after=8,
         )
     )
+    if getattr(project.brief, "approved_at", None):
+        app_ts = project.brief.approved_at.strftime("%Y-%m-%d %H:%M UTC")
+        story.append(
+            ShapedParagraph(
+                f"Scope Approved by {project.brief.approved_by_name or 'Project Owner'} on {app_ts} | "
+                f"Project v{project.brief.approved_project_version or project.version} | Brief v{project.brief.version}",
+                font_size=8.5,
+                leading=12.0,
+                text_color=colors.HexColor("#14532D"),
+                space_after=8,
+            )
+        )
 
     deliv_pct = f"{round(100 * len(approved_delivs) / len(active_delivs))}%" if active_delivs else "N/A"
     metrics_data = [

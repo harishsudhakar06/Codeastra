@@ -9,6 +9,7 @@ from app.core.security import get_current_user
 from app.database import get_db
 from app.models.user import User
 from app.schemas.project import (
+    BriefApproveRequest,
     BriefSyncResolveRequest,
     ProjectBriefResponse,
     ProjectBriefRevisionResponse,
@@ -64,6 +65,18 @@ def resolve_brief_sync(
 ) -> ProjectBriefResponse:
     project = ProjectService.get_project_with_access(db, project_id, current_user)
     brief = ProjectService.resolve_brief_sync(db, project, current_user, payload)
+    return ProjectBriefResponse.model_validate(brief)
+
+
+@router.post("/approve", response_model=ProjectBriefResponse)
+def approve_brief_scope(
+    project_id: str,
+    payload: BriefApproveRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectBriefResponse:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    brief = ProjectService.approve_brief_scope(db, project, current_user, payload)
     return ProjectBriefResponse.model_validate(brief)
 
 

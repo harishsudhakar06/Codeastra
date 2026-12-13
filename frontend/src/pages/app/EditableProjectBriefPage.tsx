@@ -1,16 +1,21 @@
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  Clock,
   Copy,
+  Eye,
   FileDown,
   FileEdit,
+  GitBranch,
   Lock,
   RefreshCw,
   Save,
+  ShieldCheck,
 } from "lucide-react";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError, api } from "../../api/client";
 import { BudgetAssessmentCard } from "../../components/BudgetAssessmentCard";
 import { IntelligenceScorePanel } from "../../components/CertaintyMeter";
@@ -18,7 +23,7 @@ import { EmptyState } from "../../components/EmptyState";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
 import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
-import type { ProjectBrief, ProjectDetail } from "../../types";
+import type { ProjectBrief, ProjectDetail, Requirement } from "../../types";
 
 interface BriefSectionMeta {
   key: keyof Pick<
@@ -99,8 +104,15 @@ const BRIEF_SECTIONS: BriefSectionMeta[] = [
 
 export function EditableProjectBriefPage() {
   const { projectId: routeId } = useParams();
+  const navigate = useNavigate();
   const { t } = useI18n();
-  const { activeProjectId, projects, refreshWorkspace, technicalView } = useProjectWorkspace();
+  const {
+    activeProjectId,
+    projects,
+    refreshWorkspace,
+    technicalView,
+    isDeveloperAuthorized,
+  } = useProjectWorkspace();
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
@@ -108,12 +120,17 @@ export function EditableProjectBriefPage() {
   const [baselineForm, setBaselineForm] = useState<Record<string, string>>({});
   const [reviewedSections, setReviewedSections] = useState<string[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [workspaceMode, setWorkspaceMode] = useState<"full" | "edit">("full");
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [autosaving, setAutosaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [showApprovalConfirm, setShowApprovalConfirm] = useState(false);
+  const [ackUnresolved, setAckUnresolved] = useState(false);
+  const [approvalNotes, setApprovalNotes] = useState("");
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [autosavedAt, setAutosavedAt] = useState<string | null>(null);
   const [resolvingSync, setResolvingSync] = useState(false);
@@ -121,6 +138,7 @@ export function EditableProjectBriefPage() {
   const [error, setError] = useState("");
 
   const autosaveTimerRef = useRef<number | null>(null);
+  const briefTopRef = useRef<HTMLDivElement | null>(null);
 
   const dedupLines = (text: string): string => {
     if (!text) return "";
@@ -144,69 +162,59 @@ export function EditableProjectBriefPage() {
   const extractForm = (brief: ProjectBrief | null): Record<string, string> => {
     if (!brief) return {};
     return {
-      executive_summary: brief.executive_summary,
-      project_context: brief.project_context,
-      confirmed_scope: dedupLines(brief.confirmed_scope),
-      open_questions_summary: dedupLines(brief.open_questions_summary),
-      risks_and_conflicts: dedupLines(brief.risks_and_conflicts),
-      deliverables_summary: dedupLines(brief.deliverables_summary),
-      timeline_and_budget: brief.timeline_and_budget,
-      next_steps: brief.next_steps,
+      executive_summary: dedupLines(brief.executive_summary || ""),
+      project_context: dedupLines(brief.project_context || ""),
+      confirmed_scope: dedupLines(brief.confirmed_scope || ""),
+      open_questions_summary: dedupLines(brief.open_questions_summary || ""),
+      risks_and_conflicts: dedupLines(brief.risks_and_conflicts || ""),
+      deliverables_summary: dedupLines(brief.deliverables_summary || ""),
+      timeline_and_budget: dedupLines(brief.timeline_and_budget || ""),
+      next_steps: dedupLines(brief.next_steps || ""),
     };
   };
 
-  useEffect(() => {
+  const load = useCallback(async () => {
     if (!projectId) {
       setLoading(false);
       return;
     }
-    let active = true;
-    setProject(null);
     setLoading(true);
     setError("");
-    setMessage("");
-    api
-      .getProjectDetail(projectId)
-      .then((res) => {
-        if (!active) return;
-        setProject(res);
-        const initial = extractForm(res.brief);
-        setForm(initial);
-        setBaselineForm(initial);
-        setReviewedSections(res.brief?.reviewed_sections || []);
-        setLastSavedAt(res.last_brief_saved_at || res.brief?.updated_at || null);
-        setAutosavedAt(res.brief?.autosaved_at || null);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : "Failed to load project brief.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+    try {
+      const detail = await api.getProjectDetail(projectId);
+      setProject(detail);
+      const snapshot = extractForm(detail.brief);
+      setForm(snapshot);
+      setBaselineForm(snapshot);
+      setReviewedSections(detail.brief?.reviewed_sections || []);
+      setLastSavedAt(detail.brief?.updated_at || null);
+      setAutosavedAt(detail.brief?.autosaved_at || null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load project brief.");
+    } finally {
+      setLoading(false);
+    }
   }, [projectId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const isDirty = BRIEF_SECTIONS.some(
     (sec) => (form[sec.key] ?? "") !== (baselineForm[sec.key] ?? "")
   );
 
   const persistBrief = useCallback(
-    async (opts: {
-      isAutosave?: boolean;
-      markReviewed?: boolean;
-      nextReviewedSections?: string[];
-    } = {}): Promise<boolean> => {
+    async (opts: { isAutosave?: boolean; markReviewed?: boolean; nextReviewedSections?: string[] } = {}) => {
       if (!project) return false;
-      const sectionsToSave = opts.nextReviewedSections ?? reviewedSections;
-
+      const sectionsToSave = opts.nextReviewedSections || reviewedSections;
       if (opts.isAutosave) {
         setAutosaving(true);
       } else {
         setSaving(true);
+        setError("");
+        setMessage("");
       }
-      setError("");
 
       try {
         const updatedBrief = await api.updateBrief(project.id, {
@@ -234,7 +242,7 @@ export function EditableProjectBriefPage() {
             : prev
         );
         if (!opts.isAutosave) {
-          setMessage(`Published Project Brief Revision v${updatedBrief.version}.`);
+          setMessage(`Saved Project Brief Revision v${updatedBrief.version}.`);
         }
         return true;
       } catch (err) {
@@ -254,7 +262,6 @@ export function EditableProjectBriefPage() {
     [project, form, reviewedSections]
   );
 
-  // Debounced autosave ONLY when user has actually modified section text
   useEffect(() => {
     if (!project || !isDirty) return;
     if (autosaveTimerRef.current) {
@@ -271,7 +278,6 @@ export function EditableProjectBriefPage() {
     };
   }, [form, isDirty, project, persistBrief]);
 
-  // Warn before closing tab if unsaved edits are still pending
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       if (isDirty) {
@@ -288,7 +294,7 @@ export function EditableProjectBriefPage() {
       <EmptyState
         icon={FileEdit}
         title="No project selected"
-        description="Create a project and run scoping analysis to generate an editable brief."
+        description="Create a project and run scoping analysis to generate a structured project brief."
         action={
           <Link to="/app/projects/new" className="btn btn-primary">
             Create Project
@@ -298,21 +304,16 @@ export function EditableProjectBriefPage() {
     );
   }
 
-  if (loading) return <div className="card">Loading editable project brief...</div>;
+  if (loading) return <div className="card">Loading final project brief...</div>;
   if (error && !project) return <div className="alert alert-error">{error}</div>;
   if (!project) return null;
 
+  const isTechMode = Boolean(
+    isDeveloperAuthorized && (technicalView || project.my_role === "developer")
+  );
+  const isOwner = (project.my_role || "owner") === "owner";
   const activeSection = BRIEF_SECTIONS[activeIndex];
   const isSectionEdited = (key: string) => (form[key] ?? "") !== (baselineForm[key] ?? "");
-  const isSectionReviewed = (key: string) => reviewedSections.includes(key);
-
-  const handleMarkSectionReviewed = async () => {
-    const next = reviewedSections.includes(activeSection.key)
-      ? reviewedSections
-      : [...reviewedSections, activeSection.key];
-    setReviewedSections(next);
-    await persistBrief({ nextReviewedSections: next });
-  };
 
   const handleSaveExplicit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -346,7 +347,7 @@ export function EditableProjectBriefPage() {
   const handleDownloadMarkdown = () => {
     const markdown = [
       `# ${project.title} — ClarityFlow Project Brief`,
-      `Status: ${project.brief_reviewed ? "Approved" : "Draft"} | Domain: ${project.domain} | Revision: v${project.brief?.version ?? 1}`,
+      `Status: ${project.brief?.approved_at ? "Scope Approved" : "Awaiting Review"} | Domain: ${project.domain} | Revision: v${project.brief?.version ?? 1}`,
       "",
       ...BRIEF_SECTIONS.map((s) => `## ${s.number}. ${s.label}\n${form[s.key] || ""}\n`),
     ].join("\n");
@@ -396,24 +397,12 @@ export function EditableProjectBriefPage() {
     }
   };
 
-  const handleContinueToFinalReview = async (): Promise<boolean> => {
-    const allReviewed = Array.from(
-      new Set([...reviewedSections, activeSection.key])
-    );
-    const ok = await persistBrief({
-      markReviewed: true,
-      nextReviewedSections: allReviewed,
-    });
-    if (ok) {
-      await refreshWorkspace();
-    }
-    return ok;
-  };
-
-  const handleResolveSync = async (sectionKey: string, resolution: "accept_system" | "keep_manual") => {
-    if (!project) return;
-    setResolvingSync(true);
+  const handleResolveSync = async (
+    sectionKey: string,
+    resolution: "accept_system" | "keep_manual"
+  ) => {
     setError("");
+    setResolvingSync(true);
     try {
       const updated = await api.resolveBriefSync(project.id, sectionKey, resolution);
       const snapshot = extractForm(updated);
@@ -432,42 +421,145 @@ export function EditableProjectBriefPage() {
     }
   };
 
+  const handleApproveScope = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isOwner) return;
+    setError("");
+    setMessage("");
+    setApproving(true);
+    try {
+      if (isDirty) {
+        await persistBrief();
+      }
+      const approved = await api.approveProjectScope(project.id, {
+        acknowledged_unresolved: ackUnresolved || (openQuestions.length === 0 && openConflictsOrMissing.length === 0),
+        approval_notes: approvalNotes,
+      });
+      await refreshWorkspace();
+      const updatedDetail = await api.getProjectDetail(project.id);
+      setProject(updatedDetail);
+      const snapshot = extractForm(approved);
+      setForm(snapshot);
+      setBaselineForm(snapshot);
+      setShowApprovalConfirm(false);
+      setMessage(
+        `Project Scope approved (Project v${approved.approved_project_version ?? updatedDetail.version ?? 1}, Brief v${approved.version}).`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to approve project scope.");
+    } finally {
+      setApproving(false);
+    }
+  };
+
   const handleBackSave = async () => {
     if (isDirty) {
       await persistBrief();
     }
   };
 
+  // Real saved metrics (never invent completed statuses)
+  const reqs: Requirement[] = project.requirements || [];
+  const confirmedReqs = reqs.filter((r) => r.status === "confirmed" || r.status === "client_selected");
+  const missingOrAmbiguousReqs = reqs.filter((r) =>
+    ["missing", "ambiguous", "unresolved"].includes(r.status)
+  );
+  const conflictReqs = reqs.filter((r) => r.status === "conflicting");
+  const inferredReqs = reqs.filter((r) => r.status === "inferred");
+  const suggestedOutOfScope = reqs.filter((r) => r.status === "suggested");
+
+  const functionalReqs = reqs.filter((r) =>
+    ["functional", "user_role", "integration"].includes(r.category)
+  );
+  const nonFunctionalReqs = reqs.filter((r) =>
+    ["non_functional", "security_compliance"].includes(r.category)
+  );
+  const constraintReqs = reqs.filter((r) => r.category === "constraint");
+
+  const answeredQs = (project.clarifications || []).filter(
+    (q) => q.status === "answered" || q.status === "approved"
+  );
+  const deferredQs = (project.clarifications || []).filter(
+    (q) => q.status === "deferred" || q.status === "dismissed"
+  );
+  const pendingQs = (project.clarifications || []).filter(
+    (q) => q.status === "pending" || q.status === "unresolved"
+  );
+  const openQuestions = [...pendingQs, ...deferredQs];
+  const openConflictsOrMissing = [...conflictReqs, ...missingOrAmbiguousReqs];
+
+  const isScopeApproved = Boolean(project.brief?.approved_at);
+  const analysisDone = reqs.length > 0;
+  const briefGenerated = Boolean(project.brief);
+  const allClarificationsResolved = openQuestions.length === 0 && (project.clarifications || []).length > 0;
+  const linksCount = (project.links || []).length;
+  const openImpacts = (project.impact_flags || []).filter((f) => f.status === "open");
+  const deliverables = project.deliverables || [];
+  const approvedDeliverables = deliverables.filter(
+    (d) => d.is_confirmed || d.approval_status === "approved"
+  );
+  const latestReq = project.requests?.[0];
+  const detectedCtx = (project.detected_context || {}) as Record<string, unknown>;
+  const statedRoles = Array.isArray(detectedCtx.explicit_personas)
+    ? (detectedCtx.explicit_personas as string[])
+    : Array.isArray(detectedCtx.detected_personas)
+    ? (detectedCtx.detected_personas as string[])
+    : [];
+  const suggestedRoles = Array.isArray(detectedCtx.suggested_stakeholders)
+    ? (detectedCtx.suggested_stakeholders as string[])
+    : [];
+
+  const renderStatusPill = (req: Requirement) => {
+    if (req.status === "confirmed" || req.status === "client_selected") {
+      return <span className="badge badge-confirmed">Confirmed</span>;
+    }
+    if (req.status === "suggested") {
+      return <span className="badge badge-suggested">Optional Suggestion (Unapproved)</span>;
+    }
+    if (req.status === "inferred") {
+      return <span className="badge badge-ambiguous">Assumption (Unconfirmed)</span>;
+    }
+    if (req.status === "conflicting") {
+      return <span className="badge badge-conflicting">Conflict</span>;
+    }
+    return <span className="badge badge-unresolved">Needs Clarification</span>;
+  };
+
   return (
-    <div>
+    <div ref={briefTopRef}>
+      {/* Compact Header */}
       <div className="page-header">
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <h1 className="page-title">{t("briefPageTitle")}</h1>
-            <span className={`badge ${project.brief_reviewed ? "badge-confirmed" : "badge-unresolved"}`}>
-              {project.brief_reviewed ? t("briefApprovedBadge") : t("briefDraftBadge")}
-            </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <span className="badge badge-client_selected">Stage 5 · Final Stage</span>
+            {isScopeApproved ? (
+              <span className="badge badge-confirmed">
+                <ShieldCheck size={13} /> Project Scope Approved
+              </span>
+            ) : (
+              <span className="badge badge-ambiguous">
+                <Clock size={13} /> Project Brief Ready – Awaiting Your Review
+              </span>
+            )}
           </div>
+          <h1 className="page-title" style={{ marginTop: 6 }}>
+            {isScopeApproved ? "Project Scope Approved" : "Your Project Brief Is Ready!"}
+          </h1>
           <p className="page-subtitle">
-            {project.title} · Revision v{project.brief?.version ?? 1} ·{" "}
-            {project.confirmed_count} {t("statusConfirmed")} · {project.inferred_count ?? 0} {t("statusInferred")} ·{" "}
+            {project.title} · Revision v{project.brief?.version ?? 1} · Domain: {project.domain} ·{" "}
             {autosaving
               ? "Saving draft..."
               : isDirty
               ? "Unsaved edits"
               : autosavedAt
               ? `Saved ${new Date(autosavedAt).toLocaleTimeString()}`
-              : "12-section PDF ready"}
+              : lastSavedAt
+              ? `Last saved ${new Date(lastSavedAt).toLocaleDateString()}`
+              : "Structured brief saved"}
           </p>
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <Link to={`/app/projects/${project.id}/deliverables`} className="btn btn-secondary btn-sm">
-            {t("sideDeliverablesCriteria")}
-          </Link>
-          <Link to={`/app/projects/${project.id}/review`} className="btn btn-secondary btn-sm">
-            {t("reviewPageTitle")}
-          </Link>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
@@ -475,7 +567,7 @@ export function EditableProjectBriefPage() {
             disabled={syncing}
           >
             <RefreshCw size={14} />
-            <span>{syncing ? "..." : t("briefBtnSync")}</span>
+            <span>{syncing ? "Syncing..." : t("briefBtnSync")}</span>
           </button>
           <button
             type="button"
@@ -492,28 +584,207 @@ export function EditableProjectBriefPage() {
             disabled={exporting}
           >
             <FileDown size={14} />
-            <span>{exporting ? t("briefBtnGeneratingPdf") : t("briefBtnDownloadPdf")}</span>
+            <span>{exporting ? t("briefBtnGeneratingPdf") : "Download Project Brief (PDF)"}</span>
           </button>
         </div>
       </div>
 
       <GuidedWorkflow
-        currentStage={6}
+        currentStage={5}
         project={project}
-        continueLabel="Open Sign-Off & Full Export View"
-        onContinue={handleContinueToFinalReview}
         onBack={handleBackSave}
-        customNeedsReview="Review or edit brief groups below, download the full 12-section PDF anytime, or inspect the Sign-Off summary."
+        hideStatusBar
       />
 
-      <BudgetAssessmentCard
-        assessment={project.budget_assessment}
-        technicalView={technicalView || project.my_role === "developer"}
-        compact
-      />
+      {error && <div className="alert alert-error">{error}</div>}
+      {message && <div className="alert alert-success">{message}</div>}
 
-      {(technicalView || project.my_role === "developer") && (
-        <div className="card card-compact" style={{ marginBottom: 20 }}>
+      {/* Clear 3-State Lifecycle Progression Banner */}
+      <div
+        className="card"
+        style={{
+          marginBottom: 18,
+          background: isScopeApproved ? "var(--accent-soft)" : "var(--bg-card)",
+          border: isScopeApproved ? "1px solid var(--accent)" : "1px solid var(--border-subtle)",
+        }}
+      >
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+            gap: 12,
+            marginBottom: 14,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <CheckCircle2 size={20} style={{ color: analysisDone ? "var(--accent)" : "var(--text-muted)", flexShrink: 0 }} />
+            <div>
+              <div style={{ fontWeight: 700, fontSize: "0.9rem" }}>1. Analysis Completed</div>
+              <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
+                {reqs.length} requirements processed
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <CheckCircle2 size={20} style={{ color: briefGenerated ? "var(--accent)" : "var(--text-muted)", flexShrink: 0 }} />
+            <div>
+              <div style={{ fontWeight: 700, fontSize: "0.9rem" }}>2. Project Brief Generated</div>
+              <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
+                {isScopeApproved ? "Reviewed & locked for v" + (project.brief?.approved_project_version ?? 1) : "Awaiting your final review"}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            {isScopeApproved ? (
+              <ShieldCheck size={20} style={{ color: "var(--accent)", flexShrink: 0 }} />
+            ) : (
+              <Clock size={20} style={{ color: "#B45309", flexShrink: 0 }} />
+            )}
+            <div>
+              <div style={{ fontWeight: 700, fontSize: "0.9rem" }}>3. Scope Approved</div>
+              <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
+                {isScopeApproved
+                  ? `Approved ${new Date(project.brief!.approved_at!).toLocaleString()}`
+                  : "Explicit owner approval pending"}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <p style={{ margin: 0, fontSize: "0.92rem", color: "var(--text-secondary)", lineHeight: 1.55 }}>
+          ClarityFlow has organised your submitted requirements, scope validation findings, clarification decisions, deliverables, dependency links, and budget assessment into one structured handover brief.{" "}
+          {(openQuestions.length > 0 || openConflictsOrMissing.length > 0) ? (
+            <strong style={{ color: "#B45309" }}>
+              Note: {openQuestions.length} clarification question(s) and {openConflictsOrMissing.length} conflict/missing item(s) remain open and are transparently flagged in the brief.
+            </strong>
+          ) : (
+            <span>All identified clarifications and scope checks have been processed.</span>
+          )}
+        </p>
+
+        {isScopeApproved && project.brief && (
+          <div
+            style={{
+              marginTop: 14,
+              padding: "12px 14px",
+              borderRadius: 10,
+              background: "var(--bg-card)",
+              border: "1px solid var(--accent)",
+              display: "grid",
+              gap: 6,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700, color: "var(--accent)" }}>
+              <ShieldCheck size={18} />
+              <span>Scope Approval Record (Verified & Saved)</span>
+            </div>
+            <div style={{ fontSize: "0.86rem", color: "var(--text-primary)", display: "flex", flexWrap: "wrap", gap: 16 }}>
+              <span><strong>Approved by:</strong> {project.brief.approved_by_name || project.client_name}</span>
+              <span><strong>Date & Time:</strong> {new Date(project.brief.approved_at!).toLocaleString()}</span>
+              <span><strong>Approved Project Version:</strong> v{project.brief.approved_project_version ?? project.version ?? 1}</span>
+              <span><strong>Approved Brief Version:</strong> v{project.brief.version}</span>
+            </div>
+            {(project.brief.approved_scope_snapshot?.unresolved_questions_at_approval?.length ||
+              project.brief.approved_scope_snapshot?.open_issues_at_approval?.length) ? (
+              <div style={{ fontSize: "0.82rem", color: "#B45309" }}>
+                Approved with explicit acknowledgement of{" "}
+                {project.brief.approved_scope_snapshot?.unresolved_questions_at_approval?.length || 0} open question(s) and{" "}
+                {project.brief.approved_scope_snapshot?.open_issues_at_approval?.length || 0} unresolved/conflicting item(s).
+              </div>
+            ) : null}
+            {project.brief.approved_scope_snapshot?.approval_notes && (
+              <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
+                <strong>Notes:</strong> {project.brief.approved_scope_snapshot.approval_notes}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Real-Data Project Completion Overview */}
+      <div className="card" style={{ marginBottom: 18 }}>
+        <h2 style={{ margin: "0 0 12px", fontSize: "1.05rem", fontWeight: 700 }}>
+          Project Completion Overview (Live Saved Status)
+        </h2>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+            gap: 10,
+          }}
+        >
+          <div style={{ padding: 10, borderRadius: 8, border: "1px solid var(--border-subtle)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: "0.88rem" }}>
+              {confirmedReqs.length > 0 ? <CheckCircle2 size={16} style={{ color: "var(--accent)" }} /> : <AlertTriangle size={16} style={{ color: "#B45309" }} />}
+              <span>Requirements Reviewed</span>
+            </div>
+            <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)", marginTop: 4 }}>
+              {confirmedReqs.length} confirmed of {reqs.length} total · {missingOrAmbiguousReqs.length} missing/unresolved
+            </div>
+          </div>
+
+          <div style={{ padding: 10, borderRadius: 8, border: "1px solid var(--border-subtle)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: "0.88rem" }}>
+              {allClarificationsResolved ? <CheckCircle2 size={16} style={{ color: "var(--accent)" }} /> : <AlertTriangle size={16} style={{ color: "#B45309" }} />}
+              <span>Clarifications Processed</span>
+            </div>
+            <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)", marginTop: 4 }}>
+              {answeredQs.length} answered · {pendingQs.length} pending · {deferredQs.length} deferred
+            </div>
+          </div>
+
+          <div style={{ padding: 10, borderRadius: 8, border: "1px solid var(--border-subtle)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: "0.88rem" }}>
+              {conflictReqs.length === 0 && openImpacts.length === 0 ? <CheckCircle2 size={16} style={{ color: "var(--accent)" }} /> : <AlertTriangle size={16} style={{ color: "#B45309" }} />}
+              <span>Conflicts & Dependencies</span>
+            </div>
+            <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)", marginTop: 4 }}>
+              {conflictReqs.length} active conflict(s) · {linksCount} dependency link(s) · {openImpacts.length} change flag(s)
+            </div>
+          </div>
+
+          <div style={{ padding: 10, borderRadius: 8, border: "1px solid var(--border-subtle)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: "0.88rem" }}>
+              {deliverables.length > 0 && approvedDeliverables.length === deliverables.length ? <CheckCircle2 size={16} style={{ color: "var(--accent)" }} /> : <Clock size={16} style={{ color: "#B45309" }} />}
+              <span>Deliverables & Budget</span>
+            </div>
+            <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)", marginTop: 4 }}>
+              {approvedDeliverables.length}/{deliverables.length} deliverables confirmed · Budget: {project.budget_assessment?.feasibility_status || "Pending"}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Mode Switcher: Read Full Structured Brief vs Edit Manual Sections */}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
+        <button
+          type="button"
+          className={`btn btn-sm ${workspaceMode === "full" ? "btn-primary" : "btn-secondary"}`}
+          onClick={() => setWorkspaceMode("full")}
+        >
+          <Eye size={14} />
+          <span>Review Full Project Brief</span>
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${workspaceMode === "edit" ? "btn-primary" : "btn-secondary"}`}
+          onClick={() => setWorkspaceMode("edit")}
+        >
+          <FileEdit size={14} />
+          <span>Edit Brief Sections (Autosaved)</span>
+        </button>
+        {isOwner && (
+          <Link to={`/app/projects/${project.id}/analysis`} className="btn btn-secondary btn-sm">
+            <ArrowLeft size={14} />
+            <span>Edit Requirements</span>
+          </Link>
+        )}
+      </div>
+
+      {isTechMode && (
+        <div className="card card-compact" style={{ marginBottom: 18 }}>
           <IntelligenceScorePanel
             extractionConfidence={project.extraction_confidence}
             requirementCompleteness={project.requirement_completeness}
@@ -528,220 +799,573 @@ export function EditableProjectBriefPage() {
             metricsBreakdown={project.metrics_breakdown}
             pendingQuestionsCount={project.pending_questions_count}
             deferredQuestionsCount={project.deferred_questions_count}
-            answeredQuestionsCount={
-              project.clarifications.filter((q) => q.status === "answered").length
-            }
+            answeredQuestionsCount={answeredQs.length}
           />
         </div>
       )}
 
-      {error && <div className="alert alert-error">{error}</div>}
-      {message && <div className="alert alert-success">{message}</div>}
-
-      <div className="brief-workspace">
-        {/* Left Section Navigation */}
-        <aside className="card card-compact" aria-label="Brief sections navigation">
-          <div
-            style={{
-              fontSize: "0.75rem",
-              fontWeight: 700,
-              color: "var(--text-muted)",
-              textTransform: "uppercase",
-              marginBottom: 10,
-              padding: "0 4px",
-            }}
-          >
-            {t("briefSidebarHeading")}
-          </div>
-
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            {BRIEF_SECTIONS.map((sec, idx) => {
-              const active = idx === activeIndex;
-              const edited = isSectionEdited(sec.key);
-              const secTitle = t(`briefSec${sec.number}` as any) || sec.label;
-
-              return (
-                <button
-                  key={sec.key}
-                  type="button"
-                  className={`brief-section-btn ${active ? "active" : ""}`}
-                  onClick={() => setActiveIndex(idx)}
-                >
-                  <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
-                    <span className="mono" style={{ marginRight: 6, fontSize: "0.75rem" }}>
-                      {sec.number}.
-                    </span>
-                    {secTitle}
-                  </span>
-                  {edited && (
-                    <span className="badge badge-ambiguous" style={{ fontSize: "0.68rem" }}>
-                      Edited
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </aside>
-
-        {/* Focused Section Editor */}
-        <form onSubmit={handleSaveExplicit} className="card">
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "flex-start",
-              justifyContent: "space-between",
-              gap: 10,
-              marginBottom: 14,
-              paddingBottom: 12,
-              borderBottom: "1px solid var(--border-subtle)",
-            }}
-          >
-            <div>
-              <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--accent)" }}>
-                SECTION {activeSection.number} OF 8
+      {/* VIEW 1: Complete 18-Section Project Handover Brief */}
+      {workspaceMode === "full" && (
+        <div style={{ display: "grid", gap: 16 }}>
+          <div className="card">
+            <h2 style={{ margin: "0 0 12px", fontSize: "1.15rem", fontWeight: 700 }}>
+              1–3. Project Title, Domain & Objectives
+            </h2>
+            <div style={{ display: "grid", gap: 8, fontSize: "0.92rem", lineHeight: 1.55 }}>
+              <div><strong>Project Title:</strong> {project.title}</div>
+              <div><strong>Business Domain:</strong> {project.domain}</div>
+              <div>
+                <strong>Executive Overview & Objectives:</strong>
+                <div style={{ whiteSpace: "pre-line", color: "var(--text-secondary)", marginTop: 4 }}>
+                  {form.executive_summary || project.summary || "No overview drafted yet."}
+                </div>
               </div>
-              <h2 style={{ margin: "2px 0 4px", fontSize: "1.15rem", fontWeight: 700 }}>
-                {t(`briefSec${activeSection.number}` as any) || activeSection.label}
-              </h2>
-              <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--text-secondary)" }}>
-                {activeSection.helper}
-              </p>
+            </div>
+          </div>
+
+          <div className="card">
+            <h2 style={{ margin: "0 0 12px", fontSize: "1.15rem", fontWeight: 700 }}>
+              4–5. Functional & Non-Functional Requirements
+            </h2>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))", gap: 14 }}>
+              <div>
+                <h3 style={{ margin: "0 0 8px", fontSize: "0.95rem", fontWeight: 700 }}>
+                  Functional Requirements ({functionalReqs.length})
+                </h3>
+                {functionalReqs.length === 0 ? (
+                  <p style={{ color: "var(--text-muted)", fontSize: "0.86rem" }}>No functional requirements captured yet.</p>
+                ) : (
+                  <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6, fontSize: "0.87rem" }}>
+                    {functionalReqs.map((r) => (
+                      <li key={r.id}>
+                        {isTechMode && <span className="mono" style={{ marginRight: 6 }}>{r.code}</span>}
+                        <strong>{r.title}</strong> {renderStatusPill(r)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div>
+                <h3 style={{ margin: "0 0 8px", fontSize: "0.95rem", fontWeight: 700 }}>
+                  Non-Functional & Security Requirements ({nonFunctionalReqs.length})
+                </h3>
+                {nonFunctionalReqs.length === 0 ? (
+                  <p style={{ color: "var(--text-muted)", fontSize: "0.86rem" }}>
+                    No non-functional requirements confirmed yet (consider reliability, performance, privacy).
+                  </p>
+                ) : (
+                  <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6, fontSize: "0.87rem" }}>
+                    {nonFunctionalReqs.map((r) => (
+                      <li key={r.id}>
+                        {isTechMode && <span className="mono" style={{ marginRight: 6 }}>{r.code}</span>}
+                        <strong>{r.title}</strong> {renderStatusPill(r)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="card">
+            <h2 style={{ margin: "0 0 12px", fontSize: "1.15rem", fontWeight: 700 }}>
+              6–7. Confirmed Scope & Out-of-Scope / Optional Suggestions
+            </h2>
+            <div style={{ display: "grid", gap: 12, fontSize: "0.9rem" }}>
+              <div>
+                <strong>Confirmed In-Scope Items ({confirmedReqs.length}):</strong>
+                {confirmedReqs.length === 0 ? (
+                  <p style={{ color: "var(--text-muted)", margin: "4px 0" }}>No items confirmed yet.</p>
+                ) : (
+                  <div style={{ whiteSpace: "pre-line", color: "var(--text-secondary)", marginTop: 4 }}>
+                    {confirmedReqs.map((r) => `• ${isTechMode ? `[${r.code}] ` : ""}${r.title}`).join("\n")}
+                  </div>
+                )}
+              </div>
+              <div>
+                <strong>Excluded / Unapproved Suggestions ({suggestedOutOfScope.length}):</strong>
+                <p style={{ margin: "4px 0", fontSize: "0.84rem", color: "var(--text-muted)" }}>
+                  Suggestions are never included in build scope unless explicitly approved by the customer.
+                </p>
+                {suggestedOutOfScope.length > 0 && (
+                  <div style={{ whiteSpace: "pre-line", color: "var(--text-secondary)" }}>
+                    {suggestedOutOfScope.map((r) => `• [Suggested – Not Approved] ${r.title}`).join("\n")}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="card">
+            <h2 style={{ margin: "0 0 12px", fontSize: "1.15rem", fontWeight: 700 }}>
+              8–9. Deliverables, Acceptance Criteria & User Roles
+            </h2>
+            <div style={{ display: "grid", gap: 12, fontSize: "0.9rem" }}>
+              <div>
+                <strong>Deliverables ({deliverables.length}):</strong>
+                {deliverables.length === 0 ? (
+                  <p style={{ color: "var(--text-muted)", margin: "4px 0" }}>No deliverables mapped yet.</p>
+                ) : (
+                  <ul style={{ margin: "6px 0 0", paddingLeft: 18, display: "grid", gap: 6 }}>
+                    {deliverables.map((d) => (
+                      <li key={d.id}>
+                        <strong>{d.title}</strong> ({d.phase || "Phase 1"}){" "}
+                        <span className={`badge ${d.is_confirmed || d.approval_status === "approved" ? "badge-confirmed" : "badge-unresolved"}`}>
+                          {d.is_confirmed || d.approval_status === "approved" ? "Confirmed" : "Pending Sign-off"}
+                        </span>
+                        {d.acceptance_criteria && (
+                          <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)", marginTop: 2 }}>
+                            Criteria: {d.acceptance_criteria}
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div>
+                <strong>User Roles & Permissions:</strong>
+                <div style={{ fontSize: "0.88rem", color: "var(--text-secondary)", marginTop: 4 }}>
+                  Stated roles: {statedRoles.length > 0 ? statedRoles.join(", ") : "Standard Customer & Admin"}
+                  {suggestedRoles.length > 0 && (
+                    <span> · Suggested roles (confirm before build): {suggestedRoles.join(", ")}</span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="card">
+            <h2 style={{ margin: "0 0 12px", fontSize: "1.15rem", fontWeight: 700 }}>
+              10–13. Dependencies, Conflicts, Missing Items & Clarifications
+            </h2>
+            <div style={{ display: "grid", gap: 12, fontSize: "0.89rem" }}>
+              <div>
+                <strong>Dependencies & Relationships ({linksCount}):</strong>
+                {linksCount === 0 ? (
+                  <span style={{ color: "var(--text-muted)", marginLeft: 6 }}>No cross-requirement dependency links recorded.</span>
+                ) : (
+                  <ul style={{ margin: "6px 0 0", paddingLeft: 18, display: "grid", gap: 4 }}>
+                    {(project.links || []).slice(0, 10).map((lnk) => (
+                      <li key={lnk.id}>
+                        <strong>{lnk.source_label}</strong> → {lnk.link_type.replace(/_/g, " ")} → <strong>{lnk.target_label}</strong>
+                        {lnk.reason && <span style={{ color: "var(--text-secondary)" }}> ({lnk.reason})</span>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div>
+                <strong>Identified Risks & Conflicts ({conflictReqs.length}):</strong>
+                <div style={{ whiteSpace: "pre-line", color: "var(--text-secondary)", marginTop: 4 }}>
+                  {form.risks_and_conflicts || "No contradictions currently flagged."}
+                </div>
+              </div>
+
+              <div>
+                <strong>Missing / Unresolved Requirements ({missingOrAmbiguousReqs.length}):</strong>
+                {missingOrAmbiguousReqs.length === 0 ? (
+                  <span style={{ color: "var(--accent)", marginLeft: 6 }}>None pending.</span>
+                ) : (
+                  <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                    {missingOrAmbiguousReqs.map((r) => (
+                      <li key={r.id}>{r.title} <span className="badge badge-unresolved">Unresolved</span></li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div>
+                <strong>Clarification Decisions ({answeredQs.length} answered, {openQuestions.length} open/deferred):</strong>
+                <div style={{ whiteSpace: "pre-line", color: "var(--text-secondary)", marginTop: 4 }}>
+                  {form.open_questions_summary || "No clarification questions generated."}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 14-15. Budget & Timeline Feasibility */}
+          <BudgetAssessmentCard
+            assessment={project.budget_assessment}
+            technicalView={isTechMode}
+          />
+
+          <div className="card">
+            <h2 style={{ margin: "0 0 10px", fontSize: "1.15rem", fontWeight: 700 }}>
+              15–17. Timeline, Assumptions & Technical Guidance
+            </h2>
+            <div style={{ display: "grid", gap: 10, fontSize: "0.9rem" }}>
+              <div>
+                <strong>Target Timeline:</strong>{" "}
+                <span style={{ color: "var(--text-secondary)" }}>
+                  {latestReq?.target_timeline || "Not explicitly stated"} —{" "}
+                  {project.budget_assessment?.timeline_budget_joint_assessment || "Review timeline with builder"}
+                </span>
+              </div>
+              <div>
+                <strong>Unconfirmed Assumptions & Constraints ({inferredReqs.length + constraintReqs.length}):</strong>
+                <div style={{ color: "var(--text-secondary)", marginTop: 4 }}>
+                  {inferredReqs.length === 0 && constraintReqs.length === 0
+                    ? "No unconfirmed assumptions recorded."
+                    : [...inferredReqs, ...constraintReqs]
+                        .map((r) => `• [${r.status === "inferred" ? "Assumption" : "Constraint"}] ${r.title}`)
+                        .join("\n")}
+                </div>
+              </div>
+
+              {isTechMode && (
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: 14,
+                    borderRadius: 10,
+                    background: "var(--bg-page)",
+                    border: "1px solid var(--accent)",
+                    display: "grid",
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, color: "var(--accent)" }}>
+                    <GitBranch size={16} />
+                    <span>16. Developer Technical Specification (Authorised Developer View)</span>
+                  </div>
+                  <div style={{ fontSize: "0.84rem", color: "var(--text-secondary)", lineHeight: 1.5 }}>
+                    <div><strong>Architecture & API Scope:</strong> {project.domain} service boundaries across {functionalReqs.length} functional endpoints/modules and {nonFunctionalReqs.length} NFR/compliance controls.</div>
+                    <div><strong>Active Change-Impact Flags:</strong> {openImpacts.length} open flag(s) requiring verification across linked artifacts.</div>
+                    <div><strong>Estimated Development Effort Inputs:</strong> {JSON.stringify(project.budget_assessment?.parameters_used || {})}</div>
+                    <div><strong>Traceability Coverage:</strong> {reqs.filter((r) => Boolean(r.source_statement)).length}/{reqs.length} requirements backed by client source quotes.</div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="card">
+            <h2 style={{ margin: "0 0 10px", fontSize: "1.15rem", fontWeight: 700 }}>
+              18. Recommended Next Steps & What Happens After Stage 5
+            </h2>
+            <p style={{ margin: "0 0 10px", fontSize: "0.9rem", color: "var(--text-secondary)", lineHeight: 1.55 }}>
+              ClarityFlow completes your five-stage requirements scoping workflow here. Implementation and software coding are external to ClarityFlow — use this signed-off brief as your shared build blueprint.
+            </p>
+            <ul style={{ margin: 0, paddingLeft: 18, fontSize: "0.88rem", color: "var(--text-secondary)", display: "grid", gap: 4 }}>
+              <li>Review any open questions or unconfirmed assumptions listed above.</li>
+              <li>Approve the project scope once you are comfortable with what is included.</li>
+              <li>Download the final PDF brief to share with your engineering team or stakeholders.</li>
+              <li>Reopen & edit requirements anytime — ClarityFlow preserves previous versions and flags impacted sections.</li>
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {/* VIEW 2: Editable Brief Section-by-Section Mode (Autosaved + Optimistic Lock) */}
+      {workspaceMode === "edit" && (
+        <div className="brief-workspace">
+          <aside className="card card-compact" aria-label="Brief sections navigation">
+            <div
+              style={{
+                fontSize: "0.75rem",
+                fontWeight: 700,
+                color: "var(--text-muted)",
+                textTransform: "uppercase",
+                marginBottom: 10,
+                padding: "0 4px",
+              }}
+            >
+              {t("briefSidebarHeading")}
             </div>
 
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              {BRIEF_SECTIONS.map((sec, idx) => {
+                const active = idx === activeIndex;
+                const edited = isSectionEdited(sec.key);
+                const secTitle = t(`briefSec${sec.number}` as any) || sec.label;
+
+                return (
+                  <button
+                    key={sec.key}
+                    type="button"
+                    className={`brief-section-btn ${active ? "active" : ""}`}
+                    onClick={() => setActiveIndex(idx)}
+                  >
+                    <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
+                      <span className="mono" style={{ marginRight: 6, fontSize: "0.75rem" }}>
+                        {sec.number}.
+                      </span>
+                      {secTitle}
+                    </span>
+                    {edited && (
+                      <span className="badge badge-ambiguous" style={{ fontSize: "0.68rem" }}>
+                        Edited
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </aside>
+
+          <form onSubmit={handleSaveExplicit} className="card">
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "flex-start",
+                justifyContent: "space-between",
+                gap: 10,
+                marginBottom: 14,
+                paddingBottom: 12,
+                borderBottom: "1px solid var(--border-subtle)",
+              }}
+            >
+              <div>
+                <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--accent)" }}>
+                  SECTION {activeSection.number} OF 8
+                </div>
+                <h2 style={{ margin: "2px 0 4px", fontSize: "1.15rem", fontWeight: 700 }}>
+                  {t(`briefSec${activeSection.number}` as any) || activeSection.label}
+                </h2>
+                <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--text-secondary)" }}>
+                  {activeSection.helper}
+                </p>
+              </div>
+
               {project.brief?.manual_edited_sections?.includes(activeSection.key) && (
                 <span className="badge badge-client_selected" title="Protected against background overwrite">
                   <Lock size={12} /> Manual Edit Saved
                 </span>
               )}
             </div>
-          </div>
 
-          {(() => {
-            const notices = (project.brief?.pending_sync_updates as Record<string, unknown> | undefined)?._impact_notices as
-              | Record<string, { severity?: string; reason?: string; trigger?: string }>
-              | undefined;
-            const secNotice = notices?.[activeSection.key];
-            if (!secNotice) return null;
-            return (
-              <div className="alert alert-warning" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4, marginBottom: 14 }}>
-                <strong>
-                  Review needed ({secNotice.trigger || "Linked requirement changed"})
-                </strong>
-                <span style={{ fontSize: "0.84rem" }}>{secNotice.reason}</span>
+            {project.brief?.pending_sync_updates?.[activeSection.key] && (
+              <div className="alert alert-warning" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8, marginBottom: 14 }}>
+                <strong>System Update Available (Your Manual Edit Was Preserved)</strong>
+                <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)", whiteSpace: "pre-line", maxHeight: 140, overflowY: "auto", width: "100%", padding: 8, background: "var(--bg-card)", borderRadius: 6, border: "1px solid var(--border-subtle)" }}>
+                  {project.brief.pending_sync_updates[activeSection.key]}
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={resolvingSync}
+                    onClick={() => void handleResolveSync(activeSection.key, "accept_system")}
+                  >
+                    Accept System Update
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={resolvingSync}
+                    onClick={() => void handleResolveSync(activeSection.key, "keep_manual")}
+                  >
+                    Keep Manual Edit
+                  </button>
+                </div>
               </div>
-            );
-          })()}
+            )}
 
-          {project.brief?.pending_sync_updates?.[activeSection.key] && (
-            <div className="alert alert-warning" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8, marginBottom: 14 }}>
-              <strong>System Update Available (Your Manual Edit Was Preserved)</strong>
-              <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)", whiteSpace: "pre-line", maxHeight: 140, overflowY: "auto", width: "100%", padding: 8, background: "#fff", borderRadius: 6, border: "1px solid var(--border-subtle)" }}>
-                {project.brief.pending_sync_updates[activeSection.key]}
-              </div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <div className="field">
+              <label htmlFor={`brief-${activeSection.key}`}>Section Content</label>
+              <textarea
+                id={`brief-${activeSection.key}`}
+                className="textarea"
+                rows={activeSection.rows}
+                value={form[activeSection.key] || ""}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, [activeSection.key]: e.target.value }))
+                }
+              />
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                paddingTop: 10,
+                borderTop: "1px solid var(--border-subtle)",
+              }}
+            >
+              <div style={{ display: "flex", gap: 8 }}>
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
-                  disabled={resolvingSync}
-                  onClick={() => void handleResolveSync(activeSection.key, "accept_system")}
+                  className="btn btn-secondary btn-sm"
+                  disabled={activeIndex === 0}
+                  onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
                 >
-                  Accept System Update
+                  <ArrowLeft size={14} />
+                  <span>{t("briefPrevSec")}</span>
                 </button>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  disabled={resolvingSync}
-                  onClick={() => void handleResolveSync(activeSection.key, "keep_manual")}
+                  disabled={activeIndex === BRIEF_SECTIONS.length - 1}
+                  onClick={() =>
+                    setActiveIndex((i) => Math.min(BRIEF_SECTIONS.length - 1, i + 1))
+                  }
                 >
-                  Keep Manual Edit
+                  <span>{t("briefNextSec")}</span>
+                  <ArrowRight size={14} />
                 </button>
               </div>
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleCopy()}>
+                  <Copy size={14} />
+                  <span>{t("briefCopyBtn")}</span>
+                </button>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
+                  <Save size={14} />
+                  <span>{saving ? "..." : t("briefSaveRevBtn")}</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Explicit Approval Dialog Panel when Approve Scope clicked */}
+      {showApprovalConfirm && isOwner && (
+        <form
+          onSubmit={handleApproveScope}
+          className="card"
+          style={{
+            marginTop: 18,
+            border: "2px solid var(--accent)",
+            background: "var(--accent-soft)",
+          }}
+        >
+          <h2 style={{ margin: "0 0 8px", fontSize: "1.1rem", fontWeight: 700 }}>
+            Confirm & Approve Project Scope
+          </h2>
+          <p style={{ margin: "0 0 12px", fontSize: "0.9rem", color: "var(--text-secondary)" }}>
+            You are approving <strong>{confirmedReqs.length}</strong> confirmed requirement(s) in{" "}
+            <strong>{project.title}</strong> (Project v{project.version ?? 1}, Brief v{project.brief?.version ?? 1}).
+            If you edit any requirement later, approval automatically resets so nothing goes out of sync.
+          </p>
+
+          {(openQuestions.length > 0 || openConflictsOrMissing.length > 0) && (
+            <div className="alert alert-warning" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8, marginBottom: 12 }}>
+              <strong>
+                Open items remain ({openQuestions.length} unanswered/deferred question(s), {openConflictsOrMissing.length} conflict/missing requirement(s))
+              </strong>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.86rem", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={ackUnresolved}
+                  onChange={(e) => setAckUnresolved(e.target.checked)}
+                />
+                <span>
+                  I acknowledge these remaining open questions/items and approve the confirmed scope baseline anyway.
+                </span>
+              </label>
             </div>
           )}
 
           <div className="field">
-            <label htmlFor={`brief-${activeSection.key}`}>Section Content</label>
-            <textarea
-              id={`brief-${activeSection.key}`}
-              className="textarea"
-              rows={activeSection.rows}
-              value={form[activeSection.key] || ""}
-              onChange={(e) =>
-                setForm((prev) => ({ ...prev, [activeSection.key]: e.target.value }))
-              }
+            <label htmlFor="approval-notes">Optional Sign-off Note</label>
+            <input
+              id="approval-notes"
+              className="input"
+              placeholder="e.g. Ready for Phase 1 kickoff"
+              value={approvalNotes}
+              onChange={(e) => setApprovalNotes(e.target.value)}
             />
           </div>
 
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
-              paddingTop: 10,
-              borderTop: "1px solid var(--border-subtle)",
-            }}
-          >
-            <div style={{ display: "flex", gap: 8 }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={activeIndex === 0}
-                onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
-              >
-                <ArrowLeft size={14} />
-                <span>{t("briefPrevSec")}</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={activeIndex === BRIEF_SECTIONS.length - 1}
-                onClick={() =>
-                  setActiveIndex((i) => Math.min(BRIEF_SECTIONS.length - 1, i + 1))
-                }
-              >
-                <span>{t("briefNextSec")}</span>
-                <ArrowRight size={14} />
-              </button>
-            </div>
-
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleCopy()}>
-                <Copy size={14} />
-                <span>{t("briefCopyBtn")}</span>
-              </button>
-              <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
-                <Save size={14} />
-                <span>{saving ? "..." : t("briefSaveRevBtn")}</span>
-              </button>
-            </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={approving || ((openQuestions.length > 0 || openConflictsOrMissing.length > 0) && !ackUnresolved)}
+            >
+              <ShieldCheck size={16} />
+              <span>{approving ? "Approving..." : "Confirm Scope Approval"}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setShowApprovalConfirm(false)}
+              disabled={approving}
+            >
+              Cancel
+            </button>
           </div>
         </form>
-      </div>
+      )}
 
+      {/* Four Prominent Final Handover Actions */}
       <div
-        className="card card-compact"
+        className="card"
         style={{
-          marginTop: 18,
+          marginTop: 20,
           display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 10,
+          flexDirection: "column",
+          gap: 12,
         }}
       >
-        <Link to={`/app/projects/${project.id}/clarifications`} className="btn btn-secondary">
-          <ArrowLeft size={15} />
-          <span>{t("wfBack")}: {t("step4Short")}</span>
-        </Link>
-        <Link to={`/app/projects/${project.id}/review`} className="btn btn-primary">
-          <span>{t("step7Short")}</span>
-          <ArrowRight size={15} />
-        </Link>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+          <div>
+            <h2 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700 }}>
+              What Would You Like To Do Next?
+            </h2>
+            <p style={{ margin: "4px 0 0", fontSize: "0.84rem", color: "var(--text-secondary)" }}>
+              Review the brief, export the final PDF, edit requirements, or formally approve scope.
+            </p>
+          </div>
+          <Link to={`/app/projects/${project.id}/clarifications`} className="btn btn-secondary btn-sm">
+            <ArrowLeft size={14} />
+            <span>Back to Step 4: Questions</span>
+          </Link>
+        </div>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              setWorkspaceMode("full");
+              briefTopRef.current?.scrollIntoView({ behavior: "smooth" });
+            }}
+          >
+            <Eye size={16} />
+            <span>Review Full Project Brief</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => void handlePdfExport()}
+            disabled={exporting}
+          >
+            <FileDown size={16} />
+            <span>{exporting ? "Generating PDF..." : "Download Project Brief (PDF)"}</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => navigate(`/app/projects/${project.id}/analysis`)}
+          >
+            <FileEdit size={16} />
+            <span>Edit Requirements</span>
+          </button>
+
+          {isOwner && !isScopeApproved && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setShowApprovalConfirm(true)}
+            >
+              <ShieldCheck size={16} />
+              <span>Approve Project Scope</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

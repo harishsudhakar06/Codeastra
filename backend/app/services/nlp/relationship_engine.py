@@ -585,19 +585,39 @@ class RelationshipEngine:
         )
         # 2. Healthcare dependencies
         _add_dep(
+            _find_first(("medical record", "emr", "ehr", "visit note")),
+            _find_first(("patient registration", "intake", "register patient", "patient profile")),
+            "'{src}' depends on registered patient records and demographics in '{tgt}'.",
+        )
+        _add_dep(
             _find_first(("appointment", "schedule visit", "booking")),
             _find_first(("patient registration", "intake", "register patient")),
             "'{src}' depends on registered patient records in '{tgt}'.",
         )
         _add_dep(
-            _find_first(("appointment", "schedule visit")),
-            _find_first(("doctor schedule", "clinician schedule", "provider availability", "roster")),
+            _find_first(("appointment", "schedule visit", "booking")),
+            _find_first(("doctor", "clinician schedule", "provider availability", "roster")),
             "'{src}' depends on clinician availability schedules in '{tgt}'.",
         )
         _add_dep(
-            _find_first(("prescription", "pharmacy", "lab test", "billing", "insurance")),
-            _find_first(("medical record", "visit note", "patient registration", "intake")),
-            "'{src}' requires linked patient clinical context from '{tgt}'.",
+            _find_first(("prescription", "prescribe", "medication order")),
+            _find_first(("consultation", "doctor", "medical record", "visit note")),
+            "'{src}' depends on clinical consultation and diagnosis in '{tgt}'.",
+        )
+        _add_dep(
+            _find_first(("lab report", "diagnostic report", "test result")),
+            _find_first(("lab test", "laboratory", "pathology", "radiology")),
+            "'{src}' depends on diagnostic lab request orders in '{tgt}'.",
+        )
+        _add_dep(
+            _find_first(("billing", "invoice", "refund", "insurance claim")),
+            _find_first(("payment", "checkout", "consultation", "pharmacy")),
+            "'{src}' billing & settlement accuracy depends on '{tgt}'.",
+        )
+        _add_dep(
+            _find_first(("medical record", "emr", "ehr", "patient record")),
+            _find_first(("hipaa", "privacy", "access control", "encryption", "role", "consent")),
+            "'{src}' requires privacy and role access controls defined in '{tgt}'.",
         )
         # 3. Education dependencies
         _add_dep(

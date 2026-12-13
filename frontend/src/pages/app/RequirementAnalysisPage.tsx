@@ -1042,9 +1042,19 @@ export function RequirementAnalysisPage() {
               </button>
             )}
           </div>
-          <span style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
-            {t("anaReviewStep")} {analysisStep} {t("ofWord")} {(isDeveloperAuthorized && (technicalView || project.my_role === "developer")) ? 4 : 3}
-          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <span style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
+              {t("anaReviewStep")} {analysisStep} {t("ofWord")} {(isDeveloperAuthorized && (technicalView || project.my_role === "developer")) ? 4 : 3}
+            </span>
+            <Link
+              to={`/app/projects/${project.id}/clarifications`}
+              className="btn btn-primary btn-sm"
+              style={{ minHeight: 38 }}
+            >
+              <span>Step 4: Clarify Questions ({project.pending_questions_count})</span>
+              <ArrowRight size={14} />
+            </Link>
+          </div>
         </div>
         {(isDeveloperAuthorized && (technicalView || project.my_role === "developer")) && (
           <div style={{ marginTop: 8, fontSize: "0.78rem", color: "var(--accent)", fontWeight: 600 }}>

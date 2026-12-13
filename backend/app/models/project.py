@@ -301,6 +301,13 @@ class ProjectBrief(Base):
     manual_edited_sections: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     pending_sync_updates: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     autosaved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    approved_by_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    approved_project_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    approved_scope_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     last_edited_by_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True

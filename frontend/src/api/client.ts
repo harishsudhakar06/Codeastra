@@ -573,6 +573,15 @@ export const api = {
       body: JSON.stringify({ section_key, resolution }),
     }),
 
+  approveProjectScope: (
+    projectId: string,
+    payload: { acknowledged_unresolved: boolean; approval_notes?: string }
+  ) =>
+    request<ProjectBrief>(`/projects/${projectId}/brief/approve`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   listBriefRevisions: (projectId: string) =>
     request<ProjectBriefRevision[]>(`/projects/${projectId}/brief/revisions`),
 
