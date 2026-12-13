@@ -1583,7 +1583,7 @@ class ProjectService:
         DependencyGraphService.sync_structural_links(db, project, actor=user)
 
         member_rows = db.query(ProjectMember.user_id).filter(ProjectMember.project_id == project.id).all()
-        recipient_ids = {uid for (uid,) in member_rows} | {project.owner_id}
+        recipient_ids = ({uid for (uid,) in member_rows} | {project.owner_id}) - {user.id}
         for uid in recipient_ids:
             db.add(
                 Notification(

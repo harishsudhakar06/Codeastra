@@ -4,7 +4,6 @@ import {
   FileEdit,
   FilePlus2,
   FileText,
-  History,
   LayoutDashboard,
   ListChecks,
   Lock,
@@ -144,7 +143,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     { stage: 3, label: t("devStep1"), to: projectLink("analysis", "/app/analysis"), icon: ListChecks },
                     { stage: 5, label: t("devStep2"), to: projectLink("deliverables", "/app/deliverables"), icon: CheckSquare },
                     { stage: 6, label: t("devStep3"), to: projectLink("brief", "/app/brief"), icon: FileEdit },
-                    { stage: 3, label: t("devStep4"), to: projectLink("history", "/app/history"), icon: History },
                   ]
                 : [
                     { stage: 1, label: `1. ${t("step1Short")}`, to: projectLink("setup", "/app/projects/new"), icon: FilePlus2 },
@@ -193,55 +191,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 );
               })}
 
-              {activeProject?.my_role !== "developer" && (!activeProject || maxUnlocked < 3) ? (
-                <>
-                  <span
-                    className="sidebar-link"
-                    style={{ opacity: 0.45, cursor: "not-allowed" }}
-                    title="Complete Step 2 (Analyze Request) first"
-                  >
-                    <span className="sidebar-link-main">
-                      <CheckSquare size={17} />
-                      <span>{t("sideDeliverablesCriteria")}</span>
-                    </span>
-                    <Lock size={13} aria-hidden="true" />
+              {activeProject?.my_role !== "developer" && !technicalView && (!activeProject || maxUnlocked < 3) ? (
+                <span
+                  className="sidebar-link"
+                  style={{ opacity: 0.45, cursor: "not-allowed" }}
+                  title="Complete Step 2 (Analyze Request) first"
+                >
+                  <span className="sidebar-link-main">
+                    <CheckSquare size={17} />
+                    <span>{t("sideDeliverablesCriteria")}</span>
                   </span>
-                  <span
-                    className="sidebar-link"
-                    style={{ opacity: 0.45, cursor: "not-allowed" }}
-                    title="Create a project and run analysis first"
-                  >
-                    <span className="sidebar-link-main">
-                      <History size={17} />
-                      <span>{t("sideVersionHistory")}</span>
-                    </span>
-                    <Lock size={13} aria-hidden="true" />
+                  <Lock size={13} aria-hidden="true" />
+                </span>
+              ) : activeProject?.my_role !== "developer" && !technicalView ? (
+                <NavLink
+                  to={projectLink("deliverables", "/app/deliverables")}
+                  className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
+                  onClick={closeMobile}
+                >
+                  <span className="sidebar-link-main">
+                    <CheckSquare size={17} />
+                    <span>{t("sideDeliverablesCriteria")}</span>
                   </span>
-                </>
-              ) : activeProject?.my_role !== "developer" ? (
-                <>
-                  <NavLink
-                    to={projectLink("deliverables", "/app/deliverables")}
-                    className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
-                    onClick={closeMobile}
-                  >
-                    <span className="sidebar-link-main">
-                      <CheckSquare size={17} />
-                      <span>{t("sideDeliverablesCriteria")}</span>
-                    </span>
-                  </NavLink>
-
-                  <NavLink
-                    to={projectLink("history", "/app/history")}
-                    className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
-                    onClick={closeMobile}
-                  >
-                    <span className="sidebar-link-main">
-                      <History size={17} />
-                      <span>{t("sideVersionHistory")}</span>
-                    </span>
-                  </NavLink>
-                </>
+                </NavLink>
               ) : null}
             </div>
           </div>

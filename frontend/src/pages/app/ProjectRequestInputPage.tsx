@@ -1,9 +1,6 @@
 import {
   ArrowRight,
   FileText,
-  History,
-  Lock,
-  RotateCcw,
   Sparkles,
 } from "lucide-react";
 import React, { useEffect, useState } from "react";
@@ -11,83 +8,14 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { EmptyState } from "../../components/EmptyState";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
-import { ProjectStatusBadge } from "../../components/StatusBadge";
 import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { AnalysisRunResponse, ClarificationMode, ProjectDetail, RequestPreviewResponse } from "../../types";
 
-const SAMPLE_PRESETS: Array<{
-  id: string;
-  label: string;
-  raw_text: string;
-  stakeholder_notes: string;
-  target_timeline: string;
-  budget_range: string;
-}> = [
-  {
-    id: "wholesale-portal",
-    label: "B2B Wholesale & Inventory",
-    raw_text:
-      "We need a B2B Wholesale & Inventory Portal for verified trade buyers and retail dealers.\nWholesale buyers should browse tiered bulk pricing, upload CSV purchase orders, and check real-time warehouse stock levels.\nWarehouse staff must scan barcode shipments, manage low-stock reorder thresholds, and generate GST invoices.\nCredit accounts need Net-30 credit limits approved by finance managers.\nThe portal must support desktop and tablet browsers cleanly.",
-    stakeholder_notes: "Buyers currently place repeat wholesale orders by phone and email.",
-    target_timeline: "10 weeks",
-    budget_range: "$45,000",
-  },
-  {
-    id: "logistics-fleet",
-    label: "Logistics & Fleet",
-    raw_text:
-      "Build a multi-warehouse Logistics & Fleet Dispatch Portal.\nDispatchers must assign routes, track GPS shipments in real time, and log proof of delivery signatures.\nDrivers need a mobile-friendly manifest checklist and automated delay alerts when dock windows slip.",
-    stakeholder_notes: "Dispatch managers want automated SLA alerts; cold-chain temperature sensors under evaluation.",
-    target_timeline: "12 weeks",
-    budget_range: "$55,000",
-  },
-  {
-    id: "hospital-clinic",
-    label: "Healthcare & Clinic",
-    raw_text:
-      "Build a HIPAA patient clinic and outpatient portal where doctors review EHR records, manage e-prescriptions, and coordinate lab results.\nPatients should book appointments online and receive discharge instructions.\nBilling staff need insurance claim tracking and co-pay invoicing.",
-    stakeholder_notes: "HL7 FHIR integration with external lab partners should be phased if needed.",
-    target_timeline: "14 weeks",
-    budget_range: "$65,000",
-  },
-  {
-    id: "library-catalog",
-    label: "Public Library System",
-    raw_text:
-      "We need a modern library management portal where patrons search the MARC/ISBN catalog, place holds, renew borrowed items, and access digital e-books.\nLibrarians must manage acquisitions, issue member cards, track overdue fines, and run circulation reports.",
-    stakeholder_notes: "Self-checkout kiosk RFID integration may be included.",
-    target_timeline: "8 weeks",
-    budget_range: "$28,000",
-  },
-  {
-    id: "mfg-monitoring",
-    label: "Manufacturing Ops",
-    raw_text:
-      "We need a system to monitor production lines across 3 shifts, log OEE downtime alerts, track batch QA inspections, and trigger predictive maintenance tickets when machine telemetry exceeds thresholds.",
-    stakeholder_notes: "Plant supervisors want immediate downtime escalation via SMS or dashboard.",
-    target_timeline: "8 weeks pilot",
-    budget_range: "Industrial pilot",
-  },
-  {
-    id: "b2b-saas",
-    label: "Complex SaaS (With Conflicts)",
-    raw_text: `We need a B2B SaaS procurement and invoice approval portal for our finance teams.
-Vendors must upload invoices and track payout status in real time.
-Managers need a role-based admin dashboard to approve invoices above $5,000.
-Make the application fast, modern, scalable, and user-friendly.
-External vendors should submit invoices with no login required, even though they need role-based vendor dashboards.
-We also want native iOS and Android apps alongside our web-only portal within 2 weeks on a very low budget.`,
-    stakeholder_notes: "Finance currently tracks vendor approvals across email threads and shared spreadsheets.",
-    target_timeline: "2 weeks (negotiable)",
-    budget_range: "Limited MVP budget",
-  },
-];
-
 export function ProjectRequestInputPage() {
   const { projectId: routeId } = useParams();
-  const { activeProjectId, projects, refreshWorkspace } = useProjectWorkspace();
-  const { t, translateDomain } = useI18n();
+  const { activeProjectId, projects, refreshWorkspace, technicalView } = useProjectWorkspace();
+  const { t } = useI18n();
   const navigate = useNavigate();
 
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
@@ -107,15 +35,12 @@ export function ProjectRequestInputPage() {
   const [helpDeadline, setHelpDeadline] = useState("");
   const [analysisPhase, setAnalysisPhase] = useState<string>("");
   const [inputStep, setInputStep] = useState<1 | 2>(1);
-  const [showHistory, setShowHistory] = useState(false);
 
-  const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [assessmentReady, setAssessmentReady] = useState(false);
   const [error, setError] = useState("");
-  const [sampleNotice, setSampleNotice] = useState("");
   const [result, setResult] = useState<AnalysisRunResponse | null>(null);
   const [previewReport, setPreviewReport] = useState<RequestPreviewResponse | null>(null);
 
@@ -131,7 +56,6 @@ export function ProjectRequestInputPage() {
     setError("");
     setResult(null);
     setPreviewReport(null);
-    setSampleNotice("");
     setAssessmentReady(false);
 
     api
@@ -180,23 +104,9 @@ export function ProjectRequestInputPage() {
     );
   }
 
-  const handleLoadSample = (presetId?: string) => {
-    const preset = SAMPLE_PRESETS.find((p) => p.id === presetId) || SAMPLE_PRESETS[0];
-    setError("");
-    setSampleNotice(
-      `Loaded "${preset.label}" sample request into the editor below. Review or edit the text, then click "Analyze Request" when ready.`
-    );
-    setPreviewReport(null);
-    setRawText(preset.raw_text);
-    setStakeholderNotes(preset.stakeholder_notes);
-    setTargetTimeline(preset.target_timeline);
-    setBudgetRange(preset.budget_range);
-  };
-
   const handlePreviewChanges = async () => {
     if (previewing || analyzing) return;
     setError("");
-    setSampleNotice("");
     if (rawText.trim().length < 15) {
       setError("Please enter at least 15 characters describing the client request before previewing changes.");
       return;
@@ -221,7 +131,6 @@ export function ProjectRequestInputPage() {
   const runSubmitAnalysis = async () => {
     if (analyzing) return;
     setError("");
-    setSampleNotice("");
     setResult(null);
     setAssessmentReady(false);
     setAnalyzing(true);
@@ -261,7 +170,6 @@ export function ProjectRequestInputPage() {
     e.preventDefault();
     if (analyzing || previewing) return;
     setError("");
-    setSampleNotice("");
 
     if (rawText.trim().length < 15) {
       setError("Please enter at least 15 characters describing the client request before running analysis.");
@@ -303,73 +211,17 @@ export function ProjectRequestInputPage() {
     navigate(`/app/projects/${projectId}/analysis`);
   };
 
-  const toggleExpandHistory = (id: string) => {
-    setExpandedHistoryIds((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
-
   return (
     <div>
-      <div className="page-header" style={{ marginBottom: 20 }}>
-        <div style={{ maxWidth: 780 }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: 10,
-              marginBottom: 8,
-            }}
-          >
-            {project && (
-              <>
-                <span className="badge badge-client_selected">
-                  {project.title}
-                </span>
-                <span className="badge badge-neutral">{translateDomain(project.domain)}</span>
-                <ProjectStatusBadge status={project.status} />
-              </>
-            )}
-          </div>
-          <h1 className="page-title" style={{ fontSize: "1.75rem" }}>
-            {t("reqPageTitle")}
-          </h1>
-          <p className="page-subtitle" style={{ fontSize: "0.975rem", lineHeight: 1.55, marginTop: 6 }}>
-            {t("reqPageSubtitle")}
-          </p>
-        </div>
-      </div>
-
       <GuidedWorkflow
         currentStage={2}
         project={project}
-        continueDisabled={!effectiveAssessmentReady}
-        continueDisabledReason={
-          analyzing
-            ? "Analyzing your request — please wait a moment."
-            : isEditedUnanalyzed
-            ? "You edited the request text — click 'Analyze Request' below so your updated output feeds Step 3."
-            : !effectiveAssessmentReady
-            ? "Paste or load a sample request and click Analyze Request below."
-            : undefined
-        }
-        continueLabel="Review Analysis"
-        customNeedsReview={
-          effectiveAssessmentReady && project
-            ? `${project.requests.length} request version(s) analyzed. Click Review Analysis to inspect findings.`
-            : "Paste a client email, RFP, or rough idea and click Analyze Request."
-        }
+        hideStatusBar
       />
 
       {error && (
         <div className="alert alert-error" role="alert">
           {error}
-        </div>
-      )}
-
-      {sampleNotice && (
-        <div className="alert alert-info" role="status">
-          <Sparkles size={17} style={{ flexShrink: 0, marginTop: 2 }} />
-          <span>{sampleNotice}</span>
         </div>
       )}
 
@@ -469,27 +321,6 @@ export function ProjectRequestInputPage() {
                       {t("reqHelpMeWrite")}
                     </button>
                   </div>
-
-                  <select
-                    aria-label={t("reqLoadSample")}
-                    className="select"
-                    style={{ width: 230, minHeight: 38, padding: "4px 8px", fontSize: "0.85rem" }}
-                    defaultValue=""
-                    disabled={analyzing}
-                    onChange={(e) => {
-                      if (e.target.value) {
-                        handleLoadSample(e.target.value);
-                        e.target.value = "";
-                      }
-                    }}
-                  >
-                    <option value="">{t("reqLoadSample")}</option>
-                    {SAMPLE_PRESETS.map((preset) => (
-                      <option key={preset.id} value={preset.id}>
-                        {preset.label}
-                      </option>
-                    ))}
-                  </select>
                 </div>
 
                 {writeMode === "guided_form" && (
@@ -585,24 +416,15 @@ export function ProjectRequestInputPage() {
                     className="field-hint"
                     style={{
                       display: "flex",
-                      justifyContent: "space-between",
-                      flexWrap: "wrap",
-                      gap: 8,
+                      justifyContent: "flex-end",
                       marginTop: 4,
                     }}
                   >
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                      <Lock size={12} aria-hidden="true" />
-                      Your exact words stay saved safely.
-                    </span>
-                    <span className="mono">{rawText.length} / 80,000 chars</span>
+                    <span className="mono">{rawText.length} / 80,000</span>
                   </div>
                 </div>
 
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 16 }}>
-                  <Link to={`/app/projects/${projectId}/setup`} className="btn btn-secondary">
-                    {t("reqPrevSetupBtn")}
-                  </Link>
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 16 }}>
                   <button
                     type="button"
                     className="btn btn-primary"
@@ -744,6 +566,20 @@ export function ProjectRequestInputPage() {
                   </div>
                 )}
 
+                {technicalView && (
+                  <div
+                    className="card card-compact"
+                    style={{ marginBottom: 14, background: "var(--bg-page)", border: "1px solid var(--accent)" }}
+                  >
+                    <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--accent)", marginBottom: 4 }}>
+                      TECHNICAL PIPELINE SETTINGS
+                    </div>
+                    <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
+                      Engine: Deterministic YAML Rules + Semantic Embeddings · Input: {rawText.length} chars (batch chunking up to 80,000) · Target Profile: <span className="mono">{project?.domain || "Auto-detect"}</span>
+                    </div>
+                  </div>
+                )}
+
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10, marginTop: 16 }}>
                   <button
                     type="button"
@@ -787,85 +623,6 @@ export function ProjectRequestInputPage() {
             )}
           </div>
         </form>
-
-        {/* Compact Collapsible Previous Versions */}
-        {project && project.requests.length > 0 && (
-          <div className="card card-compact">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontWeight: 600, fontSize: "0.9rem" }}>
-                <History size={16} color="var(--accent)" />
-                Previous Request Versions ({project.requests.length})
-              </span>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setShowHistory((v) => !v)}
-              >
-                {showHistory ? "Hide Versions" : "Show Versions"}
-              </button>
-            </div>
-
-            {showHistory && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 12 }}>
-                {project.requests.map((reqDoc) => {
-                  const isExpanded = Boolean(expandedHistoryIds[reqDoc.id]);
-                  const isLong = reqDoc.raw_text.length > 220;
-                  const displayText =
-                    isExpanded || !isLong ? reqDoc.raw_text : `${reqDoc.raw_text.slice(0, 220)}...`;
-                  return (
-                    <div
-                      key={reqDoc.id}
-                      style={{
-                        padding: 12,
-                        borderRadius: 8,
-                        background: "var(--bg-page)",
-                        border: "1px solid var(--border-subtle)",
-                      }}
-                    >
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                        <span className="badge badge-neutral mono">Version {reqDoc.version}</span>
-                        <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                          {new Date(reqDoc.created_at).toLocaleString()}
-                        </span>
-                      </div>
-                      <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--text-secondary)", whiteSpace: "pre-line" }}>
-                        {displayText}
-                      </p>
-                      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8 }}>
-                        {isLong ? (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() => toggleExpandHistory(reqDoc.id)}
-                          >
-                            {isExpanded ? "Show Less" : "Read Full"}
-                          </button>
-                        ) : (
-                          <span />
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => {
-                            setRawText(reqDoc.raw_text);
-                            setStakeholderNotes(reqDoc.stakeholder_notes);
-                            setTargetTimeline(reqDoc.target_timeline);
-                            setBudgetRange(reqDoc.budget_range);
-                            setInputStep(1);
-                            setSampleNotice(`Loaded Version ${reqDoc.version} into the editor.`);
-                          }}
-                        >
-                          <RotateCcw size={12} />
-                          <span>Load into Editor</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
       </div>
     </div>
   );

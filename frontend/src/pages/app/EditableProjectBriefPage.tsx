@@ -5,7 +5,6 @@ import {
   Copy,
   FileDown,
   FileEdit,
-  History,
   Lock,
   RefreshCw,
   Save,
@@ -18,7 +17,7 @@ import { EmptyState } from "../../components/EmptyState";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
 import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
-import type { ProjectBrief, ProjectBriefRevision, ProjectDetail } from "../../types";
+import type { ProjectBrief, ProjectDetail } from "../../types";
 
 interface BriefSectionMeta {
   key: keyof Pick<
@@ -116,8 +115,6 @@ export function EditableProjectBriefPage() {
   const [exporting, setExporting] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [autosavedAt, setAutosavedAt] = useState<string | null>(null);
-  const [revisions, setRevisions] = useState<ProjectBriefRevision[]>([]);
-  const [showRevisions, setShowRevisions] = useState(false);
   const [resolvingSync, setResolvingSync] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -159,7 +156,6 @@ export function EditableProjectBriefPage() {
         setReviewedSections(res.brief?.reviewed_sections || []);
         setLastSavedAt(res.last_brief_saved_at || res.brief?.updated_at || null);
         setAutosavedAt(res.brief?.autosaved_at || null);
-        setRevisions(res.brief?.revisions || []);
       })
       .catch((err) => {
         if (active) setError(err instanceof Error ? err.message : "Failed to load project brief.");
@@ -206,7 +202,6 @@ export function EditableProjectBriefPage() {
         setAutosavedAt(updatedBrief.autosaved_at || null);
         if (!opts.isAutosave) {
           setLastSavedAt(updatedBrief.updated_at);
-          setRevisions(updatedBrief.revisions || []);
         }
         setProject((prev) =>
           prev
@@ -405,7 +400,6 @@ export function EditableProjectBriefPage() {
       setProject((prev) => (prev ? { ...prev, brief: updated } : prev));
       setForm(snapshot);
       setBaselineForm(snapshot);
-      setRevisions(updated.revisions || []);
       setMessage(
         resolution === "accept_system"
           ? `Applied system update to ${sectionKey} (v${updated.version}).`
@@ -454,14 +448,6 @@ export function EditableProjectBriefPage() {
           <Link to={`/app/projects/${project.id}/review`} className="btn btn-secondary btn-sm">
             {t("reviewPageTitle")}
           </Link>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => setShowRevisions((prev) => !prev)}
-          >
-            <History size={14} />
-            <span>{t("briefBtnVersions")} ({revisions.length || project.brief?.revisions?.length || 1})</span>
-          </button>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
@@ -520,44 +506,6 @@ export function EditableProjectBriefPage() {
               project.clarifications.filter((q) => q.status === "answered").length
             }
           />
-        </div>
-      )}
-
-      {showRevisions && (
-        <div className="card card-compact" style={{ marginBottom: 20 }}>
-          <h2 className="card-title" style={{ marginBottom: 10 }}>
-            Published Brief Revisions (Autosaves do not inflate revision numbers)
-          </h2>
-          {(revisions.length > 0 ? revisions : project.brief?.revisions || []).length === 0 ? (
-            <div style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>
-              Revision v{project.brief?.version ?? 1} is active.
-            </div>
-          ) : (
-            <div style={{ display: "grid", gap: 8 }}>
-              {(revisions.length > 0 ? revisions : project.brief?.revisions || []).map((rev) => (
-                <div
-                  key={rev.id}
-                  style={{
-                    padding: "8px 12px",
-                    borderRadius: 8,
-                    background: "var(--bg-page)",
-                    border: "1px solid var(--border-subtle)",
-                    fontSize: "0.82rem",
-                  }}
-                >
-                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                    <span className="badge badge-neutral mono">v{rev.version}</span>
-                    <span className="badge badge-client_selected">{rev.change_type.replace(/_/g, " ")}</span>
-                    <strong>{rev.changed_by_name}</strong>
-                    <span style={{ color: "var(--text-muted)" }}>
-                      {new Date(rev.created_at).toLocaleString()}
-                    </span>
-                  </div>
-                  <div style={{ marginTop: 4, color: "var(--text-secondary)" }}>{rev.change_summary}</div>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
       )}
 

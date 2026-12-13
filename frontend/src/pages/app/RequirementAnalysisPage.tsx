@@ -169,12 +169,18 @@ export function RequirementAnalysisPage() {
   }, [searchParams]);
 
   useEffect(() => {
-    if (technicalView) {
-      setAnalysisStep(4);
-    } else {
+    if (!technicalView) {
       setAnalysisStep((prev) => (prev === 4 && project?.my_role !== "developer" ? 1 : prev));
     }
   }, [technicalView, project?.my_role]);
+
+  const formatCustomerTitle = (rawTitle: string) =>
+    translateSystemText(
+      rawTitle
+        .replace(/^Missing Specification:\s*/i, "")
+        .replace(/^Conflict with Confirmed Decision\s*/i, "Conflict: ")
+        .trim()
+    );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [conflictReloadNeeded, setConflictReloadNeeded] = useState(false);
@@ -1006,15 +1012,72 @@ export function RequirementAnalysisPage() {
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
                       <div style={{ flex: 1, minWidth: 220 }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
-                          {(technicalView || !isOwner) && (
-                            <span className="mono" style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>{req.code}</span>
+                          {(technicalView || !isOwner) ? (
+                            <>
+                              <span className="mono" style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--accent)" }}>
+                                {req.code}
+                              </span>
+                              <RequirementStatusBadge status={req.status} />
+                              <PriorityBadge priority={req.priority} />
+                              <span className="badge badge-neutral">
+                                {translateCategory(req.category)} · {Math.round((req.confidence || 0) * 100)}%
+                              </span>
+                              {req.stakeholder_role && (
+                                <span className="badge badge-neutral">Actor: {req.stakeholder_role}</span>
+                              )}
+                            </>
+                          ) : (
+                            <RequirementStatusBadge status={req.status} />
                           )}
-                          <RequirementStatusBadge status={req.status} />
                         </div>
-                        <strong style={{ display: "block", fontSize: "0.98rem", marginBottom: 2 }}>{translateSystemText(req.title)}</strong>
+                        <strong style={{ display: "block", fontSize: "0.98rem", marginBottom: 2 }}>
+                          {(technicalView || !isOwner) ? translateSystemText(req.title) : formatCustomerTitle(req.title)}
+                        </strong>
                         <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--text-secondary)" }}>
                           {translateSystemText(req.description)}
                         </p>
+                        {(technicalView || !isOwner) && (
+                          <div
+                            style={{
+                              marginTop: 8,
+                              padding: "8px 10px",
+                              borderRadius: 6,
+                              background: "var(--bg-surface)",
+                              border: "1px solid var(--border-subtle)",
+                              fontSize: "0.78rem",
+                              color: "var(--text-secondary)",
+                              display: "grid",
+                              gap: 3,
+                            }}
+                          >
+                            {req.source_statement && req.source_statement !== req.description && (
+                              <div>
+                                <strong>Source Quote:</strong> &ldquo;{req.source_statement}&rdquo;
+                              </div>
+                            )}
+                            {req.rationale && (
+                              <div>
+                                <strong>Rule / Rationale:</strong> {req.rationale}
+                              </div>
+                            )}
+                            <div>
+                              <strong>Linked Dependencies:</strong>{" "}
+                              {links.filter((l) => l.source_id === req.id || l.target_id === req.id).length} link(s)
+                              {" · "}
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                style={{ padding: "0 4px", minHeight: 20, fontSize: "0.76rem", color: "var(--accent)" }}
+                                onClick={() => {
+                                  setAnalysisStep(4);
+                                  setActiveWorkspaceTab("dependencies");
+                                }}
+                              >
+                                Inspect Dependency Graph
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                       <div style={{ display: "flex", gap: 6 }}>
                         <button type="button" className="btn btn-secondary btn-sm" onClick={() => startEditingReq(req)}>
@@ -1090,14 +1153,31 @@ export function RequirementAnalysisPage() {
                     >
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
                         <div style={{ flex: 1 }}>
-                          <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 4 }}>
+                          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 4 }}>
                             <RequirementStatusBadge status={req.status} />
-                            {(technicalView || !isOwner) && <span className="mono" style={{ fontSize: "0.75rem" }}>{req.code}</span>}
+                            {(technicalView || !isOwner) && (
+                              <>
+                                <span className="mono" style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--accent)" }}>
+                                  {req.code}
+                                </span>
+                                <PriorityBadge priority={req.priority} />
+                                <span className="badge badge-neutral">
+                                  {translateCategory(req.category)} · {Math.round((req.confidence || 0) * 100)}%
+                                </span>
+                              </>
+                            )}
                           </div>
-                          <strong style={{ display: "block", fontSize: "0.95rem" }}>{translateSystemText(req.title)}</strong>
+                          <strong style={{ display: "block", fontSize: "0.95rem" }}>
+                            {(technicalView || !isOwner) ? translateSystemText(req.title) : formatCustomerTitle(req.title)}
+                          </strong>
                           <p style={{ margin: "2px 0 0", fontSize: "0.86rem", color: "var(--text-secondary)" }}>
                             {translateSystemText(req.description)}
                           </p>
+                          {(technicalView || !isOwner) && req.rationale && (
+                            <div style={{ marginTop: 6, fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                              <strong>Technical Reason:</strong> {req.rationale}
+                            </div>
+                          )}
                         </div>
                         <button type="button" className="btn btn-danger btn-sm" onClick={() => handleDelete(req)} title="Dismiss">
                           <Trash2 size={13} />
@@ -1128,11 +1208,31 @@ export function RequirementAnalysisPage() {
                     >
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                         <div style={{ flex: 1 }}>
-                          <RequirementStatusBadge status={req.status} />
-                          <strong style={{ display: "block", fontSize: "0.94rem", marginTop: 4 }}>{translateSystemText(req.title)}</strong>
+                          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 4 }}>
+                            <RequirementStatusBadge status={req.status} />
+                            {(technicalView || !isOwner) && (
+                              <>
+                                <span className="mono" style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--accent)" }}>
+                                  {req.code}
+                                </span>
+                                <PriorityBadge priority={req.priority} />
+                                <span className="badge badge-neutral">
+                                  {translateCategory(req.category)} · {Math.round((req.confidence || 0) * 100)}%
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          <strong style={{ display: "block", fontSize: "0.94rem", marginTop: 4 }}>
+                            {(technicalView || !isOwner) ? translateSystemText(req.title) : formatCustomerTitle(req.title)}
+                          </strong>
                           <p style={{ margin: "2px 0 0", fontSize: "0.85rem", color: "var(--text-secondary)" }}>
                             {translateSystemText(req.description)}
                           </p>
+                          {(technicalView || !isOwner) && req.rationale && (
+                            <div style={{ marginTop: 6, fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                              <strong>Rule Trigger:</strong> {req.rationale}
+                            </div>
+                          )}
                         </div>
                         <div style={{ display: "flex", gap: 6 }}>
                           {req.status !== "confirmed" && req.status !== "client_selected" && (

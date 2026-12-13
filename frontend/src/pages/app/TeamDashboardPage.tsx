@@ -205,13 +205,6 @@ export function TeamDashboardPage() {
                         >
                           Criteria ({proj.deliverables_total})
                         </Link>
-                        <Link
-                          to={`/app/projects/${proj.id}/history`}
-                          onClick={() => setActiveProjectId(proj.id)}
-                          className="btn btn-secondary btn-sm"
-                        >
-                          Snapshots
-                        </Link>
                       </div>
                     </td>
                   </tr>

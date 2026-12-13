@@ -292,11 +292,11 @@ export function ClientDashboardPage() {
                             {t("devStep1")}
                           </Link>
                           <Link
-                            to={`/app/projects/${proj.id}/history`}
+                            to={`/app/projects/${proj.id}/deliverables`}
                             onClick={() => setActiveProjectId(proj.id)}
                             className="btn btn-secondary btn-sm"
                           >
-                            {t("sideVersionHistory")}
+                            {t("sideDeliverablesCriteria")}
                           </Link>
                         </>
                       ) : (

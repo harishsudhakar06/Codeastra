@@ -464,21 +464,5 @@ class DependencyGraphService:
             ]
             project.brief.reviewed_sections = reviewed
 
-        # Notify project owner (deep-linked to exact requirement impact panel)
-        owner_id = project.owner_id
-        if owner_id:
-            db.add(
-                Notification(
-                    user_id=owner_id,
-                    project_id=project.id,
-                    title=f"Change Impact: {trigger_req.code} updated",
-                    message=(
-                        f"{trigger_req.code} ({trigger_action}) affects {len(created_flags)} linked "
-                        f"item(s). Review flagged dependencies and brief sections."
-                    ),
-                    level="action_required",
-                    link_path=f"/app/projects/{project.id}/analysis?impact={trigger_req.id}",
-                )
-            )
         db.flush()
         return created_flags

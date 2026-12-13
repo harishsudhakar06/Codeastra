@@ -51,19 +51,6 @@ class AuthService:
         )
         db.add(user)
         db.flush()
-
-        db.add(
-            Notification(
-                user_id=user.id,
-                title="Welcome to ClarityFlow",
-                message=(
-                    "Your account is active. Create a project or submit a project request to begin "
-                    "automated requirement scoping."
-                ),
-                level="success",
-                link_path="/app/projects/new",
-            )
-        )
         db.commit()
         db.refresh(user)
 
