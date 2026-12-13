@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  ArrowLeft,
   CheckCircle2,
   Copy,
   FileCheck2,
@@ -432,6 +433,26 @@ export function FinalReviewExportPage() {
             </div>
           ))}
         </div>
+      </div>
+
+      <div
+        className="card card-compact"
+        style={{
+          marginTop: 18,
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 10,
+        }}
+      >
+        <Link to={`/app/projects/${project.id}/brief`} className="btn btn-secondary">
+          <ArrowLeft size={15} />
+          <span>{t("wfBack")}: {t("step6Short")}</span>
+        </Link>
+        <Link to="/app/client-dashboard" className="btn btn-primary">
+          <span>{t("sideMyProjects")}</span>
+        </Link>
       </div>
     </div>
   );

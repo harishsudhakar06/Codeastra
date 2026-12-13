@@ -69,8 +69,8 @@ export function NotificationCentrePage() {
       ) : items.length === 0 ? (
         <EmptyState
           icon={Bell}
-          title="You're all caught up"
-          description="Notifications appear when analyses complete, clarifications are answered, or briefs are updated."
+          title="No notifications"
+          description="Nothing to show here right now."
         />
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>

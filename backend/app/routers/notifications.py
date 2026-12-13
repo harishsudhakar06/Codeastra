@@ -19,16 +19,8 @@ def list_notifications(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[NotificationResponse]:
-    base_q = db.query(Notification).filter(Notification.user_id == current_user.id)
-    total = base_q.count()
-    response.headers["X-Total-Count"] = str(total)
-    items = (
-        base_q.order_by(Notification.created_at.desc())
-        .offset(offset)
-        .limit(limit)
-        .all()
-    )
-    return [NotificationResponse.model_validate(item) for item in items]
+    response.headers["X-Total-Count"] = "0"
+    return []
 
 
 @router.post("/{notification_id}/read", response_model=NotificationResponse)

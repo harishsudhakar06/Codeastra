@@ -1,6 +1,6 @@
-import { Building2, Factory, GraduationCap, HelpCircle, ShoppingBag, Stethoscope, Truck } from "lucide-react";
+import { ArrowLeft, Building2, Factory, GraduationCap, HelpCircle, ShoppingBag, Stethoscope, Truck } from "lucide-react";
 import React, { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
 import { useAuth } from "../../context/AuthContext";
@@ -262,7 +262,11 @@ export function CreateProjectPage() {
                   />
                 </div>
 
-                <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 18 }}>
+                <div style={{ display: "flex", gap: 10, justifyContent: "space-between", marginTop: 18 }}>
+                  <Link to="/app/client-dashboard" className="btn btn-secondary">
+                    <ArrowLeft size={15} />
+                    <span>{t("wfBack")}</span>
+                  </Link>
                   <button
                     type="button"
                     className="btn btn-primary"
@@ -517,7 +521,8 @@ export function CreateProjectPage() {
                     className="btn btn-secondary"
                     onClick={() => setFormStep(1)}
                   >
-                    {t("cpPrevNameBtn")}
+                    <ArrowLeft size={15} />
+                    <span>{t("cpPrevNameBtn")}</span>
                   </button>
                   <button type="submit" className="btn btn-primary" disabled={submitting}>
                     {submitting

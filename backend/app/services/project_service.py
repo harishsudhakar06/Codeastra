@@ -73,6 +73,7 @@ from app.schemas.project import (
 from app.services.graph_service import DependencyGraphService
 from app.services.nlp.change_monitor import ChangeMonitorService
 from app.services.nlp.intelligence_pipeline import IntelligencePipeline
+from app.services.nlp.yaml_profile_loader import list_slots_for_domain
 
 
 class ProjectService:
@@ -1582,34 +1583,6 @@ class ProjectService:
             )
         DependencyGraphService.sync_structural_links(db, project, actor=user)
 
-        member_rows = db.query(ProjectMember.user_id).filter(ProjectMember.project_id == project.id).all()
-        recipient_ids = ({uid for (uid,) in member_rows} | {project.owner_id}) - {user.id}
-        for uid in recipient_ids:
-            db.add(
-                Notification(
-                    user_id=uid,
-                    project_id=project.id,
-                    title=f"Analysis Ready: {project.title}",
-                    message=(
-                        f"Detected {project.domain} context with {len(created_questions)} "
-                        f"clarification questions. Current certainty: {project.certainty_score}%."
-                    ),
-                    level="action_required" if created_questions else "success",
-                    link_path=f"/app/projects/{project.id}/clarifications",
-                )
-            )
-            if change_report and change_report.get("requires_approval"):
-                db.add(
-                    Notification(
-                        user_id=uid,
-                        project_id=project.id,
-                        title=f"Scope Change Monitor (v{next_version}): {project.title}",
-                        message=change_report["summary"],
-                        level="warning",
-                        link_path=f"/app/projects/{project.id}/analysis",
-                    )
-                )
-
         db.commit()
         db.refresh(project)
         db.refresh(req_record)
@@ -1835,20 +1808,6 @@ class ProjectService:
         cls._recalculate_project_state(db, project)
         cls._sync_project_brief(db, project, user)
 
-        # Notify counterpart
-        target_uid = project.assigned_team_id if user.id == project.owner_id else project.owner_id
-        if target_uid and target_uid != user.id:
-            db.add(
-                Notification(
-                    user_id=target_uid,
-                    project_id=project.id,
-                    title=f"Clarification Updated: {project.title}",
-                    message=f"{user.full_name} updated a clarification item. Certainty is now {project.certainty_score}%.",
-                    level="info",
-                    link_path=f"/app/projects/{project.id}/analysis",
-                )
-            )
-
         db.commit()
         db.refresh(question)
         return question
@@ -2052,6 +2011,229 @@ class ProjectService:
         return req
 
     @classmethod
+    def _validate_edited_requirement(
+        cls,
+        db: Session,
+        project: Project,
+        req: Requirement,
+        prev_snapshot: dict,
+        requested_status: str | None,
+    ) -> None:
+        """
+        Re-evaluates requirement text after edits so meaningless wording, vague terms,
+        cross-requirement/slot contradictions, or duplicates are caught instead of staying confirmed.
+        """
+        title_changed = req.title != prev_snapshot["title"]
+        desc_changed = req.description != prev_snapshot["description"]
+        if not (title_changed or desc_changed):
+            return
+
+        combined = f"{req.title}. {req.description}".strip()
+        words = [w.lower() for w in re.findall(r"[^\W\d_]+", combined, flags=re.UNICODE) if len(w) >= 2]
+        noise_tokens = {"test", "testing", "asdf", "qwer", "xxx", "abc", "sample", "placeholder", "wrong", "dummy", "none", "null"}
+        if (
+            cls.pipeline.rule_engine._is_hint_or_meaningless(combined)
+            or (words and all(w in noise_tokens for w in words))
+            or len(re.sub(r"[\W_]+", "", combined, flags=re.UNICODE)) < 5
+        ):
+            raise BadRequestError(
+                "Edited requirement looks incomplete, placeholder-like, or invalid. "
+                "Please write a clear system capability or rule."
+            )
+
+        rule_engine = cls.pipeline.rule_engine
+        combined_lower = combined.lower()
+        finding_key = f"edit-validation-{req.id}"
+        existing_finding = (
+            db.query(Finding)
+            .filter(Finding.project_id == project.id, Finding.finding_key == finding_key)
+            .first()
+        )
+
+        # 1. Check contradictions against other requirements or confirmed decision slots
+        conflict_reason: str | None = None
+        conflict_partner_id: str | None = None
+
+        slot_answers = dict(getattr(project, "slot_answers", None) or {})
+        domain_slots = list_slots_for_domain(project.domain)
+        for slot in domain_slots:
+            prev_slot_ans = str((slot_answers.get(slot.slot_name) or {}).get("answer", "")).lower()
+            slot_msg = rule_engine._detect_filled_slot_contradiction(slot, prev_slot_ans, combined_lower)
+            if slot_msg:
+                conflict_reason = slot_msg
+                break
+
+        if not conflict_reason:
+            proxies = [
+                SimpleNamespace(
+                    temp_id=r.id,
+                    title=r.title,
+                    description=r.description,
+                    category=r.category,
+                    priority=r.priority,
+                    status=r.status,
+                    source=r.source,
+                )
+                for r in (project.requirements or [])
+            ]
+            rels = rule_engine.relationship_engine.analyze(proxies, combined_lower)
+            for rel in rels:
+                if rel.relationship_type in {
+                    "direct_contradiction",
+                    "operational_conflict",
+                    "conditional_conflict",
+                } and (rel.source_temp_id == req.id or rel.target_temp_id == req.id):
+                    conflict_reason = rel.explanation
+                    partner_tid = rel.target_temp_id if rel.source_temp_id == req.id else rel.source_temp_id
+                    if partner_tid != req.id:
+                        conflict_partner_id = partner_tid
+                    break
+
+        if conflict_reason:
+            req.status = "conflicting"
+            req.approval_status = "unresolved"
+            req.confidence = 0.45
+            if conflict_partner_id:
+                req.conflict_with_id = conflict_partner_id
+            req.rationale = f"Auto-flagged on edit: {conflict_reason}"
+            cls._upsert_edit_finding(
+                db, project, req, existing_finding, finding_key, "conflicting", "high", req.rationale
+            )
+            cls._ensure_open_edit_question(
+                db,
+                project,
+                req,
+                f"Edited requirement {req.code} conflicts with project scope: {conflict_reason} Which direction should apply?",
+                "Conflict detected when editing requirement.",
+                ["Keep edited direction and update conflicting item", "Revert edit to preserve existing scope"],
+            )
+            return
+
+        # 2. Check vague / ambiguous wording introduced by edit
+        ambiguous_hits = rule_engine._find_ambiguous_terms(combined)
+        if ambiguous_hits:
+            req.status = "ambiguous"
+            req.approval_status = "unresolved"
+            req.confidence = 0.58
+            req.rationale = (
+                f"Auto-flagged on edit: vague or unquantified term(s) detected ({', '.join(ambiguous_hits)}). "
+                "Define measurable criteria before confirming."
+            )
+            cls._upsert_edit_finding(
+                db, project, req, existing_finding, finding_key, "ambiguous", "medium", req.rationale
+            )
+            cls._ensure_open_edit_question(
+                db,
+                project,
+                req,
+                rule_engine._question_for_ambiguity(req.title, ambiguous_hits),
+                req.rationale,
+                rule_engine._options_for_ambiguity(ambiguous_hits[0], req.category),
+            )
+            return
+
+        # 3. Check near-duplicate with another existing requirement
+        norm_title = re.sub(r"[^a-z0-9]+", " ", req.title.lower()).strip()
+        req_tokens = set(re.findall(r"[a-z0-9]{3,}", combined_lower))
+        for other in project.requirements or []:
+            if other.id == req.id:
+                continue
+            other_norm_title = re.sub(r"[^a-z0-9]+", " ", (other.title or "").lower()).strip()
+            other_tokens = set(re.findall(r"[a-z0-9]{3,}", f"{other.title} {other.description}".lower()))
+            overlap = (
+                len(req_tokens & other_tokens) / max(1, len(req_tokens | other_tokens))
+                if req_tokens and other_tokens
+                else 0.0
+            )
+            if (norm_title and norm_title == other_norm_title) or overlap >= 0.85:
+                req.status = "unresolved"
+                req.approval_status = "unresolved"
+                req.rationale = f"[Possible duplicate of {other.code}] Edited wording closely overlaps with '{other.title}'."
+                cls._upsert_edit_finding(
+                    db, project, req, existing_finding, finding_key, "duplicate", "medium", req.rationale
+                )
+                return
+
+        # Edited cleanly with no detected mistakes
+        if existing_finding and existing_finding.review_status == "pending":
+            existing_finding.review_status = "accepted"
+        if requested_status is None and req.status in {"ambiguous", "conflicting"} and "Auto-flagged on edit" in (req.rationale or ""):
+            req.rationale = f"Edited cleanly by stakeholder."
+
+    @staticmethod
+    def _upsert_edit_finding(
+        db: Session,
+        project: Project,
+        req: Requirement,
+        existing_finding: Finding | None,
+        finding_key: str,
+        classification: str,
+        severity: str,
+        reason: str,
+    ) -> None:
+        if existing_finding:
+            existing_finding.classification = classification
+            existing_finding.title = req.title[:250]
+            existing_finding.description = req.description
+            existing_finding.reason = reason
+            existing_finding.severity = severity
+            existing_finding.review_status = "pending"
+            return
+        db.add(
+            Finding(
+                project_id=project.id,
+                requirement_id=req.id,
+                finding_key=finding_key,
+                classification=classification,
+                title=req.title[:250],
+                description=req.description,
+                source_quote=req.description[:250],
+                reason=reason,
+                severity=severity,
+                confidence_band="Medium",
+                review_status="pending",
+                slot_name="",
+            )
+        )
+
+    @staticmethod
+    def _ensure_open_edit_question(
+        db: Session,
+        project: Project,
+        req: Requirement,
+        question_text: str,
+        reason: str,
+        options: list[str],
+    ) -> None:
+        open_q = (
+            db.query(ClarificationQuestion)
+            .filter(
+                ClarificationQuestion.project_id == project.id,
+                ClarificationQuestion.requirement_id == req.id,
+                ClarificationQuestion.status == "pending",
+            )
+            .first()
+        )
+        if open_q:
+            open_q.question_text = question_text
+            open_q.reason = reason
+            open_q.options = options
+            return
+        db.add(
+            ClarificationQuestion(
+                project_id=project.id,
+                requirement_id=req.id,
+                question_text=question_text,
+                category="scope",
+                priority="high",
+                reason=reason,
+                options=options,
+                status="pending",
+                slot_name="",
+            )
+        )
+
+    @classmethod
     def update_requirement(
         cls,
         db: Session,
@@ -2105,8 +2287,12 @@ class ProjectService:
                 req.source = "client_clarification" if member_role == "owner" else "team_refined"
                 req.provenance = req.source
                 req.rationale = f"Approved from system suggestion by {user.full_name}."
+            elif payload.status == "unresolved" and prev_status in {"confirmed", "client_selected"} and payload.rationale is None:
+                req.rationale = f"Moved to Gaps by {user.full_name} for clarification."
         if payload.rationale is not None:
             req.rationale = payload.rationale.strip()
+
+        cls._validate_edited_requirement(db, project, req, prev_snapshot, payload.status)
 
         req.version = current_ver + 1
         db.flush()
@@ -3008,18 +3194,8 @@ class ProjectService:
                 .all()
             )
 
-        notifications = (
-            db.query(Notification)
-            .filter(Notification.user_id == user.id)
-            .order_by(Notification.created_at.desc())
-            .limit(12)
-            .all()
-        )
-        unread_notifications = (
-            db.query(Notification)
-            .filter(Notification.user_id == user.id, Notification.is_read.is_(False))
-            .count()
-        )
+        notifications: list[Notification] = []
+        unread_notifications = 0
 
         return DashboardResponse(
             role=role_view or user.role,

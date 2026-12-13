@@ -8,6 +8,7 @@ import {
   PlayCircle,
   RotateCcw,
   Trash2,
+  X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -28,6 +29,7 @@ export function ClientDashboardPage() {
   const { setActiveProjectId, activeProjectId, refreshWorkspace, technicalView } = useProjectWorkspace();
   const [data, setData] = useState<DashboardData | null>(null);
   const [deletedProjects, setDeletedProjects] = useState<ProjectSummary[]>([]);
+  const [showDeletedModal, setShowDeletedModal] = useState(false);
   const [page, setPage] = useState(1);
   const pageSize = 6;
   const [loading, setLoading] = useState(true);
@@ -76,6 +78,9 @@ export function ClientDashboardPage() {
       await api.restoreProject(projId);
       await refreshWorkspace();
       await loadDashboard();
+      if (deletedProjects.length <= 1) {
+        setShowDeletedModal(false);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to restore project.");
     }
@@ -208,9 +213,21 @@ export function ClientDashboardPage() {
         <div className="card">
           <div className="card-header">
             <h2 className="card-title">{t("myProjectsHeading")} ({ownedProjects.length})</h2>
-            <span className="badge badge-neutral">
-              {technicalView ? t("technicalViewLabel") : t("customerViewLabel")}
-            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              {deletedProjects.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setShowDeletedModal(true)}
+                >
+                  <RotateCcw size={13} />
+                  <span>{t("deletedSmallBtn")} ({deletedProjects.length})</span>
+                </button>
+              )}
+              <span className="badge badge-neutral">
+                {technicalView ? t("technicalViewLabel") : t("customerViewLabel")}
+              </span>
+            </div>
           </div>
 
           {ownedProjects.length === 0 ? (
@@ -390,84 +407,98 @@ export function ClientDashboardPage() {
           )}
         </div>
 
-        <div className="card">
-          <div className="card-header">
-            <h2 className="card-title">{t("howRolesTitle")}</h2>
-            <Link to="/app/team-dashboard" className="btn btn-secondary btn-sm">
-              {t("openDevWorkspace")}
-            </Link>
-          </div>
-          <div className="two-col-grid" style={{ gap: 12, fontSize: "0.86rem", color: "var(--text-secondary)" }}>
-            <div style={{ padding: 12, borderRadius: 8, background: "var(--accent-soft)", border: "1px solid var(--border-subtle)" }}>
-              <strong style={{ color: "var(--accent)", display: "block", marginBottom: 4 }}>
-                {t("custRoleTitle")}
-              </strong>
-              {t("custRoleDesc")}
-            </div>
-            <div style={{ padding: 12, borderRadius: 8, background: "var(--bg-page)", border: "1px solid var(--border-subtle)" }}>
-              <strong style={{ color: "var(--text-primary)", display: "block", marginBottom: 4 }}>
-                {t("devRoleTitle")}
-              </strong>
-              {t("devRoleDesc")}
-            </div>
-          </div>
-        </div>
+      </div>
 
-        {deletedProjects.length > 0 && (
+      {showDeletedModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="deleted-projects-modal-title"
+          onClick={() => setShowDeletedModal(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1000,
+            background: "rgba(15, 23, 42, 0.55)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+        >
           <div
             className="card"
+            onClick={(e) => e.stopPropagation()}
             style={{
-              background: "var(--warning-soft)",
-              borderColor: "#fcd34d",
+              width: "100%",
+              maxWidth: 540,
+              maxHeight: "82vh",
+              overflowY: "auto",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.25)",
             }}
           >
-            <div className="card-header">
+            <div className="card-header" style={{ marginBottom: 10 }}>
               <div>
-                <h2 className="card-title" style={{ margin: 0 }}>
+                <h2 id="deleted-projects-modal-title" className="card-title" style={{ margin: 0 }}>
                   {t("deletedSectionTitle")} ({deletedProjects.length})
                 </h2>
                 <p style={{ margin: "4px 0 0", fontSize: "0.84rem", color: "var(--text-secondary)" }}>
                   {t("deletedSectionDesc")}
                 </p>
               </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                aria-label="Close"
+                onClick={() => setShowDeletedModal(false)}
+              >
+                <X size={15} />
+              </button>
             </div>
-            <div style={{ display: "grid", gap: 10 }}>
-              {deletedProjects.map((dp) => {
-                const daysLeft = getDaysLeftToRestore(dp.deleted_at);
-                return (
-                  <div
-                    key={dp.id}
-                    className="card card-compact"
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      flexWrap: "wrap",
-                      gap: 10,
-                      background: "var(--bg-surface)",
-                    }}
-                  >
-                    <div>
-                      <strong style={{ fontSize: "0.95rem" }}>{dp.title}</strong>
-                      <div style={{ fontSize: "0.8rem", color: "var(--warning)" }}>
-                        {t("removeInLabel")} {daysLeft} {daysLeft === 1 ? t("dayWord") : t("daysWord")}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => void handleRestoreProject(dp.id)}
+
+            {deletedProjects.length === 0 ? (
+              <p style={{ margin: 0, color: "var(--text-muted)", fontSize: "0.9rem" }}>
+                No recently deleted projects.
+              </p>
+            ) : (
+              <div style={{ display: "grid", gap: 10 }}>
+                {deletedProjects.map((dp) => {
+                  const daysLeft = getDaysLeftToRestore(dp.deleted_at);
+                  return (
+                    <div
+                      key={dp.id}
+                      className="card card-compact"
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: 10,
+                        background: "var(--bg-page)",
+                      }}
                     >
-                      <RotateCcw size={14} />
-                      <span>{t("restoreDeletedBtn")}</span>
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
+                      <div>
+                        <strong style={{ fontSize: "0.95rem" }}>{dp.title}</strong>
+                        <div style={{ fontSize: "0.8rem", color: "var(--warning)" }}>
+                          {t("removeInLabel")} {daysLeft} {daysLeft === 1 ? t("dayWord") : t("daysWord")}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => void handleRestoreProject(dp.id)}
+                      >
+                        <RotateCcw size={14} />
+                        <span>{t("restoreDeletedBtn")}</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -537,26 +537,4 @@ def seed_demo_data(db: Session) -> None:
         ]
     )
 
-    for uid in (client_user.id, team_user.id):
-        db.add_all(
-            [
-                Notification(
-                    user_id=uid,
-                    project_id=proj1.id,
-                    title="3 Clarifications Pending: Northstar Telehealth",
-                    message="Resolve the authentication conflict and EHR integration questions to raise Certainty above 80%.",
-                    level="action_required",
-                    link_path=f"/app/projects/{proj1.id}/clarifications",
-                ),
-                Notification(
-                    user_id=uid,
-                    project_id=proj2.id,
-                    title="Project Scoped: VeloPay Console",
-                    message="VeloPay Merchant Payout Console reached 91% certainty and is ready for PDF export.",
-                    level="success",
-                    link_path=f"/app/projects/{proj2.id}/brief",
-                ),
-            ]
-        )
-
     db.commit()

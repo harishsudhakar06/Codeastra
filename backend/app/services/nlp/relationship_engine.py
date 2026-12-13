@@ -36,6 +36,7 @@ class RelationshipEngine:
         self._detect_connectivity_mode_conflicts(client_reqs, relationships)
         self._detect_platform_scope_conflicts(client_reqs, relationships)
         self._detect_compliance_security_conflicts(client_reqs, relationships)
+        self._detect_payment_conflicts(client_reqs, relationships)
 
         # Engineering & physical feasibility concerns (distinct from logical contradictions!)
         self._detect_mass_payload_feasibility(client_reqs, relationships)
@@ -259,6 +260,61 @@ class RelationshipEngine:
                             "Autonomous local navigation & queued telemetry offline; real-time sync only when connected",
                             "Always-connected campus Wi-Fi/5G required (drop fully offline requirement)",
                             "Strict offline operation with periodic manual dock synchronization",
+                        ],
+                    )
+                )
+
+    def _detect_payment_conflicts(
+        self, reqs: list, relationships: list[RequirementRelationship]
+    ) -> None:
+        cash_only_kws = (
+            "no online payment",
+            "no online payments",
+            "cash only",
+            "cash-only",
+            "without online payment",
+            "no payment gateway",
+        )
+        online_pay_kws = (
+            "online payment",
+            "payment gateway",
+            "stripe",
+            "razorpay",
+            "upi",
+            "card checkout",
+            "credit card",
+            "debit card",
+        )
+
+        no_pay_reqs = [
+            r for r in reqs if any(k in f"{r.title} {r.description}".lower() for k in cash_only_kws)
+        ]
+        pay_reqs = [
+            r
+            for r in reqs
+            if any(k in f"{r.title} {r.description}".lower() for k in online_pay_kws)
+            and not any(k in f"{r.title} {r.description}".lower() for k in cash_only_kws)
+        ]
+
+        for np_req in no_pay_reqs:
+            for p_req in pay_reqs:
+                if np_req.temp_id == p_req.temp_id:
+                    continue
+                relationships.append(
+                    RequirementRelationship(
+                        relationship_type="direct_contradiction",
+                        source_temp_id=np_req.temp_id,
+                        target_temp_id=p_req.temp_id,
+                        severity="critical",
+                        explanation=(
+                            f"Payment scope conflict: '{np_req.title}' restricts to cash/no online payments, "
+                            f"while '{p_req.title}' includes online payment processing."
+                        ),
+                        question_prompt="Should online payments be supported or kept strictly cash-only?",
+                        question_category="conflict_resolution",
+                        options=[
+                            "Cash on delivery / counter only (remove online payment)",
+                            "Support online card/UPI payments alongside cash",
                         ],
                     )
                 )

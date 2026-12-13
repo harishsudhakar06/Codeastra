@@ -1131,6 +1131,27 @@ export function ClarificationCentrePage() {
           </div>
         </div>
       )}
+
+      <div
+        className="card card-compact"
+        style={{
+          marginTop: 22,
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 10,
+        }}
+      >
+        <Link to={`/app/projects/${project.id}/analysis`} className="btn btn-secondary">
+          <ChevronLeft size={16} />
+          <span>{t("wfBack")}: {t("step3Short")}</span>
+        </Link>
+        <Link to={`/app/projects/${project.id}/brief`} className="btn btn-primary">
+          <span>{t("wfContinue")}: {t("step6Short")}</span>
+          <ChevronRight size={16} />
+        </Link>
+      </div>
     </div>
   );
 }

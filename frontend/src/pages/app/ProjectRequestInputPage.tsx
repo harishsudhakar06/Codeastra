@@ -1,8 +1,59 @@
 import {
+  ArrowLeft,
   ArrowRight,
   FileText,
   Sparkles,
 } from "lucide-react";
+
+const CURRENCY_OPTIONS = [
+  { code: "USD", symbol: "$", label: "USD ($) — US Dollar" },
+  { code: "INR", symbol: "₹", label: "INR (₹) — Indian Rupee" },
+  { code: "JPY", symbol: "¥", label: "JPY (¥) — Japanese Yen" },
+  { code: "EUR", symbol: "€", label: "EUR (€) — Euro" },
+  { code: "GBP", symbol: "£", label: "GBP (£) — British Pound" },
+  { code: "AUD", symbol: "A$", label: "AUD (A$) — Australian Dollar" },
+  { code: "CAD", symbol: "C$", label: "CAD (C$) — Canadian Dollar" },
+  { code: "SGD", symbol: "S$", label: "SGD (S$) — Singapore Dollar" },
+  { code: "AED", symbol: "AED ", label: "AED — UAE Dirham" },
+  { code: "CNY", symbol: "¥", label: "CNY (¥) — Chinese Yuan" },
+  { code: "OTHER", symbol: "", label: "Other Currency" },
+] as const;
+
+function parseBudgetParts(saved: string): { currency: string; amount: string } {
+  const raw = (saved || "").trim();
+  if (!raw) return { currency: "USD", amount: "" };
+  for (const opt of CURRENCY_OPTIONS) {
+    if (opt.code === "OTHER") continue;
+    if (raw.startsWith(opt.code)) {
+      return { currency: opt.code, amount: raw.slice(opt.code.length).trim() };
+    }
+    if (opt.symbol && raw.startsWith(opt.symbol.trim())) {
+      const rest = raw.slice(opt.symbol.trim().length).trim();
+      const cleaned = rest.replace(new RegExp(`\\s*\\(?${opt.code}\\)?$`, "i"), "").trim();
+      return { currency: opt.code, amount: cleaned };
+    }
+  }
+  const suffixMatch = raw.match(/\b(USD|INR|JPY|EUR|GBP|AUD|CAD|SGD|AED|CNY)\b/i);
+  if (suffixMatch) {
+    const code = suffixMatch[1].toUpperCase();
+    return {
+      currency: code,
+      amount: raw.replace(suffixMatch[0], "").replace(/[$₹¥€£]/g, "").trim(),
+    };
+  }
+  return { currency: "OTHER", amount: raw };
+}
+
+function formatBudgetForSave(currency: string, amount: string): string {
+  const clean = amount.trim();
+  if (!clean) return "";
+  const opt = CURRENCY_OPTIONS.find((c) => c.code === currency);
+  if (!opt || opt.code === "OTHER") return clean;
+  if (/[$₹¥€£]|USD|INR|JPY|EUR|GBP|AUD|CAD|SGD|AED|CNY/i.test(clean)) {
+    return clean;
+  }
+  return `${opt.symbol}${clean} (${opt.code})`;
+}
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../../api/client";
@@ -24,6 +75,7 @@ export function ProjectRequestInputPage() {
   const [rawText, setRawText] = useState("");
   const [stakeholderNotes, setStakeholderNotes] = useState("");
   const [targetTimeline, setTargetTimeline] = useState("");
+  const [budgetCurrency, setBudgetCurrency] = useState("USD");
   const [budgetRange, setBudgetRange] = useState("");
   const [preferredMode, setPreferredMode] = useState<ClarificationMode>("guided");
   const [replaceExisting, setReplaceExisting] = useState(false);
@@ -69,11 +121,14 @@ export function ProjectRequestInputPage() {
           setRawText(res.requests[0].raw_text);
           setStakeholderNotes(res.requests[0].stakeholder_notes);
           setTargetTimeline(res.requests[0].target_timeline);
-          setBudgetRange(res.requests[0].budget_range);
+          const parsedBudget = parseBudgetParts(res.requests[0].budget_range);
+          setBudgetCurrency(parsedBudget.currency);
+          setBudgetRange(parsedBudget.amount);
         } else {
           setRawText("");
           setStakeholderNotes("");
           setTargetTimeline("");
+          setBudgetCurrency("USD");
           setBudgetRange("");
         }
       })
@@ -117,7 +172,7 @@ export function ProjectRequestInputPage() {
         raw_text: rawText,
         stakeholder_notes: stakeholderNotes,
         target_timeline: targetTimeline,
-        budget_range: budgetRange,
+        budget_range: formatBudgetForSave(budgetCurrency, budgetRange),
         replace_existing: replaceExisting,
       });
       setPreviewReport(preview);
@@ -142,7 +197,7 @@ export function ProjectRequestInputPage() {
         raw_text: rawText,
         stakeholder_notes: stakeholderNotes,
         target_timeline: targetTimeline,
-        budget_range: budgetRange,
+        budget_range: formatBudgetForSave(budgetCurrency, budgetRange),
         replace_existing: replaceExisting,
       });
       await api.updateClarificationMode(projectId, {
@@ -424,7 +479,14 @@ export function ProjectRequestInputPage() {
                   </div>
                 </div>
 
-                <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 16 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 16 }}>
+                  <Link
+                    to={project ? `/app/projects/${project.id}/setup` : "/app/projects/new"}
+                    className="btn btn-secondary"
+                  >
+                    <ArrowLeft size={15} />
+                    <span>{t("wfBack")}</span>
+                  </Link>
                   <button
                     type="button"
                     className="btn btn-primary"
@@ -460,14 +522,30 @@ export function ProjectRequestInputPage() {
 
                   <div className="field" style={{ marginBottom: 0 }}>
                     <label htmlFor="req-budget">{t("reqBudgetLabel")}</label>
-                    <input
-                      id="req-budget"
-                      className="input"
-                      type="text"
-                      placeholder="e.g. $25,000 or Lean MVP"
-                      value={budgetRange}
-                      onChange={(e) => setBudgetRange(e.target.value)}
-                    />
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <select
+                        id="req-budget-currency"
+                        aria-label={t("reqCurrencyLabel")}
+                        className="select"
+                        style={{ width: 165, flexShrink: 0 }}
+                        value={budgetCurrency}
+                        onChange={(e) => setBudgetCurrency(e.target.value)}
+                      >
+                        {CURRENCY_OPTIONS.map((c) => (
+                          <option key={c.code} value={c.code}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        id="req-budget"
+                        className="input"
+                        type="text"
+                        placeholder="e.g. 25,000 or 50,000 - 80,000"
+                        value={budgetRange}
+                        onChange={(e) => setBudgetRange(e.target.value)}
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -587,7 +665,8 @@ export function ProjectRequestInputPage() {
                     onClick={() => setInputStep(1)}
                     disabled={analyzing}
                   >
-                    {t("reqPrevEditBtn")}
+                    <ArrowLeft size={15} />
+                    <span>{t("wfBack")}</span>
                   </button>
 
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

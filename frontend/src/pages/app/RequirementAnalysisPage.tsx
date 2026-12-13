@@ -379,9 +379,10 @@ export function RequirementAnalysisPage() {
     if (!editTitle.trim() || !editDesc.trim() || savingEdit) return;
     setSavingEdit(true);
     setError("");
+    setStudioFeedback("");
     setConflictReloadNeeded(false);
     try {
-      await api.updateRequirement(project.id, req.id, {
+      const updated = await api.updateRequirement(project.id, req.id, {
         title: editTitle.trim(),
         description: editDesc.trim(),
         status: editStatus,
@@ -390,7 +391,17 @@ export function RequirementAnalysisPage() {
       setEditingReqId(null);
       await loadProject({ silent: true });
       void refreshWorkspace({ silent: true });
-      setStudioFeedback(`Updated ${req.code} ("${editTitle.trim()}").`);
+      if (
+        ["ambiguous", "conflicting", "unresolved"].includes(updated.status) &&
+        ((updated.rationale || "").includes("Auto-flagged on edit") ||
+          (updated.rationale || "").includes("[Possible duplicate"))
+      ) {
+        setError(
+          `Mistake detected in ${req.code}: ${updated.rationale} Moved to Gaps for clarification.`
+        );
+      } else {
+        setStudioFeedback(`Updated ${req.code} ("${editTitle.trim()}").`);
+      }
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         setConflictReloadNeeded(true);
@@ -841,6 +852,10 @@ export function RequirementAnalysisPage() {
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <Link to={`/app/projects/${project.id}/request`} className="btn btn-secondary btn-sm">
+            <ArrowLeft size={14} />
+            <span>{t("wfBack")}</span>
+          </Link>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
@@ -855,14 +870,7 @@ export function RequirementAnalysisPage() {
       <GuidedWorkflow
         currentStage={3}
         project={project}
-        continueDisabled={project.requirements.length === 0}
-        continueDisabledReason={
-          project.requirements.length === 0
-            ? "Run request analysis in Step 2 to generate findings first."
-            : undefined
-        }
-        continueLabel={`Continue: Clarify Requirements (${project.pending_questions_count} question${project.pending_questions_count === 1 ? "" : "s"})`}
-        customNeedsReview={`${project.confirmed_count} confirmed, ${project.open_issues_count} needing clarification or conflict resolution, and ${project.unapproved_suggestions_count} AI suggestion(s) kept separate from scope.`}
+        hideStatusBar
       />
 
       {/* Step-by-Step Stepper Inside Step 3 (Short, Sweet, Next / Previous Guided Review) */}
@@ -1079,10 +1087,19 @@ export function RequirementAnalysisPage() {
                           </div>
                         )}
                       </div>
-                      <div style={{ display: "flex", gap: 6 }}>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                         <button type="button" className="btn btn-secondary btn-sm" onClick={() => startEditingReq(req)}>
                           <Edit3 size={13} />
                           <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => void handleStatusChange(req, "unresolved")}
+                          title="Move to Gaps for clarification"
+                        >
+                          <AlertTriangle size={13} />
+                          <span>{t("anaAddToGapsBtn")}</span>
                         </button>
                         <button type="button" className="btn btn-danger btn-sm" onClick={() => handleDelete(req)} title="Not what I meant">
                           <Trash2 size={13} />
@@ -1129,13 +1146,6 @@ export function RequirementAnalysisPage() {
       {/* Sub-step 2: Needs Your Answer + Optional Suggestions */}
       {analysisStep === 2 && (
         <section className="card" style={{ marginBottom: 20 }}>
-          <div style={{ marginBottom: 14 }}>
-            <h2 style={{ margin: 0, fontSize: "1.2rem" }}>{t("anaStep2Title")}</h2>
-            <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: "var(--text-secondary)" }}>
-              {t("anaStep2Desc")}
-            </p>
-          </div>
-
           <div style={{ display: "grid", gap: 16 }}>
             <div>
               <h3 style={{ margin: "0 0 8px", fontSize: "1rem", color: "var(--warning)" }}>
@@ -1151,6 +1161,20 @@ export function RequirementAnalysisPage() {
                       className="card card-compact"
                       style={{ borderLeft: req.status === "conflicting" ? "4px solid var(--danger)" : "4px solid var(--warning)", background: "var(--bg-page)" }}
                     >
+                      {editingReqId === req.id ? (
+                        <div style={{ display: "grid", gap: 8 }}>
+                          <input className="input" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+                          <textarea className="textarea" rows={2} value={editDesc} onChange={(e) => setEditDesc(e.target.value)} />
+                          <div style={{ display: "flex", gap: 8 }}>
+                            <button type="button" className="btn btn-primary btn-sm" disabled={savingEdit} onClick={() => void handleSaveReqEdit(req)}>
+                              {savingEdit ? "Saving..." : "Save"}
+                            </button>
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditingReqId(null)}>
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
                         <div style={{ flex: 1 }}>
                           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 4 }}>
@@ -1179,10 +1203,27 @@ export function RequirementAnalysisPage() {
                             </div>
                           )}
                         </div>
-                        <button type="button" className="btn btn-danger btn-sm" onClick={() => handleDelete(req)} title="Dismiss">
-                          <Trash2 size={13} />
-                        </button>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          {isOwner && (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={() => void handleStatusChange(req, "confirmed")}
+                            >
+                              <Check size={14} />
+                              <span>{t("anaAddBtn")}</span>
+                            </button>
+                          )}
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => startEditingReq(req)}>
+                            <Edit3 size={13} />
+                            <span>Edit</span>
+                          </button>
+                          <button type="button" className="btn btn-danger btn-sm" onClick={() => handleDelete(req)} title="Dismiss">
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
                       </div>
+                      )}
                     </div>
                   ))}
                   {needsAnswerReqs.length > 5 && (
@@ -2374,6 +2415,28 @@ export function RequirementAnalysisPage() {
                     >
                       <Check size={14} />
                       <span>{req.status === "inferred" ? "Confirm Inferred" : "Confirm Suggestion"}</span>
+                    </button>
+                  )}
+
+                  {isOwner && isNeedsAnswerReq(req) && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => void handleStatusChange(req, "confirmed")}
+                    >
+                      <Check size={14} />
+                      <span>{t("anaAddBtn")}</span>
+                    </button>
+                  )}
+
+                  {isLooksRightReq(req) && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => void handleStatusChange(req, "unresolved")}
+                    >
+                      <AlertTriangle size={13} />
+                      <span>{t("anaAddToGapsBtn")}</span>
                     </button>
                   )}
 

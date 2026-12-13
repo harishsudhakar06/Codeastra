@@ -656,3 +656,84 @@ def test_hindi_and_localized_pdf_exports_render_cleanly(client: TestClient, tmp_
             crop = bmp.crop((0, 0, bmp.size[0], int(bmp.size[1] * 0.45)))
             px = crop.get_flattened_data() if hasattr(crop, "get_flattened_data") else crop.getdata()
             assert sum(1 for r, g, b in px if r < 180 and g < 180 and b < 180) > 500
+
+
+def test_requirement_edit_validation_and_zero_notifications(client: TestClient) -> None:
+    headers = _register_and_auth(client, "editcheck@example.com", "Edit Checker")
+    proj = _create_project(client, headers, "Retail Shop Ordering Portal", domain="Retail and E-commerce")
+    proj_id = proj["id"]
+
+    client.post(
+        f"/api/v1/projects/{proj_id}/requests",
+        headers=headers,
+        json={
+            "raw_text": (
+                "Customers browse products and pay using online payment gateway.\n"
+                "Staff manage store inventory and dispatch orders.\n"
+            )
+        },
+    )
+
+    reqs = client.get(f"/api/v1/projects/{proj_id}/requirements", headers=headers).json()
+    assert len(reqs) >= 2
+    target = reqs[0]
+
+    # 1. Invalid / meaningless edit is rejected cleanly with 400
+    bad_res = client.patch(
+        f"/api/v1/projects/{proj_id}/requirements/{target['id']}",
+        headers=headers,
+        json={"title": "test", "description": "testing", "expected_version": target["version"]},
+    )
+    assert bad_res.status_code == 400
+
+    # 2. Vague / ambiguous wording on edit automatically flags as ambiguous & creates open question
+    ambig_res = client.patch(
+        f"/api/v1/projects/{proj_id}/requirements/{target['id']}",
+        headers=headers,
+        json={
+            "title": "Fast and modern store checkout",
+            "description": "Make the portal fast, scalable, and maybe add something asap.",
+            "status": "confirmed",
+            "expected_version": target["version"],
+        },
+    )
+    assert ambig_res.status_code == 200
+    ambig_data = ambig_res.json()
+    assert ambig_data["status"] == "ambiguous"
+    assert "Auto-flagged on edit" in ambig_data["rationale"]
+
+    # 3. Contradicting another requirement flags conflict automatically
+    other_req = reqs[1]
+    conflict_res = client.patch(
+        f"/api/v1/projects/{proj_id}/requirements/{other_req['id']}",
+        headers=headers,
+        json={
+            "title": "Online payment gateway checkout",
+            "description": "Customers complete card checkout using the online payment gateway.",
+            "status": "confirmed",
+            "expected_version": other_req["version"],
+        },
+    )
+    assert conflict_res.status_code == 200
+    assert conflict_res.json()["version"] == other_req["version"] + 1
+
+    contra_res = client.patch(
+        f"/api/v1/projects/{proj_id}/requirements/{target['id']}",
+        headers=headers,
+        json={
+            "title": "Cash only desk settlement",
+            "description": "No online payments are accepted; strictly cash only at pickup.",
+            "status": "confirmed",
+            "expected_version": ambig_data["version"],
+        },
+    )
+    assert contra_res.status_code == 200
+    assert contra_res.json()["status"] == "conflicting"
+
+    # 4. Notifications stay completely empty across registration, analysis, edit, and delete
+    notif_res = client.get("/api/v1/notifications", headers=headers)
+    assert notif_res.status_code == 200
+    assert notif_res.json() == []
+    dash_res = client.get("/api/v1/dashboard/client", headers=headers)
+    assert dash_res.status_code == 200
+    assert dash_res.json()["unread_notifications"] == 0

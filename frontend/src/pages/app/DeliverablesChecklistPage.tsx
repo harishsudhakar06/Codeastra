@@ -1,4 +1,6 @@
 import {
+  ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   CheckSquare,
   Edit3,
@@ -1017,6 +1019,27 @@ export function DeliverablesChecklistPage() {
           </div>
         </div>
       )}
+
+      <div
+        className="card card-compact"
+        style={{
+          marginTop: 22,
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 10,
+        }}
+      >
+        <Link to={`/app/projects/${project.id}/clarifications`} className="btn btn-secondary">
+          <ArrowLeft size={15} />
+          <span>{t("wfBack")}: {t("step4Short")}</span>
+        </Link>
+        <Link to={`/app/projects/${project.id}/brief`} className="btn btn-primary">
+          <span>{t("wfContinue")}: {t("step6Short")}</span>
+          <ArrowRight size={15} />
+        </Link>
+      </div>
     </div>
   );
 }
