@@ -49,8 +49,21 @@ export function ReadinessAssessmentCard({
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             {icon}
-            <strong style={{ fontSize: "0.95rem" }}>Project Readiness</strong>
+            <strong style={{ fontSize: "0.95rem" }}>Project Readiness &amp; Health</strong>
             <span className={`badge ${badgeClass}`}>{state}</span>
+            {readiness.health_status && (
+              <span
+                className={`badge ${
+                  readiness.health_status === "Healthy"
+                    ? "badge-confirmed"
+                    : readiness.health_status === "At Risk"
+                    ? "badge-conflicting"
+                    : "badge-ambiguous"
+                }`}
+              >
+                Health: {readiness.health_status}
+              </span>
+            )}
           </div>
           <p style={{ margin: "4px 0 0", fontSize: "0.86rem", color: "var(--text-secondary)" }}>
             {readiness.summary}

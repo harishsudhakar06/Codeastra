@@ -480,6 +480,7 @@ export const api = {
       priority?: string;
       acceptance_criteria?: string;
       dependencies?: string;
+      related_requirement_codes?: string[];
       is_confirmed?: boolean;
       due_label?: string;
     }
@@ -594,6 +595,41 @@ export const api = {
         body: JSON.stringify({ decision }),
       }
     ),
+
+  createChangeRequest: (
+    projectId: string,
+    payload: {
+      change_type: "add" | "modify" | "remove";
+      target_requirement_code?: string;
+      title: string;
+      description?: string;
+      justification?: string;
+    }
+  ) =>
+    request<import("../types").ChangeRequestItem>(
+      `/projects/${projectId}/change-requests`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  decideChangeRequest: (
+    projectId: string,
+    crId: string,
+    decision: "approve" | "reject",
+    decision_notes = ""
+  ) =>
+    request<import("../types").ChangeRequestItem>(
+      `/projects/${projectId}/change-requests/${crId}/decide`,
+      {
+        method: "POST",
+        body: JSON.stringify({ decision, decision_notes }),
+      }
+    ),
+
+  getHandoverPackage: (projectId: string) =>
+    request<Record<string, unknown>>(`/projects/${projectId}/handover-package`),
 
   listBriefRevisions: (projectId: string) =>
     request<ProjectBriefRevision[]>(`/projects/${projectId}/brief/revisions`),

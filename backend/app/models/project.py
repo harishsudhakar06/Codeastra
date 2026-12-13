@@ -89,6 +89,9 @@ class Project(Base):
     impact_flags: Mapped[list["ImpactFlag"]] = relationship(
         back_populates="project", cascade="all, delete-orphan", order_by="ImpactFlag.created_at.desc()"
     )
+    change_requests: Mapped[list["ChangeRequest"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan", order_by="ChangeRequest.created_at.desc()"
+    )
 
 
 class ProjectRequest(Base):
@@ -545,3 +548,49 @@ class ImpactFlag(Base):
     )
 
     project: Mapped["Project"] = relationship(back_populates="impact_flags")
+
+
+class ChangeRequest(Base):
+    __tablename__ = "change_requests"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    project_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    baseline_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    change_type: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="add"
+    )  # add | modify | remove
+    target_requirement_code: Mapped[str] = mapped_column(String(24), nullable=False, default="")
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    justification: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    affected_requirement_codes: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    affected_deliverable_codes: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    proposed_acceptance_criteria: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    effort_impact_summary: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    budget_impact_summary: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    timeline_impact_summary: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="pending"
+    )  # pending | approved | rejected
+    requested_by_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    requested_by_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    reviewed_by_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewed_by_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    decision_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_change_requests_proj_status", "project_id", "status"),
+    )
+
+    project: Mapped["Project"] = relationship(back_populates="change_requests")

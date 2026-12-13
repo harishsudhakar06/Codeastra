@@ -1084,6 +1084,95 @@ export function DeliverablesChecklistPage() {
         </div>
       )}
 
+      {/* Requirement-to-Deliverable Traceability & Proposed Acceptance Criteria */}
+      {(project.traceability_matrix || []).length > 0 && (
+        <section className="card" style={{ marginTop: 22 }}>
+          <div style={{ marginBottom: 12 }}>
+            <h2 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700 }}>
+              Requirement-to-Deliverable Traceability &amp; Acceptance Criteria
+            </h2>
+            <p style={{ margin: "4px 0 0", fontSize: "0.84rem", color: "var(--text-secondary)" }}>
+              Every important requirement maps to its deliverable and testable acceptance criteria. Vague items receive proposed measurable criteria (never confirmed automatically).
+            </p>
+          </div>
+          <div style={{ display: "grid", gap: 10 }}>
+            {(project.traceability_matrix || []).map((row) => (
+              <div
+                key={row.requirement_id}
+                className="card card-compact"
+                style={{
+                  background: "var(--bg-page)",
+                  borderLeft: `4px solid ${row.criteria_status === "confirmed" ? "var(--accent)" : "var(--warning)"}`,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+                  <div style={{ flex: 1, minWidth: 230 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+                      {technicalView && (
+                        <span className="mono" style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--accent)" }}>
+                          {row.requirement_code}
+                        </span>
+                      )}
+                      <strong>{row.requirement_title}</strong>
+                      <span className={`badge ${row.criteria_status === "confirmed" ? "badge-confirmed" : "badge-ambiguous"}`}>
+                        {row.criteria_status === "confirmed"
+                          ? "Confirmed Criteria"
+                          : row.criteria_status === "attached_pending_approval"
+                          ? "Mapped (Pending Deliverable Approval)"
+                          : "Proposed Criteria (Needs Confirmation)"}
+                      </span>
+                      {row.is_vague_spec && (
+                        <span className="badge badge-neutral">Specifics Proposed</span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: "0.83rem", color: "var(--text-secondary)" }}>
+                      <strong>Deliverable:</strong>{" "}
+                      {row.deliverable_titles.length > 0
+                        ? row.deliverable_titles.join(", ")
+                        : "Not mapped yet — add deliverable below"}
+                    </div>
+                    <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)", marginTop: 3 }}>
+                      <strong>Acceptance Criteria:</strong> {row.acceptance_criteria}
+                    </div>
+                  </div>
+                  {!row.is_mapped && (project.my_role || "owner") === "owner" && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={saving}
+                      onClick={async () => {
+                        setSaving(true);
+                        setError("");
+                        try {
+                          await api.createDeliverable(project.id, {
+                            title: `Deliver ${row.requirement_title}`,
+                            description: `Direct implementation deliverable mapped to ${row.requirement_code}.`,
+                            phase: "Core Implementation",
+                            priority: "high",
+                            acceptance_criteria: (row.proposed_criteria || []).join(" "),
+                            related_requirement_codes: [row.requirement_code],
+                            is_confirmed: true,
+                          });
+                          await loadProject({ silent: true });
+                          setFeedback(`Mapped deliverable with confirmed acceptance criteria for ${row.requirement_title}.`);
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : "Failed to map deliverable.");
+                        } finally {
+                          setSaving(false);
+                        }
+                      }}
+                    >
+                      <CheckCircle2 size={13} />
+                      <span>Confirm Criteria &amp; Add Deliverable</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       <div
         className="card card-compact"
         style={{

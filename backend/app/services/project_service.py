@@ -13,6 +13,7 @@ from app.core.exceptions import BadRequestError, ConflictError, ForbiddenError, 
 from app.core.security import hash_token, utcnow
 from app.models.project import (
     ActivityLog,
+    ChangeRequest,
     ClarificationQuestion,
     Deliverable,
     Finding,
@@ -3908,3 +3909,232 @@ class ProjectService:
         db.commit()
         db.refresh(project)
         return project
+
+    @classmethod
+    def create_change_request(
+        cls,
+        db: Session,
+        project: Project,
+        user: User,
+        payload,
+    ) -> ChangeRequest:
+        from app.services.governance_engine import GovernanceEngine
+
+        brief = project.brief
+        baseline_ver = (
+            int(brief.approved_project_version)
+            if (brief and brief.approved_project_version)
+            else int(getattr(project, "version", 1) or 1)
+        )
+        impact = GovernanceEngine.analyze_change_request_impact(
+            db,
+            project,
+            title=payload.title.strip(),
+            description=payload.description.strip(),
+            change_type=payload.change_type,
+            target_requirement_code=payload.target_requirement_code.strip(),
+        )
+        cr = ChangeRequest(
+            project_id=project.id,
+            baseline_version=baseline_ver,
+            change_type=payload.change_type,
+            target_requirement_code=payload.target_requirement_code.strip().upper(),
+            title=payload.title.strip(),
+            description=payload.description.strip(),
+            justification=payload.justification.strip(),
+            affected_requirement_codes=impact["affected_requirement_codes"],
+            affected_deliverable_codes=impact["affected_deliverable_codes"],
+            proposed_acceptance_criteria=impact["proposed_acceptance_criteria"],
+            effort_impact_summary=impact["effort_impact_summary"],
+            budget_impact_summary=impact["budget_impact_summary"],
+            timeline_impact_summary=impact["timeline_impact_summary"],
+            status="pending",
+            requested_by_id=user.id,
+            requested_by_name=user.full_name,
+        )
+        db.add(cr)
+        cls._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type="change_request_created",
+            summary=f"Submitted Scope Change Request ({cr.change_type}): {cr.title}",
+            details={
+                "change_request_id": cr.id,
+                "baseline_version": baseline_ver,
+                "affected_requirements": cr.affected_requirement_codes,
+                "affected_deliverables": cr.affected_deliverable_codes,
+            },
+        )
+        db.commit()
+        db.refresh(cr)
+        return cr
+
+    @classmethod
+    def decide_change_request(
+        cls,
+        db: Session,
+        project: Project,
+        cr_id: str,
+        decision: str,
+        decision_notes: str,
+        user: User,
+    ) -> ChangeRequest:
+        if getattr(project, "_my_role", "owner") != "owner":
+            raise ForbiddenError("Only the project owner may approve or reject scope change requests.")
+        cr = (
+            db.query(ChangeRequest)
+            .filter(ChangeRequest.id == cr_id, ChangeRequest.project_id == project.id)
+            .first()
+        )
+        if not cr:
+            raise NotFoundError("Change request")
+        if cr.status != "pending":
+            raise BadRequestError(f"Change request is already {cr.status}.")
+
+        now = utcnow()
+        cr.reviewed_by_id = user.id
+        cr.reviewed_by_name = user.full_name
+        cr.decision_notes = (decision_notes or "").strip()
+        cr.reviewed_at = now
+
+        if decision == "reject":
+            cr.status = "rejected"
+            cls._log_activity(
+                db,
+                project_id=project.id,
+                actor=user,
+                action_type="change_request_rejected",
+                summary=f"Rejected Change Request: {cr.title} (Approved v{cr.baseline_version} preserved).",
+            )
+            db.commit()
+            db.refresh(cr)
+            return cr
+
+        cr.status = "approved"
+        criteria_joined = " ".join(cr.proposed_acceptance_criteria or [])
+
+        if cr.change_type == "add":
+            req_code = cls._allocate_codes(db, project.id, "REQ", 1)[0]
+            new_req = Requirement(
+                project_id=project.id,
+                code=req_code,
+                title=cr.title,
+                description=cr.description or cr.title,
+                category="functional",
+                priority="high",
+                status="confirmed",
+                source="client_explicit",
+                approval_status="approved",
+                confidence=1.0,
+                rationale=f"Added via approved Change Request ({cr.justification or 'post-freeze update'}).",
+                source_statement=cr.description or cr.title,
+            )
+            db.add(new_req)
+            db.flush()
+            DependencyGraphService.record_requirement_snapshot(
+                db, project, new_req, "created", user, f"Approved via Change Request: {cr.title}"
+            )
+            deliv_code = cls._allocate_codes(db, project.id, "DEL", 1)[0]
+            new_deliv = Deliverable(
+                project_id=project.id,
+                requirement_id=new_req.id,
+                code=deliv_code,
+                title=f"Implement {cr.title}",
+                description=cr.description or cr.title,
+                phase="Change Request Delivery",
+                priority="high",
+                acceptance_criteria=criteria_joined or f"Verify '{cr.title}' passes end-to-end tests.",
+                dependencies=", ".join(cr.affected_deliverable_codes or []),
+                related_requirement_codes=[req_code],
+                is_confirmed=True,
+                approval_status="approved",
+                approval_history=[
+                    {
+                        "action": "approved",
+                        "actor": user.full_name,
+                        "actor_id": user.id,
+                        "timestamp": now.isoformat(),
+                        "previous_status": "proposed",
+                        "new_status": "approved",
+                        "notes": f"Created by approved Change Request: {cr.title}",
+                    }
+                ],
+                source="client_added",
+                due_label="Change Request Phase",
+            )
+            db.add(new_deliv)
+            db.flush()
+            try:
+                db.add(
+                    RequirementLink(
+                        project_id=project.id,
+                        source_type="requirement",
+                        source_id=new_req.id,
+                        source_label=f"{new_req.code}: {new_req.title}",
+                        target_type="deliverable",
+                        target_id=new_deliv.id,
+                        target_label=f"{new_deliv.code}: {new_deliv.title}",
+                        link_type="implements",
+                        origin="system_detected",
+                        status="confirmed",
+                        reason="Direct requirement-to-deliverable traceability from approved Change Request.",
+                    )
+                )
+            except Exception:
+                pass
+        elif cr.change_type == "modify" and cr.target_requirement_code:
+            target_req = next(
+                (r for r in (project.requirements or []) if r.code.upper() == cr.target_requirement_code.upper()),
+                None,
+            )
+            if target_req:
+                target_req.description = (
+                    f"{target_req.description}\n[CR Update]: {cr.description or cr.title}"
+                ).strip()
+                target_req.version = int(target_req.version or 1) + 1
+                DependencyGraphService.record_requirement_snapshot(
+                    db, project, target_req, "updated", user, f"Modified via approved Change Request: {cr.title}"
+                )
+                DependencyGraphService.flag_downstream_impacts(db, project, target_req, "updated", user)
+        elif cr.change_type == "remove" and cr.target_requirement_code:
+            target_req = next(
+                (r for r in (project.requirements or []) if r.code.upper() == cr.target_requirement_code.upper()),
+                None,
+            )
+            if target_req:
+                target_req.status = "unresolved"
+                target_req.approval_status = "rejected"
+                target_req.version = int(target_req.version or 1) + 1
+                DependencyGraphService.record_requirement_snapshot(
+                    db, project, target_req, "status_changed", user, f"De-scoped via approved Change Request: {cr.title}"
+                )
+                DependencyGraphService.flag_downstream_impacts(db, project, target_req, "updated", user)
+
+        db.flush()
+        db.refresh(project)
+        cls._recalculate_project_state(db, project)
+        project.version = int(getattr(project, "version", 1) or 1) + 1
+        brief = cls._sync_project_brief(
+            db,
+            project,
+            user,
+            create_revision=True,
+            revision_summary=f"Approved Scope Change Request '{cr.title}' -> Project v{project.version}.",
+        )
+        brief.approved_at = now
+        brief.approved_by_id = user.id
+        brief.approved_by_name = user.full_name
+        brief.approved_project_version = project.version
+        project.brief_reviewed = True
+
+        cls._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type="change_request_approved",
+            summary=f"Approved Change Request '{cr.title}' — created Project Scope v{project.version}.",
+        )
+        db.commit()
+        db.refresh(cr)
+        return cr

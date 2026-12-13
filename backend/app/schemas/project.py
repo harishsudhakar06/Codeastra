@@ -590,6 +590,7 @@ class ProjectReadinessResponse(BaseModel):
         "Needs further clarification",
         "Not ready due to critical unresolved issues",
     ]
+    health_status: Literal["Healthy", "Attention Needed", "At Risk"] = "Attention Needed"
     summary: str
     blocking_reasons: list[str] = []
     warnings: list[str] = []
@@ -682,6 +683,78 @@ class RequirementGroupsResponse(BaseModel):
     groups: list[RequirementModuleGroupOut] = []
 
 
+class ChangeRequestCreate(BaseModel):
+    change_type: Literal["add", "modify", "remove"] = "add"
+    target_requirement_code: str = Field(default="", max_length=24)
+    title: str = Field(..., min_length=3, max_length=255)
+    description: str = Field(default="", max_length=5000)
+    justification: str = Field(default="", max_length=2000)
+
+
+class ChangeRequestDecideRequest(BaseModel):
+    decision: Literal["approve", "reject"]
+    decision_notes: str = Field(default="", max_length=2000)
+
+
+class ChangeRequestResponse(BaseModel):
+    id: str
+    project_id: str
+    baseline_version: int
+    change_type: str
+    target_requirement_code: str = ""
+    title: str
+    description: str = ""
+    justification: str = ""
+    affected_requirement_codes: list[str] = []
+    affected_deliverable_codes: list[str] = []
+    proposed_acceptance_criteria: list[str] = []
+    effort_impact_summary: str = ""
+    budget_impact_summary: str = ""
+    timeline_impact_summary: str = ""
+    status: str = "pending"
+    requested_by_id: str | None = None
+    requested_by_name: str = ""
+    reviewed_by_id: str | None = None
+    reviewed_by_name: str = ""
+    decision_notes: str = ""
+    reviewed_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class TraceabilityRowOut(BaseModel):
+    requirement_id: str
+    requirement_code: str
+    requirement_title: str
+    requirement_status: str
+    deliverable_codes: list[str] = []
+    deliverable_titles: list[str] = []
+    acceptance_criteria: str = ""
+    criteria_status: str = "proposed"
+    proposed_criteria: list[str] = []
+    is_vague_spec: bool = False
+    is_mapped: bool = False
+
+
+class DecisionRegisterEntryOut(BaseModel):
+    category: str
+    item: str
+    rationale: str = ""
+    actor: str = ""
+    timestamp: str = ""
+    status: str = ""
+
+
+class DecisionRegisterOut(BaseModel):
+    confirmed_count: int = 0
+    rejected_count: int = 0
+    undecided_count: int = 0
+    assumptions_count: int = 0
+    entries: list[DecisionRegisterEntryOut] = []
+
+
 class ProjectDetailResponse(ProjectSummaryResponse):
     requests: list[ProjectRequestResponse] = []
     requirements: list[RequirementResponse] = []
@@ -698,6 +771,12 @@ class ProjectDetailResponse(ProjectSummaryResponse):
     expert_recommendations: list[ExpertRecommendationOut] = []
     developer_recommendations: DeveloperPlanOut | None = None
     requirement_groups: RequirementGroupsResponse | None = None
+    is_scope_frozen: bool = False
+    approved_scope_version: int | None = None
+    project_health_status: str = "Attention Needed"
+    change_requests: list[ChangeRequestResponse] = []
+    traceability_matrix: list[TraceabilityRowOut] = []
+    decision_register: DecisionRegisterOut | None = None
 
 
 class AnalysisRunResponse(BaseModel):

@@ -121,7 +121,14 @@ export function EditableProjectBriefPage() {
   const [baselineForm, setBaselineForm] = useState<Record<string, string>>({});
   const [reviewedSections, setReviewedSections] = useState<string[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [workspaceMode, setWorkspaceMode] = useState<"full" | "edit">("full");
+  const [workspaceMode, setWorkspaceMode] = useState<"full" | "edit" | "changes" | "register">("full");
+  const [crType, setCrType] = useState<"add" | "modify" | "remove">("add");
+  const [crTargetCode, setCrTargetCode] = useState("");
+  const [crTitle, setCrTitle] = useState("");
+  const [crDesc, setCrDesc] = useState("");
+  const [crJustif, setCrJustif] = useState("");
+  const [crBusy, setCrBusy] = useState(false);
+  const [downloadingPkg, setDownloadingPkg] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -471,6 +478,84 @@ export function EditableProjectBriefPage() {
     }
   };
 
+  const handleCreateChangeRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!project || crBusy || crTitle.trim().length < 3) return;
+    setCrBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const cr = await api.createChangeRequest(project.id, {
+        change_type: crType,
+        target_requirement_code: crTargetCode.trim() || undefined,
+        title: crTitle.trim(),
+        description: crDesc.trim(),
+        justification: crJustif.trim(),
+      });
+      setCrTitle("");
+      setCrDesc("");
+      setCrJustif("");
+      setCrTargetCode("");
+      const updatedDetail = await api.getProjectDetail(project.id);
+      setProject(updatedDetail);
+      setMessage(
+        `Scope Change Request "${cr.title}" logged against Approved v${cr.baseline_version}. Owner review is required before modifying the baseline.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create change request.");
+    } finally {
+      setCrBusy(false);
+    }
+  };
+
+  const handleDecideChangeRequest = async (crId: string, decision: "approve" | "reject") => {
+    if (!project || !isOwner || crBusy) return;
+    setCrBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const res = await api.decideChangeRequest(project.id, crId, decision);
+      await refreshWorkspace();
+      const updatedDetail = await api.getProjectDetail(project.id);
+      setProject(updatedDetail);
+      setForm(extractForm(updatedDetail.brief));
+      setBaselineForm(extractForm(updatedDetail.brief));
+      setMessage(
+        decision === "approve"
+          ? `Approved Change Request "${res.title}" — created Project Scope v${updatedDetail.approved_scope_version ?? updatedDetail.version ?? 1}.`
+          : `Rejected Change Request "${res.title}" — approved scope baseline preserved untouched.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to process change request decision.");
+    } finally {
+      setCrBusy(false);
+    }
+  };
+
+  const handleDownloadHandoverPackage = async () => {
+    if (!project || downloadingPkg) return;
+    setDownloadingPkg(true);
+    setError("");
+    try {
+      const pkg = await api.getHandoverPackage(project.id);
+      const blob = new Blob([JSON.stringify(pkg, null, 2)], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const safeName = project.title.replace(/[^a-zA-Z0-9_-]+/g, "_") || "ClarityFlow";
+      a.download = `${safeName}_Handover_Package.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setMessage("Downloaded complete Project Handover Package (.json).");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to download handover package.");
+    } finally {
+      setDownloadingPkg(false);
+    }
+  };
+
   const handleBackSave = async () => {
     if (isDirty) {
       await persistBrief();
@@ -553,7 +638,7 @@ export function EditableProjectBriefPage() {
             <span className="badge badge-client_selected">Stage 5 · Final Stage</span>
             {isScopeApproved ? (
               <span className="badge badge-confirmed">
-                <ShieldCheck size={13} /> Project Scope Approved
+                <ShieldCheck size={13} /> Scope Frozen · Approved v{project.approved_scope_version ?? project.brief?.approved_project_version ?? 1}
               </span>
             ) : (
               <span className="badge badge-ambiguous">
@@ -778,7 +863,7 @@ export function EditableProjectBriefPage() {
         </div>
       </div>
 
-      {/* Mode Switcher: Read Full Structured Brief vs Edit Manual Sections */}
+      {/* Mode Switcher: Full Brief | Edit Sections | Scope Freeze Change Requests | Traceability & Register */}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
         <button
           type="button"
@@ -796,7 +881,25 @@ export function EditableProjectBriefPage() {
           <FileEdit size={14} />
           <span>Edit Brief Sections (Autosaved)</span>
         </button>
-        {isOwner && (
+        <button
+          type="button"
+          className={`btn btn-sm ${workspaceMode === "changes" ? "btn-primary" : "btn-secondary"}`}
+          onClick={() => setWorkspaceMode("changes")}
+        >
+          <GitBranch size={14} />
+          <span>
+            Change Requests ({(project.change_requests || []).filter((c) => c.status === "pending").length} pending)
+          </span>
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${workspaceMode === "register" ? "btn-primary" : "btn-secondary"}`}
+          onClick={() => setWorkspaceMode("register")}
+        >
+          <ShieldCheck size={14} />
+          <span>Traceability &amp; Decision Register</span>
+        </button>
+        {isOwner && !isScopeApproved && (
           <Link to={`/app/projects/${project.id}/analysis`} className="btn btn-secondary btn-sm">
             <ArrowLeft size={14} />
             <span>Edit Requirements</span>
@@ -1309,6 +1412,220 @@ export function EditableProjectBriefPage() {
         </div>
       )}
 
+      {/* VIEW 3: Scope Freeze & Controlled Change Requests */}
+      {workspaceMode === "changes" && (
+        <div style={{ display: "grid", gap: 16 }}>
+          <div className="card">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+              <h2 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 700 }}>
+                {isScopeApproved
+                  ? `Controlled Scope Change Request (Baseline v${project.approved_scope_version ?? 1} Frozen)`
+                  : "Propose & Track Scope Changes"}
+              </h2>
+              {isScopeApproved && (
+                <span className="badge badge-confirmed">
+                  <Lock size={12} /> Protected Baseline
+                </span>
+              )}
+            </div>
+            <p style={{ margin: "0 0 12px", fontSize: "0.86rem", color: "var(--text-secondary)" }}>
+              Any new feature or requirement edit after scope freeze is logged here first with automated requirement, deliverable, effort, cost, and timeline impact analysis before changing the approved baseline.
+            </p>
+            <form onSubmit={handleCreateChangeRequest} style={{ display: "grid", gap: 10 }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <select
+                  className="select"
+                  style={{ width: 175 }}
+                  value={crType}
+                  onChange={(e) => setCrType(e.target.value as "add" | "modify" | "remove")}
+                >
+                  <option value="add">Add New Feature</option>
+                  <option value="modify">Modify Requirement</option>
+                  <option value="remove">De-scope Requirement</option>
+                </select>
+                {crType !== "add" && (
+                  <select
+                    className="select"
+                    style={{ width: 220 }}
+                    value={crTargetCode}
+                    onChange={(e) => setCrTargetCode(e.target.value)}
+                  >
+                    <option value="">Select target requirement...</option>
+                    {reqs.map((r) => (
+                      <option key={r.id} value={r.code}>
+                        {r.code}: {r.title}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <input
+                  className="input"
+                  style={{ flex: 1, minWidth: 220 }}
+                  required
+                  minLength={3}
+                  placeholder="Change request title (e.g. Add emergency SMS patient triage escalation)"
+                  value={crTitle}
+                  onChange={(e) => setCrTitle(e.target.value)}
+                />
+              </div>
+              <textarea
+                className="textarea"
+                rows={2}
+                placeholder="Describe what should change and any affected workflows..."
+                value={crDesc}
+                onChange={(e) => setCrDesc(e.target.value)}
+              />
+              <input
+                className="input"
+                placeholder="Business reason / justification (optional)"
+                value={crJustif}
+                onChange={(e) => setCrJustif(e.target.value)}
+              />
+              <div>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={crBusy || crTitle.trim().length < 3}>
+                  {crBusy ? "Analyzing Impact..." : "Submit Change Request & Compute Impact"}
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {(project.change_requests || []).length === 0 ? (
+            <div className="card card-compact" style={{ color: "var(--text-muted)", fontSize: "0.88rem" }}>
+              No post-approval change requests submitted yet.
+            </div>
+          ) : (
+            (project.change_requests || []).map((cr) => (
+              <div
+                key={cr.id}
+                className="card"
+                style={{
+                  borderLeft: `4px solid ${
+                    cr.status === "approved"
+                      ? "var(--accent)"
+                      : cr.status === "rejected"
+                      ? "var(--danger)"
+                      : "var(--warning)"
+                  }`,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 8 }}>
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <span className={`badge ${cr.status === "approved" ? "badge-confirmed" : cr.status === "rejected" ? "badge-conflicting" : "badge-ambiguous"}`}>
+                        {cr.status.toUpperCase()}
+                      </span>
+                      <span className="badge badge-neutral">
+                        {cr.change_type} · Baseline v{cr.baseline_version}
+                      </span>
+                    </div>
+                    <h3 style={{ margin: "6px 0 4px", fontSize: "1rem", fontWeight: 700 }}>{cr.title}</h3>
+                    {cr.description && (
+                      <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--text-secondary)" }}>{cr.description}</p>
+                    )}
+                  </div>
+                  {isOwner && cr.status === "pending" && (
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={crBusy}
+                        onClick={() => void handleDecideChangeRequest(cr.id, "approve")}
+                      >
+                        Approve Change (New Version)
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={crBusy}
+                        onClick={() => void handleDecideChangeRequest(cr.id, "reject")}
+                      >
+                        Reject (Keep Baseline)
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 8, background: "var(--bg-page)", fontSize: "0.82rem", display: "grid", gap: 4 }}>
+                  <div><strong>Effort Impact:</strong> {cr.effort_impact_summary}</div>
+                  <div><strong>Budget Impact:</strong> {cr.budget_impact_summary}</div>
+                  <div><strong>Timeline Impact:</strong> {cr.timeline_impact_summary}</div>
+                  {cr.affected_requirement_codes.length > 0 && (
+                    <div><strong>Affected Requirements:</strong> {cr.affected_requirement_codes.join(", ")}</div>
+                  )}
+                  {cr.affected_deliverable_codes.length > 0 && (
+                    <div><strong>Affected Deliverables:</strong> {cr.affected_deliverable_codes.join(", ")}</div>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* VIEW 4: Requirement Traceability & Permanent Decision/Assumption Register */}
+      {workspaceMode === "register" && (
+        <div style={{ display: "grid", gap: 16 }}>
+          <div className="card">
+            <h2 style={{ margin: "0 0 10px", fontSize: "1.1rem", fontWeight: 700 }}>
+              Requirement-to-Deliverable Traceability Matrix
+            </h2>
+            {(project.traceability_matrix || []).length === 0 ? (
+              <p style={{ margin: 0, color: "var(--text-muted)", fontSize: "0.88rem" }}>No traced requirements available yet.</p>
+            ) : (
+              <div style={{ display: "grid", gap: 8 }}>
+                {(project.traceability_matrix || []).map((row) => (
+                  <div key={row.requirement_id} style={{ padding: 10, borderRadius: 8, border: "1px solid var(--border-subtle)", background: "var(--bg-page)", fontSize: "0.84rem" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
+                      <strong>
+                        {isTechMode ? `${row.requirement_code}: ` : ""}{row.requirement_title}
+                      </strong>
+                      <span className={`badge ${row.criteria_status === "confirmed" ? "badge-confirmed" : "badge-ambiguous"}`}>
+                        {row.criteria_status === "confirmed" ? "Confirmed" : "Proposed Criteria"}
+                      </span>
+                    </div>
+                    <div style={{ color: "var(--text-secondary)", marginTop: 4 }}>
+                      <strong>Deliverable:</strong> {row.deliverable_titles.join(", ") || "Pending mapping"}
+                    </div>
+                    <div style={{ color: "var(--text-secondary)", marginTop: 2 }}>
+                      <strong>Acceptance Criteria:</strong> {row.acceptance_criteria}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {project.decision_register && (
+            <div className="card">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+                <h2 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 700 }}>
+                  Decision &amp; Assumption Register
+                </h2>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <span className="badge badge-confirmed">Confirmed: {project.decision_register.confirmed_count}</span>
+                  <span className="badge badge-conflicting">Rejected: {project.decision_register.rejected_count}</span>
+                  <span className="badge badge-unresolved">Undecided: {project.decision_register.undecided_count}</span>
+                  <span className="badge badge-ambiguous">Assumptions: {project.decision_register.assumptions_count}</span>
+                </div>
+              </div>
+              <div style={{ display: "grid", gap: 8, maxHeight: 420, overflowY: "auto" }}>
+                {project.decision_register.entries.slice(0, 40).map((entry, idx) => (
+                  <div key={idx} style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid var(--border-subtle)", fontSize: "0.83rem" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
+                      <strong>{entry.item}</strong>
+                      <span className="badge badge-neutral">{entry.status} · {entry.actor}</span>
+                    </div>
+                    {entry.rationale && (
+                      <div style={{ color: "var(--text-secondary)", marginTop: 3 }}>{entry.rationale}</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Explicit Approval Dialog Panel when Approve Scope clicked */}
       {showApprovalConfirm && isOwner && (
         <form
@@ -1425,6 +1742,16 @@ export function EditableProjectBriefPage() {
           >
             <FileDown size={16} />
             <span>{exporting ? "Generating PDF..." : "Download Project Brief (PDF)"}</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => void handleDownloadHandoverPackage()}
+            disabled={downloadingPkg}
+          >
+            <FileDown size={16} />
+            <span>{downloadingPkg ? "Preparing Package..." : "Download Handover Package (.json)"}</span>
           </button>
 
           <button

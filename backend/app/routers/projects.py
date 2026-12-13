@@ -10,6 +10,10 @@ from app.schemas.project import (
     ActivityLogResponse,
     AnalysisRunResponse,
     BudgetAssessmentResponse,
+    ChangeRequestCreate,
+    ChangeRequestDecideRequest,
+    ChangeRequestResponse,
+    DecisionRegisterOut,
     DeveloperPlanOut,
     DomainCorrectionRequest,
     ExpertDecisionRequest,
@@ -25,9 +29,11 @@ from app.schemas.project import (
     ProjectUpdate,
     RequestPreviewResponse,
     RequirementGroupsResponse,
+    TraceabilityRowOut,
     WorkflowUpdateRequest,
 )
 from app.services.budget_engine import BudgetFeasibilityEngine
+from app.services.governance_engine import GovernanceEngine
 from app.services.project_service import ProjectService
 from app.services.readiness_engine import ReadinessIntelligenceEngine
 
@@ -78,6 +84,9 @@ def get_project_detail(
         expert_recommendations=expert_recs,
     )
     req_groups = ReadinessIntelligenceEngine.group_requirements_by_module(project)
+    traceability = GovernanceEngine.build_traceability_matrix(project)
+    register = GovernanceEngine.build_decision_assumption_register(project)
+    is_frozen = bool(project.brief and project.brief.approved_at)
     if not is_dev:
         budget_assessment["parameters_used"] = {}
         dev_plan = {
@@ -102,6 +111,72 @@ def get_project_detail(
         expert_recommendations=[ExpertRecommendationOut(**r) for r in expert_recs],
         developer_recommendations=DeveloperPlanOut(**dev_plan),
         requirement_groups=RequirementGroupsResponse(**req_groups),
+        is_scope_frozen=is_frozen,
+        approved_scope_version=project.brief.approved_project_version if is_frozen else None,
+        project_health_status=readiness.get("health_status", "Attention Needed"),
+        change_requests=list(getattr(project, "change_requests", None) or []),
+        traceability_matrix=[TraceabilityRowOut(**row) for row in traceability],
+        decision_register=DecisionRegisterOut(**register),
+    )
+
+
+@router.post(
+    "/{project_id}/change-requests",
+    response_model=ChangeRequestResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_change_request(
+    project_id: str,
+    payload: ChangeRequestCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ChangeRequestResponse:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    cr = ProjectService.create_change_request(db, project, current_user, payload)
+    return ChangeRequestResponse.model_validate(cr)
+
+
+@router.post(
+    "/{project_id}/change-requests/{cr_id}/decide",
+    response_model=ChangeRequestResponse,
+)
+def decide_change_request(
+    project_id: str,
+    cr_id: str,
+    payload: ChangeRequestDecideRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ChangeRequestResponse:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    cr = ProjectService.decide_change_request(
+        db, project, cr_id, payload.decision, payload.decision_notes, current_user
+    )
+    return ChangeRequestResponse.model_validate(cr)
+
+
+@router.get("/{project_id}/handover-package")
+def get_project_handover_package(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    is_dev = ProjectService.is_developer_user(current_user, project)
+    budget_eval = BudgetFeasibilityEngine.assess_project(db, project)
+    if not is_dev:
+        budget_eval["parameters_used"] = {}
+    expert_recs = ReadinessIntelligenceEngine.build_expert_recommendations(db, project)
+    readiness, dev_plan = ReadinessIntelligenceEngine.assess_project_readiness(
+        db, project, budget_assessment=budget_eval, expert_recommendations=expert_recs
+    )
+    return GovernanceEngine.build_handover_package(
+        db,
+        project,
+        is_dev=is_dev,
+        budget_assessment=budget_eval,
+        readiness=readiness,
+        dev_plan=dev_plan,
+        expert_recs=expert_recs,
     )
 
 

@@ -586,6 +586,7 @@ export interface ProjectReadiness {
     | "Needs further clarification"
     | "Not ready due to critical unresolved issues"
     | string;
+  health_status?: "Healthy" | "Attention Needed" | "At Risk" | string;
   summary: string;
   blocking_reasons: string[];
   warnings: string[];
@@ -667,6 +668,60 @@ export interface RequirementGroupsData {
   groups: RequirementModuleGroup[];
 }
 
+export interface ChangeRequestItem {
+  id: string;
+  project_id: string;
+  baseline_version: number;
+  change_type: "add" | "modify" | "remove" | string;
+  target_requirement_code: string;
+  title: string;
+  description: string;
+  justification: string;
+  affected_requirement_codes: string[];
+  affected_deliverable_codes: string[];
+  proposed_acceptance_criteria: string[];
+  effort_impact_summary: string;
+  budget_impact_summary: string;
+  timeline_impact_summary: string;
+  status: "pending" | "approved" | "rejected" | string;
+  requested_by_name: string;
+  reviewed_by_name: string;
+  decision_notes: string;
+  reviewed_at: string | null;
+  created_at: string;
+}
+
+export interface TraceabilityRow {
+  requirement_id: string;
+  requirement_code: string;
+  requirement_title: string;
+  requirement_status: string;
+  deliverable_codes: string[];
+  deliverable_titles: string[];
+  acceptance_criteria: string;
+  criteria_status: "confirmed" | "attached_pending_approval" | "proposed" | string;
+  proposed_criteria: string[];
+  is_vague_spec: boolean;
+  is_mapped: boolean;
+}
+
+export interface DecisionRegisterEntry {
+  category: string;
+  item: string;
+  rationale: string;
+  actor: string;
+  timestamp: string;
+  status: string;
+}
+
+export interface DecisionRegisterData {
+  confirmed_count: number;
+  rejected_count: number;
+  undecided_count: number;
+  assumptions_count: number;
+  entries: DecisionRegisterEntry[];
+}
+
 export interface ProjectDetail extends ProjectSummary {
   requests: ProjectRequestDoc[];
   requirements: Requirement[];
@@ -683,6 +738,12 @@ export interface ProjectDetail extends ProjectSummary {
   expert_recommendations?: ExpertRecommendation[];
   developer_recommendations?: DeveloperPlan | null;
   requirement_groups?: RequirementGroupsData | null;
+  is_scope_frozen?: boolean;
+  approved_scope_version?: number | null;
+  project_health_status?: string;
+  change_requests?: ChangeRequestItem[];
+  traceability_matrix?: TraceabilityRow[];
+  decision_register?: DecisionRegisterData | null;
 }
 
 export interface RequestDiffItem {

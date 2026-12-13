@@ -459,6 +459,17 @@ class ReadinessIntelligenceEngine:
         deliverables = list(project.deliverables or [])
         links = list(project.links or [])
         impact_flags = list(project.impact_flags or [])
+        change_reqs = list(getattr(project, "change_requests", None) or [])
+        pending_crs = [cr for cr in change_reqs if cr.status == "pending"]
+        unmapped_or_uncriteria_reqs = [
+            r for r in reqs
+            if r.status in {"confirmed", "client_selected"}
+            and not any(
+                (d.requirement_id == r.id or r.code in (d.related_requirement_codes or []))
+                and bool((d.acceptance_criteria or "").strip())
+                for d in deliverables
+            )
+        ]
 
         if budget_assessment is None:
             budget_assessment = BudgetFeasibilityEngine.assess_project(db, project)
@@ -493,6 +504,11 @@ class ReadinessIntelligenceEngine:
         if critical_pending_qs:
             blocking_reasons.append(f"{len(critical_pending_qs)} essential planning question(s) remain unanswered.")
             recommended_actions.append("Answer essential security/scope/privacy questions in Step 4.")
+        if pending_crs:
+            blocking_reasons.append(
+                f"{len(pending_crs)} scope change request(s) await owner approval after brief freeze."
+            )
+            recommended_actions.append("Review and approve/reject pending scope change requests in Step 5.")
         if budget_status == "Unrealistic":
             blocking_reasons.append(
                 f"Proposed budget ({budget_assessment.get('client_budget_display')}) is substantially below the estimated scope ({budget_assessment.get('estimated_range_display')})."
@@ -530,6 +546,11 @@ class ReadinessIntelligenceEngine:
             )
         if timeline_status == "not_jointly_achievable":
             warnings.append("Requested deadline and scope/budget are misaligned without Phase 1 prioritisation.")
+        if unmapped_or_uncriteria_reqs:
+            warnings.append(
+                f"{len(unmapped_or_uncriteria_reqs)} confirmed requirement(s) still lack mapped deliverables with confirmed acceptance criteria."
+            )
+            recommended_actions.append("Confirm proposed acceptance criteria & deliverables in Deliverables & Criteria.")
 
         active_important_experts = [
             e for e in expert_recommendations if e.get("importance") == "important" and e.get("decision_status") == "active"
@@ -588,10 +609,36 @@ class ReadinessIntelligenceEngine:
                 "status": "fail" if budget_status == "Unrealistic" else ("warn" if budget_status in {"Underestimated", "Tight", "Insufficient Information"} or timeline_status == "not_jointly_achievable" else "pass"),
                 "detail": f"Budget: {budget_status} · Timeline alignment: {timeline_status.replace('_', ' ')}",
             },
+            {
+                "dimension": "Scope Freeze & Change Control",
+                "status": "fail" if pending_crs else "pass",
+                "detail": (
+                    f"{len(pending_crs)} change request(s) pending approval"
+                    if pending_crs
+                    else f"{len(change_reqs)} processed change request(s)"
+                ),
+            },
+            {
+                "dimension": "Acceptance Criteria Traceability",
+                "status": "warn" if unmapped_or_uncriteria_reqs else "pass",
+                "detail": (
+                    f"{len(unmapped_or_uncriteria_reqs)} requirement(s) missing mapped criteria"
+                    if unmapped_or_uncriteria_reqs
+                    else "Confirmed requirements mapped to testable criteria"
+                ),
+            },
         ]
+
+        if blocking_reasons:
+            health_status = "At Risk"
+        elif warnings or unmapped_or_uncriteria_reqs or active_important_experts:
+            health_status = "Attention Needed"
+        else:
+            health_status = "Healthy"
 
         readiness_out = {
             "readiness_state": readiness_state,
+            "health_status": health_status,
             "summary": summary,
             "blocking_reasons": blocking_reasons,
             "warnings": warnings,
