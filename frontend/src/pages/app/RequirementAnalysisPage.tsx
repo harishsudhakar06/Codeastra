@@ -734,12 +734,14 @@ export function RequirementAnalysisPage() {
 
   const findings: Finding[] = project.findings || [];
   const isOwner = (project.my_role || "owner") === "owner";
+  const isNonFunctionalCategory = (r: Requirement) =>
+    ["non_functional", "security_compliance", "constraint"].includes(r.category);
   const matchesTypeFilter = (r: Requirement) => {
     if (reqTypeFilter === "functional") {
-      return ["functional", "user_role", "integration"].includes(r.category);
+      return !isNonFunctionalCategory(r);
     }
     if (reqTypeFilter === "non_functional") {
-      return ["non_functional", "security_compliance"].includes(r.category);
+      return isNonFunctionalCategory(r);
     }
     return true;
   };
@@ -1133,12 +1135,12 @@ export function RequirementAnalysisPage() {
 
       {/* Functional vs Non-Functional Breakdown (Performance, Reliability, Scalability, Security) */}
       {(() => {
-        const funcCount = project.requirements.filter((r) => r.category === "functional" || r.category === "user_role" || r.category === "integration").length;
-        const nfrReqs = project.requirements.filter((r) => r.category === "non_functional" || r.category === "security_compliance");
-        const hasPerf = nfrReqs.some((r) => /(performance|fast|latency|speed|response)/i.test(`${r.title} ${r.description}`));
-        const hasRel = nfrReqs.some((r) => /(reliab|uptime|backup|recovery|availab)/i.test(`${r.title} ${r.description}`));
-        const hasScale = nfrReqs.some((r) => /(scal|concurrent|load|traffic|growth)/i.test(`${r.title} ${r.description}`));
-        const hasSec = nfrReqs.some((r) => r.category === "security_compliance" || /(secur|auth|encrypt|privacy)/i.test(`${r.title} ${r.description}`));
+        const nfrReqs = project.requirements.filter((r) => isNonFunctionalCategory(r));
+        const funcCount = project.requirements.length - nfrReqs.length;
+        const hasPerf = project.requirements.some((r) => /(performance|fast|latency|speed|response)/i.test(`${r.title} ${r.description}`));
+        const hasRel = project.requirements.some((r) => /(reliab|uptime|backup|recovery|availab)/i.test(`${r.title} ${r.description}`));
+        const hasScale = project.requirements.some((r) => /(scal|concurrent|load|traffic|growth)/i.test(`${r.title} ${r.description}`));
+        const hasSec = project.requirements.some((r) => r.category === "security_compliance" || /(secur|auth|encrypt|privacy|hipaa|access control)/i.test(`${r.title} ${r.description}`));
         return (
           <div
             className="card card-compact"
@@ -1156,21 +1158,37 @@ export function RequirementAnalysisPage() {
               <button
                 type="button"
                 className={`btn btn-sm ${reqTypeFilter === "all" ? "btn-primary" : "btn-secondary"}`}
-                onClick={() => setReqTypeFilter("all")}
+                onClick={() => {
+                  setReqTypeFilter("all");
+                  setSearch("");
+                  setAnalysisStep(1);
+                }}
               >
                 All ({project.requirements.length})
               </button>
               <button
                 type="button"
                 className={`btn btn-sm ${reqTypeFilter === "functional" ? "btn-primary" : "btn-secondary"}`}
-                onClick={() => setReqTypeFilter((prev) => (prev === "functional" ? "all" : "functional"))}
+                onClick={() => {
+                  const next = reqTypeFilter === "functional" ? "all" : "functional";
+                  setReqTypeFilter(next);
+                  setReviewLevel("all");
+                  setModuleFilter("all");
+                  setAnalysisStep(1);
+                }}
               >
                 Functional Requirements ({funcCount})
               </button>
               <button
                 type="button"
                 className={`btn btn-sm ${reqTypeFilter === "non_functional" ? "btn-primary" : "btn-secondary"}`}
-                onClick={() => setReqTypeFilter((prev) => (prev === "non_functional" ? "all" : "non_functional"))}
+                onClick={() => {
+                  const next = reqTypeFilter === "non_functional" ? "all" : "non_functional";
+                  setReqTypeFilter(next);
+                  setReviewLevel("all");
+                  setModuleFilter("all");
+                  setAnalysisStep(1);
+                }}
               >
                 Non-Functional Requirements ({nfrReqs.length})
               </button>
@@ -1522,18 +1540,54 @@ export function RequirementAnalysisPage() {
             const activeGroups = (reqGroups?.groups || []).filter((g) =>
               filteredReqs.some((r) => g.requirement_ids.includes(r.id))
             );
-            const autoExpandAll = Boolean(qLow || reviewLevel !== "all" || moduleFilter !== "all" || statusFilter !== "all" || priorityFilter !== "all");
+            const autoExpandAll = Boolean(
+              qLow ||
+              reqTypeFilter !== "all" ||
+              reviewLevel !== "all" ||
+              moduleFilter !== "all" ||
+              statusFilter !== "all" ||
+              priorityFilter !== "all"
+            );
 
             if (filteredReqs.length === 0) {
               return (
-                <div className="alert alert-info">
-                  No requirements match the active filters. Clear search/filters to view all {project.requirements.length} requirement(s).
+                <div className="alert alert-info" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                  <span>
+                    {reqTypeFilter === "non_functional"
+                      ? "No explicit non-functional (performance, reliability, scalability, security) requirements were extracted from the client wording yet."
+                      : `No requirements match the active filters out of ${project.requirements.length} requirement(s).`}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setReqTypeFilter("all");
+                      setReviewLevel("all");
+                      setModuleFilter("all");
+                      setStatusFilter("all");
+                      setPriorityFilter("all");
+                      setSearch("");
+                    }}
+                  >
+                    Show All ({project.requirements.length})
+                  </button>
                 </div>
               );
             }
 
             return (
               <div style={{ display: "grid", gap: 10 }}>
+                {reqTypeFilter !== "all" && (
+                  <div className="alert alert-info" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, margin: 0 }}>
+                    <span>
+                      Showing <strong>{filteredReqs.length}</strong>{" "}
+                      {reqTypeFilter === "functional" ? "Functional" : "Non-Functional / Constraint"} requirement(s) across {activeGroups.length} module(s).
+                    </span>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setReqTypeFilter("all")}>
+                      Show All ({project.requirements.length})
+                    </button>
+                  </div>
+                )}
                 {activeGroups.map((grp, gIdx) => {
                   const groupReqs = filteredReqs.filter((r) => grp.requirement_ids.includes(r.id));
                   const isOpen = autoExpandAll || Boolean(expandedModules[grp.module_name]) || (gIdx === 0 && Object.keys(expandedModules).length === 0 && activeGroups.length <= 2);
