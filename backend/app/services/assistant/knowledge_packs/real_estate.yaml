@@ -1,0 +1,74 @@
+domain: Real Estate and Property Management
+aliases:
+  - Real Estate
+  - Property Management
+keywords:
+  - real estate
+  - property
+  - apartment
+  - rental
+  - lease
+  - tenant
+  - landlord
+  - broker
+  - listing
+  - maintenance ticket
+  - rent
+synonyms:
+  - flat: apartment
+  - house: property
+  - renter: tenant
+summary: Property listings, buyer/tenant portals, lease management, rent invoicing, and maintenance requests.
+workflows:
+  - Owner/broker lists verified property -> Prospective tenant schedules viewing -> Digital lease & deposit -> Monthly rent invoice & maintenance requests
+functional_requirements:
+  - Searchable property listings with filters (city, price, bedrooms, rent/buy)
+  - Visit / viewing booking calendar with broker/owner confirmation
+  - Lease contract dates, deposit tracking, and automated rent due reminders
+  - Tenant maintenance ticket submission with photo upload and status updates
+non_functional_requirements:
+  - "Performance: Fast map/photo gallery loading on mobile connections"
+  - "Scalability: Supports compressed high-res image galleries safely"
+security_requirements:
+  - Verify ownership before publishing property listings
+  - Protect tenant ID proofs and lease documents via signed expiring links
+typical_roles:
+  - Buyers / Tenants
+  - Property Owners / Landlords
+  - Brokers / Agents
+  - Maintenance Technicians
+required_integrations:
+  - Maps API for neighborhood search
+  - Rent payment gateway + SMS/Email reminders
+common_missing_specs:
+  - Automated rent payment vs manual payment logging
+  - Maintenance escalation SLA for urgent issues (plumbing/electrical)
+common_conflicts:
+  - Instant self-publish listings vs verified property fraud checks
+dependencies:
+  - Verified Listing -> Viewing Schedule -> Lease Agreement -> Monthly Rent & Maintenance
+architecture_suggestions:
+  - Mobile-responsive React listings + CDN-backed property photo storage
+testing_criteria:
+  - Given a tenant submits a maintenance ticket, When assigned to a technician, Then both tenant and owner see live status changes
+expert_specializations:
+  - PropTech Platform Architect
+team_recommendations:
+  small_mvp:
+    label: Listings & Tenant Management MVP
+    roles:
+      - role: Full-Stack Developer
+        count: "1-2"
+        why: Builds listings search, viewing requests, rent tracking, and maintenance tickets.
+      - role: UI/UX Designer
+        count: "1 (part-time)"
+        why: Designs photo galleries and clean mobile filter views.
+    tech_stack:
+      - React + FastAPI + PostgreSQL + Object Storage
+faqs:
+  - topic: Real Estate Portal Features
+    keywords: [real estate, property, rental, lease, tenant]
+    question_examples:
+      - What features should a real estate or rental app have?
+    answer: Real estate platforms organize Listings & Filters, Viewing Appointments, Tenant/Lease Records, Monthly Rent Reminders/Invoices, and Maintenance Ticketing for tenants, owners, and agents.
+    simple_example: Automatically sending rent reminders 5 days before the 1st of the month and generating PDF rent receipts cuts manual landlord follow-up.

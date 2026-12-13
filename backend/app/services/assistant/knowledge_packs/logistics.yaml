@@ -1,0 +1,87 @@
+domain: Logistics and Supply Chain
+aliases:
+  - Logistics
+  - Transportation and Fleet Management
+  - Delivery
+keywords:
+  - logistics
+  - fleet
+  - delivery
+  - shipment
+  - dispatch
+  - warehouse
+  - tracking
+  - gps
+  - driver
+  - route
+  - courier
+  - parcel
+synonyms:
+  - lorry: vehicle
+  - van: vehicle
+  - hub: warehouse
+  - cargo: shipment
+summary: Fleet dispatch, route optimization, parcel/freight tracking, warehouse staging, and proof of delivery platforms.
+workflows:
+  - Order/consignment booked -> assigned to warehouse hub -> dispatched to driver/vehicle -> live tracking milestones -> proof of delivery (OTP/photo/signature)
+functional_requirements:
+  - Consignment / shipment creation with tracking IDs
+  - Driver & vehicle assignment and daily route sheets
+  - Milestone status updates (Picked Up, In Transit, Out for Delivery, Delivered, Failed)
+  - Proof of delivery capture (recipient OTP, signature, or timestamped photo)
+  - Failed-delivery re-attempt and return-to-origin handling
+non_functional_requirements:
+  - "Performance: Real-time tracking feed refreshes cleanly without battery drain"
+  - "Reliability: Offline-queued driver status updates sync once mobile data returns"
+  - "Scalability: Concurrent dispatch updates across hundreds of active routes"
+security_requirements:
+  - Driver vs Dispatcher vs Customer tracking visibility isolation
+  - Privacy masking of customer phone/address once delivery closes
+typical_roles:
+  - Customers / Recipients
+  - Drivers / Couriers
+  - Dispatch Managers
+  - Warehouse Supervisors
+required_integrations:
+  - Maps / Geocoding API for route distances & ETA
+  - SMS / WhatsApp delivery OTP and milestone alerts
+  - Barcode / QR scanner for hub check-in
+common_missing_specs:
+  - Proof of delivery method (OTP vs signature vs photo)
+  - Offline network recovery for drivers in dead zones
+  - Failed delivery retry policy
+common_conflicts:
+  - Prohibiting post-departure route changes while giving admins live remote rerouting
+dependencies:
+  - Order Dispatch -> Driver Assignment -> Live Status Updates -> Proof of Delivery
+architecture_suggestions:
+  - Dispatcher web console + lightweight offline-capable driver mobile app (PWA/React Native)
+  - Event-sourced shipment status history in PostgreSQL
+testing_criteria:
+  - Given a driver offline in a tunnel, When delivery is marked complete, Then local queue syncs automatically upon reconnect without duplicates
+expert_specializations:
+  - Logistics & Route Optimization Architect
+  - Mobile Offline-First Engineer
+team_recommendations:
+  small_mvp:
+    label: Local Fleet & Dispatch MVP
+    roles:
+      - role: Full-Stack / Mobile-Web Developer
+        count: "1-2"
+        why: Builds dispatcher web desk + mobile-friendly driver status app.
+      - role: Backend Engineer
+        count: "1"
+        why: Implements tracking APIs, OTP handoff, and SMS webhook triggers.
+      - role: QA Tester
+        count: "1 (part-time)"
+        why: Tests offline driver sync and tracking transitions.
+    tech_stack:
+      - React + Progressive Web App (PWA) for drivers
+      - FastAPI + PostgreSQL + Maps API
+faqs:
+  - topic: Logistics Tracking & Failed Delivery
+    keywords: [delivery, driver, tracking, failed delivery, otp, fleet]
+    question_examples:
+      - What happens when a delivery fails or drivers lose signal?
+    answer: Logistics apps must track clear status states, verify recipients with OTP/photo proof of delivery, queue driver updates offline during weak mobile coverage, and define automated reschedule rules when recipients are unavailable.
+    simple_example: If a driver taps Delivered inside a basement garage with no signal, the PWA saves the timestamp locally and uploads it once back outside.

@@ -1,0 +1,76 @@
+domain: Hospitality and Tourism
+aliases:
+  - Travel & Tourism
+  - Travel
+  - Hospitality
+  - Hotel
+keywords:
+  - travel
+  - tourism
+  - hotel
+  - booking
+  - room
+  - resort
+  - itinerary
+  - flight
+  - guest
+  - check-in
+  - checkout
+  - reservation
+  - tour
+synonyms:
+  - holiday: tour
+  - trip: itinerary
+summary: Hotel room reservations, travel itineraries, guest check-in/out, dynamic pricing, and cancellation policies.
+workflows:
+  - Traveller searches dates & destination -> compares rooms/packages -> pays deposit -> receives booking voucher -> check-in & add-on services
+functional_requirements:
+  - Date availability calendar preventing double-booked rooms or tour slots
+  - Package & itinerary builder with guest count and seasonal pricing
+  - Booking voucher / PDF confirmation and cancellation/refund rules
+  - Front-desk check-in, housekeeping room readiness status, and extra charges
+non_functional_requirements:
+  - "Reliability: Concurrency locking ensures two guests cannot book the last room"
+  - "Multilingual: Support multiple currencies and traveller languages"
+security_requirements:
+  - Protect passport/ID check-in uploads and payment card tokens
+typical_roles:
+  - Travellers / Guests
+  - Hotel Front Desk / Tour Guides
+  - Housekeeping Staff
+  - Property / Agency Managers
+required_integrations:
+  - Multi-currency payment gateway
+  - Email / WhatsApp itinerary & reminder messages
+common_missing_specs:
+  - Free cancellation cutoff window (e.g., 48h prior vs non-refundable)
+  - Partial deposit vs full upfront payment
+common_conflicts:
+  - Real-time instant confirmation alongside manual phone availability checks
+dependencies:
+  - Room/Package Availability -> Reservation Lock -> Payment -> Voucher & Check-In
+architecture_suggestions:
+  - PostgreSQL date-range exclusion/transaction checks + multi-currency formatter
+testing_criteria:
+  - Given 1 room remains on Dec 24-26, When two guests submit simultaneously, Then only one reservation commits
+expert_specializations:
+  - Travel Booking & Reservation Engine Architect
+team_recommendations:
+  small_mvp:
+    label: Hotel / Tour Booking MVP
+    roles:
+      - role: Full-Stack Developer
+        count: "1-2"
+        why: Builds availability calendar, bookings, vouchers, and staff console.
+      - role: QA Tester
+        count: "1 (part-time)"
+        why: Verifies date overlaps, timezones, and refund math.
+    tech_stack:
+      - React + FastAPI + PostgreSQL + PDF Vouchers
+faqs:
+  - topic: Travel & Hotel Double-Booking Prevention
+    keywords: [travel, hotel, room, booking, itinerary, cancellation]
+    question_examples:
+      - How do hotel and travel apps avoid double booking?
+    answer: Booking systems reserve date ranges inside atomic database transactions, clearly display cancellation deadlines, track room/guide capacity, and issue timestamped booking vouchers.
+    simple_example: Selecting Dec 24-26 locks that room in a DB transaction while payment confirms so another guest sees "Last room held".

@@ -629,3 +629,67 @@ export interface DashboardData {
   notifications: NotificationItem[];
   unread_notifications: number;
 }
+
+export interface AssistantActionLink {
+  label: string;
+  to: string;
+}
+
+export interface TeamRoleItem {
+  role: string;
+  count: string;
+  why: string;
+}
+
+export interface TeamRecommendationOut {
+  tier_label: string;
+  indicative_note: string;
+  roles: TeamRoleItem[];
+  tech_stack: string[];
+}
+
+export interface ExpertProfileOut {
+  id: string;
+  full_name: string;
+  phone_number: string;
+  email: string;
+  domain: string;
+  specialization: string;
+  location: string;
+  experience_years: number;
+  availability: string;
+  bio_note: string;
+}
+
+export interface ExpertAdminOut extends ExpertProfileOut {
+  is_verified: boolean;
+  consent_to_list: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KnowledgeEntryOut {
+  id: string;
+  domain: string;
+  topic: string;
+  keywords: string[];
+  question_patterns: string[];
+  answer_summary: string;
+  example_text: string;
+  recommended_roles: string[];
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface AssistantChatResponse {
+  reply: string;
+  intent: string;
+  detected_domain: string;
+  confidence_label: string;
+  suggested_questions: string[];
+  suggested_actions: AssistantActionLink[];
+  team_recommendation: TeamRecommendationOut | null;
+  expert_matches: ExpertProfileOut[];
+  no_expert_note: string;
+  updated_context: Record<string, unknown>;
+}

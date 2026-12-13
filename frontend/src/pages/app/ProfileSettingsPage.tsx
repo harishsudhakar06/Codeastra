@@ -1,12 +1,14 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import { PreferencesBar } from "../../components/PreferencesBar";
 import { useAuth } from "../../context/AuthContext";
 import { useI18n } from "../../context/LanguageContext";
+import type { ExpertAdminOut, ExpertProfileOut } from "../../types";
 
 export function ProfileSettingsPage() {
   const { user, refreshUser } = useAuth();
   const { t } = useI18n();
+  const isDirectoryAdmin = ["admin", "team"].includes((user?.role || "").toLowerCase());
 
   const [fullName, setFullName] = useState(user?.full_name || "");
   const [organization, setOrganization] = useState(user?.organization || "");
@@ -27,6 +29,53 @@ export function ProfileSettingsPage() {
   const [pwMsg, setPwMsg] = useState("");
   const [pwErr, setPwErr] = useState("");
   const [savingPw, setSavingPw] = useState(false);
+
+  // Admin-managed Verified Expert Directory & Knowledge entries
+  const [experts, setExperts] = useState<(ExpertAdminOut | ExpertProfileOut)[]>([]);
+  const [expName, setExpName] = useState("");
+  const [expPhone, setExpPhone] = useState("");
+  const [expDomain, setExpDomain] = useState("Healthcare and Hospitals");
+  const [expSpec, setExpSpec] = useState("");
+  const [expLoc, setExpLoc] = useState("");
+  const [expYears, setExpYears] = useState(5);
+  const [expVerified, setExpVerified] = useState(true);
+  const [expConsent, setExpConsent] = useState(true);
+  const [expMsg, setExpMsg] = useState("");
+  const [expErr, setExpErr] = useState("");
+
+  useEffect(() => {
+    api
+      .listExperts({ include_unverified: isDirectoryAdmin })
+      .then((list) => setExperts(list))
+      .catch(() => {});
+  }, [isDirectoryAdmin]);
+
+  const handleCreateExpert = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setExpErr("");
+    setExpMsg("");
+    try {
+      await api.createExpert({
+        full_name: expName,
+        phone_number: expPhone,
+        domain: expDomain,
+        specialization: expSpec,
+        location: expLoc,
+        experience_years: expYears,
+        is_verified: expVerified,
+        consent_to_list: expConsent,
+      });
+      setExpName("");
+      setExpPhone("");
+      setExpSpec("");
+      setExpLoc("");
+      setExpMsg("Expert profile saved to directory.");
+      const updated = await api.listExperts({ include_unverified: isDirectoryAdmin });
+      setExperts(updated);
+    } catch (err) {
+      setExpErr(err instanceof Error ? err.message : "Failed to save expert profile.");
+    }
+  };
 
   const handleProfileSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -230,6 +279,111 @@ export function ProfileSettingsPage() {
           </form>
         </div>
       </div>
+
+      {isDirectoryAdmin && (
+        <div className="card" style={{ marginTop: 20 }}>
+          <h2 className="card-title" style={{ marginBottom: 6 }}>
+            Verified Expert Directory (Administrator)
+          </h2>
+          <p style={{ margin: "0 0 14px", fontSize: "0.85rem", color: "var(--text-secondary)" }}>
+            Add only verified, consenting domain specialists. The Help Assistant displays phone numbers exclusively when both Verified and Consent to List are checked.
+          </p>
+          {expErr && <div className="alert alert-error">{expErr}</div>}
+          {expMsg && <div className="alert alert-success">{expMsg}</div>}
+          <form onSubmit={handleCreateExpert} style={{ display: "grid", gap: 10, marginBottom: 16 }}>
+            <div className="form-two-col">
+              <input
+                className="input"
+                placeholder="Expert Full Name"
+                required
+                value={expName}
+                onChange={(e) => setExpName(e.target.value)}
+              />
+              <input
+                className="input"
+                placeholder="Verified Phone Number"
+                required
+                value={expPhone}
+                onChange={(e) => setExpPhone(e.target.value)}
+              />
+            </div>
+            <div className="form-two-col">
+              <input
+                className="input"
+                placeholder="Domain (e.g. Banking and Financial Services)"
+                required
+                value={expDomain}
+                onChange={(e) => setExpDomain(e.target.value)}
+              />
+              <input
+                className="input"
+                placeholder="Specialization (e.g. Application Security & MFA)"
+                value={expSpec}
+                onChange={(e) => setExpSpec(e.target.value)}
+              />
+            </div>
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+              <input
+                className="input"
+                style={{ width: 180 }}
+                placeholder="Location (optional)"
+                value={expLoc}
+                onChange={(e) => setExpLoc(e.target.value)}
+              />
+              <input
+                className="input"
+                style={{ width: 110 }}
+                type="number"
+                min={0}
+                max={60}
+                value={expYears}
+                onChange={(e) => setExpYears(Number(e.target.value) || 0)}
+              />
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.84rem" }}>
+                <input type="checkbox" checked={expVerified} onChange={(e) => setExpVerified(e.target.checked)} />
+                <span>Verified</span>
+              </label>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.84rem" }}>
+                <input type="checkbox" checked={expConsent} onChange={(e) => setExpConsent(e.target.checked)} />
+                <span>Consent to list</span>
+              </label>
+              <button type="submit" className="btn btn-primary btn-sm">
+                Add Expert Contact
+              </button>
+            </div>
+          </form>
+
+          {experts.length > 0 && (
+            <div style={{ display: "grid", gap: 8 }}>
+              {experts.map((exp) => (
+                <div
+                  key={exp.id}
+                  className="card card-compact"
+                  style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, background: "var(--bg-page)" }}
+                >
+                  <div>
+                    <strong>{exp.full_name}</strong> · <span className="mono">{exp.phone_number}</span>
+                    <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
+                      {exp.domain} {exp.specialization ? `· ${exp.specialization}` : ""} ({exp.experience_years} yrs)
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    onClick={() =>
+                      void api.deleteExpert(exp.id).then(() =>
+                        api.listExperts({ include_unverified: true }).then(setExperts)
+                      )
+                    }
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

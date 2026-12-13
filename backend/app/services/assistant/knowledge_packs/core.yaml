@@ -1,0 +1,173 @@
+domain: Core Scoping & Software Concepts
+aliases:
+  - General Business Management
+  - General
+  - Auto-detect
+keywords:
+  - api
+  - database
+  - mvp
+  - requirement
+  - ambiguous
+  - conflict
+  - dependency
+  - deliverable
+  - brief
+  - clarify
+  - acceptance criteria
+  - functional
+  - non-functional
+  - workflow
+  - backlog
+synonyms:
+  - web interface: api
+  - backend bridge: api
+  - contradiction: conflict
+  - unclear: ambiguous
+  - speed: performance
+  - uptime: reliability
+  - growth: scalability
+summary: Core software engineering, ClarityFlow scoping workflow, requirement quality, dependency graph, and technical glossary.
+workflows:
+  - Create project & pick business domain
+  - Submit plain-language client request
+  - Review classified findings (Looks Right, Needs Answer, Suggestions)
+  - Resolve topic sets of 3 clarification decisions
+  - Approve deliverables and export final Project Brief PDF
+functional_requirements:
+  - Core user actions and role-based workflows
+  - Search, filtering, and structured status transitions
+  - Notifications or receipts for confirmed state changes
+non_functional_requirements:
+  - "Performance: fast page loads and API response under everyday load (< 500ms target)"
+  - "Reliability: automated daily backups and graceful error recovery (99.5%+ uptime)"
+  - "Scalability: database indexing and stateless backend scaling as users grow"
+  - "Usability: clear inline labels, mobile responsiveness, and accessible contrast"
+security_requirements:
+  - Role-based access control enforcing ownership and project membership
+  - Input validation, parameterized DB queries, and hashed passwords
+  - Session invalidation on password reset or logout
+typical_roles:
+  - Project Owner / Customer
+  - End Users
+  - Operations Staff
+  - Developer / Stakeholder
+required_integrations:
+  - Email / SMTP for transactional notifications
+  - Payment gateway (only if online transactions are needed)
+common_missing_specs:
+  - Authentication and permission boundaries per role
+  - Target delivery timeline and phase cutoff
+  - Concrete numeric acceptance targets for terms like "fast" or "scalable"
+common_conflicts:
+  - Asking for zero-login anonymous access while also requiring private role-based dashboards
+  - Requesting strict offline operation together with live real-time cloud synchronization
+  - Saying "no online payment" alongside requesting Stripe/card checkout
+dependencies:
+  - User Authentication -> Role-based Dashboards -> Audit Logs
+  - Confirmed Requirements -> Deliverables -> Project Brief Sections
+architecture_suggestions:
+  - "Frontend: React + TypeScript with accessible component tokens"
+  - "Backend: Python FastAPI or Node REST API with strict schema validation"
+  - "Database: PostgreSQL with Alembic versioned migrations"
+testing_criteria:
+  - Given valid input, When submitted twice, Then no duplicate records are created
+  - Given unauthorized user access, When requesting private project data, Then HTTP 403 is returned
+expert_specializations:
+  - Solutions Architect (requirement decomposition & technical architecture)
+  - Full-Stack Technical Lead (scope feasibility, API contracts, and estimation)
+  - QA & Test Lead (acceptance criteria and edge-case verification)
+team_recommendations:
+  small_mvp:
+    label: Small MVP Scope (1-4 core workflows, 4-8 weeks)
+    roles:
+      - role: Full-Stack Developer
+        count: "1-2"
+        why: Builds both the user interface screens and database API endpoints cohesively.
+      - role: UI/UX Designer
+        count: "1 (part-time)"
+        why: Turns your flow into clean wireframes so rework during coding stays minimal.
+      - role: QA Tester
+        count: "1 (part-time)"
+        why: Verifies user flows, edge cases, and mobile layout before launch.
+    tech_stack:
+      - React + TypeScript frontend
+      - FastAPI (Python) or Express/NestJS backend
+      - PostgreSQL relational database
+  standard_release:
+    label: Standard Multi-Role Platform (5-12 modules, 8-14 weeks)
+    roles:
+      - role: Frontend Developer
+        count: "1-2"
+        why: Implements responsive customer portals, staff dashboards, and accessibility.
+      - role: Backend Developer
+        count: "1-2"
+        why: Designs secure REST APIs, database models, integrations, and role checks.
+      - role: UI/UX Designer
+        count: "1"
+        why: Standardizes design components across all user roles.
+      - role: QA Engineer
+        count: "1"
+        why: Automates regression tests and checks cross-role permissions.
+    tech_stack:
+      - React + TypeScript + Vite
+      - FastAPI + SQLAlchemy + Alembic
+      - PostgreSQL + Redis cache + Automated CI tests
+  enterprise:
+    label: Large / High-Compliance Platform (12+ modules, 14+ weeks)
+    roles:
+      - role: Solutions Architect / Tech Lead
+        count: "1"
+        why: Governs module boundaries, dependency impact, and security compliance.
+      - role: Frontend Engineers
+        count: "2-3"
+        why: Parallelizes customer, admin, and analytics workspaces.
+      - role: Backend & Integration Engineers
+        count: "2-3"
+        why: Handles high-throughput APIs, third-party webhooks, and migrations.
+      - role: Security / Compliance Specialist
+        count: "1"
+        why: Audits encryption, RBAC isolation, and regulatory controls.
+      - role: QA Automation Engineer
+        count: "1-2"
+        why: Runs end-to-end reliability, load, and acceptance verification.
+    tech_stack:
+      - Containerized Micro-modular FastAPI / PostgreSQL
+      - Managed Cloud VPC + Read Replicas + Automated Monitoring
+faqs:
+  - topic: What is an API?
+    keywords: [api, rest api, endpoint, webhook, integration]
+    question_examples:
+      - What is an API?
+      - Explain API in simple words
+    answer: An API (Application Programming Interface) is like a waiter between two software programs. Your screen sends a structured request (for example, "get today's appointments"), the server checks permissions and fetches the answer from the database, and the API brings that clean answer back to your screen.
+    simple_example: When your app checks UPI/card payment status with Razorpay or Stripe, it calls the payment provider's API rather than sharing database passwords.
+  - topic: Functional vs Non-Functional Requirements
+    keywords: [functional, non-functional, performance, reliability, scalability, nfr]
+    question_examples:
+      - What is the difference between functional and non-functional requirements?
+      - Tell me about performance and scalability requirements
+    answer: Functional requirements describe WHAT the system does (such as "Customers place orders" or "Doctors view lab reports"). Non-functional requirements describe HOW WELL it runs — such as Performance (page loads under 500ms), Reliability (99.9% uptime and daily backups), Scalability (handling 5,000+ users during peak sales), and Security (encrypted passwords and role checks).
+    simple_example: "\"Book a clinic slot\" is functional; \"Booking succeeds even if 500 patients log in at 9 AM\" is scalability and performance."
+  - topic: Missing, Ambiguous, and Conflicting Requirements
+    keywords: [ambiguous, missing, conflict, contradiction, gap, needs your answer]
+    question_examples:
+      - What does ambiguous mean?
+      - Why are conflicts and gaps separated?
+      - I don't understand this requirement
+    answer: ClarityFlow separates what you clearly asked for from uncertainties. Missing items are crucial decisions not mentioned yet (like payment provider). Ambiguous items contain subjective words like "fast" or "modern" without measurable targets. Conflicts occur when two statements contradict each other (like "no login" alongside "role-based admin permissions").
+    simple_example: "Instead of leaving \"make it fast\" ambiguous, confirming \"search responds under 300ms for up to 10,000 products\" lets developers build the right solution once."
+  - topic: Dependencies & Change Impact
+    keywords: [dependency, change impact, link, snapshot, version]
+    question_examples:
+      - What is change impact or dependency tracking?
+      - Why did changing one requirement flag another item?
+    answer: Requirements connect to other features, deliverables, and brief sections in a directed graph (for example, Payment Confirmation -> Order Status Update -> Customer Tracking). When you edit or delete an upstream requirement, ClarityFlow traces explicit links and flags only connected items for review so teams don't miss side effects.
+    simple_example: Switching from "online card payment" to "cash only" flags your Billing Deliverable and Project Brief Budget/Payment section for review.
+  - topic: Deliverables & Project Brief
+    keywords: [deliverable, project brief, pdf, export, acceptance criteria]
+    question_examples:
+      - What is a Project Brief and deliverable checklist?
+      - How do Given/When/Then criteria work?
+    answer: Deliverables turn approved requirements into concrete milestones grouped by phase, each with testable "How you know it is done" (Given/When/Then) checks. Your Project Brief compiles all confirmed scope, decisions, open questions, risks, deliverables, and timeline into an exportable Markdown or PDF document.
+    simple_example: "Given a clinic patient cancels 24 hours early, When they click Cancel, Then the slot becomes open for other patients."

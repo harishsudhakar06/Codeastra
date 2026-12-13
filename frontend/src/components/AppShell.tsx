@@ -19,6 +19,7 @@ import { useAuth } from "../context/AuthContext";
 import { useI18n } from "../context/LanguageContext";
 import { useProjectWorkspace } from "../context/ProjectContext";
 import { BrandLogo } from "./BrandLogo";
+import { HelpAssistantWidget } from "./HelpAssistantWidget";
 import { PreferencesBar } from "./PreferencesBar";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -417,6 +418,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <main className="app-content">{children}</main>
       </div>
+
+      <HelpAssistantWidget activeProject={activeProject} technicalView={technicalView} />
     </div>
   );
 }

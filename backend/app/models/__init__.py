@@ -1,13 +1,20 @@
+from app.models.assistant import DomainKnowledgeEntry, ExpertProfile
 from app.models.project import (
     ActivityLog,
     ClarificationQuestion,
     Deliverable,
+    Finding,
+    ImpactFlag,
+    Invite,
     Notification,
     Project,
     ProjectBrief,
     ProjectBriefRevision,
+    ProjectMember,
     ProjectRequest,
     Requirement,
+    RequirementLink,
+    RequirementVersion,
 )
 from app.models.user import PasswordResetToken, User, UserSession
 
@@ -18,10 +25,18 @@ __all__ = [
     "Project",
     "ProjectRequest",
     "Requirement",
+    "Finding",
     "ClarificationQuestion",
     "Deliverable",
     "ProjectBrief",
     "ProjectBriefRevision",
     "Notification",
     "ActivityLog",
+    "ProjectMember",
+    "Invite",
+    "RequirementLink",
+    "RequirementVersion",
+    "ImpactFlag",
+    "ExpertProfile",
+    "DomainKnowledgeEntry",
 ]

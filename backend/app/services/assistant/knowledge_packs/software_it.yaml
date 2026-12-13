@@ -1,0 +1,102 @@
+domain: Software Development and IT Systems
+aliases:
+  - Software & IT
+  - Software
+  - SaaS
+  - IT
+keywords:
+  - software
+  - saas
+  - web app
+  - mobile app
+  - cloud
+  - devops
+  - ci/cd
+  - microservice
+  - logo
+  - website
+  - dashboard
+  - crm
+  - erp
+  - automation
+synonyms:
+  - portal: web app
+  - tool: software
+summary: Custom web platforms, mobile apps, internal SaaS tools, REST APIs, databases, branding/UI systems, and cloud deployment.
+workflows:
+  - Scope & wireframes -> Core database & API layer -> Interactive frontend -> Automated test suite -> Cloud deployment & monitoring
+functional_requirements:
+  - Responsive web or mobile user interface with clear empty/loading/error states
+  - Structured database persistence with versioned migrations
+  - Role-based workspace management and auditability
+non_functional_requirements:
+  - "Performance: Fast bundle load, paginated queries, and indexed lookups (< 300ms API)"
+  - "Reliability: Health checks, database connection pooling, and zero-downtime migrations"
+  - "Scalability: Modular stateless APIs and horizontal container scaling"
+security_requirements:
+  - CORS allowlisting, JWT auth with revocation, parameterized ORM queries, HTTPS
+typical_roles:
+  - Product Owner / Client
+  - End Users
+  - Developers / Engineering Team
+  - QA Engineers
+required_integrations:
+  - Cloud hosting (Render, AWS, GCP, Azure) & error telemetry
+  - Email / Webhook integrations as required by scope
+common_missing_specs:
+  - Mobile vs web priority (responsive web vs native iOS/Android)
+  - Expected concurrent users and third-party API dependencies
+  - Hosting preference (managed cloud vs client-owned servers)
+common_conflicts:
+  - Demanding "enterprise 99.99% multi-region HA" inside an ultra-lean 2-week MVP timeline
+dependencies:
+  - Data Model & Auth -> Core API Endpoints -> UI Screens -> Automated QA & Deployment
+architecture_suggestions:
+  - Clean modular React + TypeScript frontend + FastAPI + PostgreSQL + Alembic
+testing_criteria:
+  - Given automated CI runs, When new code deploys, Then unit, integration, and migration upgrade tests pass with 0 failures
+expert_specializations:
+  - Full-Stack Solutions Architect
+  - Cloud & DevOps Reliability Engineer
+  - UI/UX Product Designer
+team_recommendations:
+  small_mvp:
+    label: Custom Website / Web App / Tool MVP
+    roles:
+      - role: Full-Stack Developer
+        count: "1"
+        why: Handles frontend screens, APIs, database schema, and cloud deployment.
+      - role: UI/UX Designer
+        count: "1 (part-time)"
+        why: Shapes clean page flows and branding before coding starts.
+      - role: QA Tester
+        count: "1 (part-time)"
+        why: Validates forms, mobile responsiveness, and user flows.
+    tech_stack:
+      - React 18 + TypeScript + Vite
+      - FastAPI + PostgreSQL + Docker
+  standard_release:
+    label: SaaS Platform / Multi-Module Application
+    roles:
+      - role: Frontend Developer
+        count: "1-2"
+        why: Builds fast, accessible interfaces and rich interactive workflows.
+      - role: Backend Developer
+        count: "1-2"
+        why: Implements business logic, integrations, security, and migrations.
+      - role: UI/UX Designer
+        count: "1"
+        why: Maintains cohesive design tokens and responsive prototypes.
+      - role: QA Automation Engineer
+        count: "1"
+        why: Protects critical flows with repeatable regression tests.
+    tech_stack:
+      - React + TypeScript + FastAPI + SQLAlchemy + PostgreSQL + CI/CD
+faqs:
+  - topic: Choosing Technology Stack
+    keywords: [technology, tech stack, framework, frontend, backend, database, cloud]
+    question_examples:
+      - What technology should I use?
+      - Which database and framework works best for web apps?
+    answer: For most modern web and business platforms, a modular stack using React + TypeScript (fast, maintainable UI), Python FastAPI or Node/TypeScript backend (clean validated APIs), PostgreSQL (reliable ACID relational data with migrations), and Docker cloud hosting balances delivery speed, reliability, and long-term maintainability.
+    simple_example: ClarityFlow itself runs on React 18 + TypeScript + FastAPI + SQLAlchemy + Alembic + PostgreSQL — proven for transactional workflows, PDF generation, and strict role isolation.

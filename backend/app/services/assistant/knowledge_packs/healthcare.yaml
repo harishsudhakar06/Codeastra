@@ -1,0 +1,123 @@
+domain: Healthcare and Hospitals
+aliases:
+  - Healthcare
+  - Healthcare & Clinical Systems
+  - Hospital Management
+  - Clinic
+keywords:
+  - hospital
+  - clinic
+  - patient
+  - doctor
+  - appointment
+  - medical record
+  - emr
+  - ehr
+  - pharmacy
+  - lab
+  - prescription
+  - telehealth
+  - diagnosis
+  - hipaa
+  - billing
+synonyms:
+  - opd: outpatient
+  - doctor chart: medical record
+  - medicine: pharmacy
+  - scan: lab
+summary: Hospital, clinic, telehealth, patient intake, EMR/EHR, diagnostics lab, pharmacy, and clinical compliance systems.
+workflows:
+  - Patient registers -> chooses doctor/specialty -> confirms appointment slot -> visits/telehealth -> doctor records diagnosis & prescription -> pharmacy & lab billing
+  - Emergency triage -> bed/ward allocation -> nursing vitals tracking -> discharge summary export
+functional_requirements:
+  - Patient registration, demographics, and unique Patient ID lookup
+  - Doctor schedules, availability slots, and appointment queue management
+  - Electronic Medical Records (EMR) for visit notes, allergies, vitals, and diagnosis history
+  - E-prescriptions linked to pharmacy stock and dosage instructions
+  - Laboratory test orders, sample tracking, and PDF diagnostic report upload
+  - Insurance claims, itemized hospital billing, and receipt generation
+non_functional_requirements:
+  - "Performance: Instant patient chart lookup (< 400ms) during consultations"
+  - "Reliability: 99.95% uptime with automated encrypted daily backups"
+  - "Scalability: Supports peak morning OPD check-in rushes across departments"
+  - "Auditability: Immutable timestamped access logs for every medical record view/edit"
+security_requirements:
+  - Strict role-based access control (Doctors vs Receptionists vs Lab Techs vs Patients)
+  - Encryption in transit (TLS 1.3) and at rest (AES-256) for Protected Health Information (PHI)
+  - Patient consent capture for telehealth calls and record sharing
+  - Session timeout on shared nursing/reception workstations
+typical_roles:
+  - Patients
+  - Doctors / Clinicians
+  - Nurses & Triage Staff
+  - Lab Technicians & Pharmacists
+  - Hospital Administrators & Billing Desk
+required_integrations:
+  - HL7 / FHIR R4 or clinic EMR export
+  - Telehealth video SDK (if remote visits are enabled)
+  - SMS / WhatsApp appointment reminders
+  - Payment gateway or hospital insurance/TPA portal
+common_missing_specs:
+  - Which clinical privacy standard applies (HIPAA, DISHA, GDPR, or local health law)
+  - Target EMR/EHR integration vs standalone records
+  - Emergency override rules when a doctor needs urgent chart access
+common_conflicts:
+  - Allowing unauthenticated "no login" links alongside displaying private medical history
+  - Deleting old prescriptions vs legal medical record retention mandates
+dependencies:
+  - Patient Registration & Identity -> Appointment Booking -> Consultation EMR -> Prescriptions & Billing
+architecture_suggestions:
+  - Role-partitioned React web portal + tablet-friendly doctor view
+  - FastAPI backend with field-level authorization middleware & immutable audit_logs table
+  - Encrypted PostgreSQL + secure object storage (S3/bucket) for lab PDFs and scans
+testing_criteria:
+  - Given a Receptionist user, When requesting Doctor-only clinical notes API, Then access is denied (403)
+  - Given an appointment slot already booked, When a second patient books the same doctor & minute, Then double-booking is rejected
+expert_specializations:
+  - Healthcare IT & HL7/FHIR Integration Architect
+  - Clinical Data Privacy / HIPAA Compliance Specialist
+  - Hospital Workflow UI/UX Designer
+team_recommendations:
+  small_mvp:
+    label: Single Clinic / OPD Booking & Records MVP
+    roles:
+      - role: Full-Stack Developer
+        count: "1-2"
+        why: Builds patient booking, doctor queue, and basic visit summary portal.
+      - role: UI/UX Designer
+        count: "1 (part-time)"
+        why: Simplifies forms for busy reception desks and older patients.
+      - role: QA & Privacy Tester
+        count: "1 (part-time)"
+        why: Tests role boundaries so patients only see their own records.
+    tech_stack:
+      - React + TypeScript
+      - FastAPI + PostgreSQL
+      - Encrypted PDF lab/prescription export
+  standard_release:
+    label: Multi-Department Hospital / Telehealth System
+    roles:
+      - role: Frontend Developers
+        count: "2"
+        why: Separates patient self-service portal from high-speed doctor/nurse dashboards.
+      - role: Backend & Integration Engineers
+        count: "2"
+        why: Handles EMR workflows, pharmacy/lab modules, and HL7/FHIR or SMS APIs.
+      - role: Security & Healthcare Compliance Advisor
+        count: "1 (part-time)"
+        why: Reviews PHI encryption, consent logs, and audit trails.
+      - role: QA Engineer
+        count: "1"
+        why: Validates appointment concurrency, billing accuracy, and permissions.
+    tech_stack:
+      - React + TypeScript + Responsive Clinical UI
+      - FastAPI + PostgreSQL + Encrypted S3 Document Vault
+      - Role-based Audit Trail & Automated SMS Reminders
+faqs:
+  - topic: Hospital Management Core Modules
+    keywords: [hospital, clinic, modules, features, patient, doctor, pharmacy]
+    question_examples:
+      - What features does a hospital management system need?
+      - What should a clinic portal include?
+    answer: A hospital or clinic platform typically covers Patient Registration, Doctor Appointment Scheduling, Electronic Medical Records (EMR), Prescriptions & Pharmacy Inventory, Lab Test Orders/Reports, and Billing/Insurance Claims — protected by strict role permissions and audit logging.
+    simple_example: When a doctor writes a prescription after consultation, the pharmacy module receives it immediately and updates medicine stock on dispense.

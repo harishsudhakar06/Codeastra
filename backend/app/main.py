@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from app.config import get_settings
 from app.database import SessionLocal
 from app.routers import (
+    assistant,
     auth,
     briefs,
     clarifications,
@@ -86,6 +87,7 @@ app.include_router(deliverables.router, prefix=API_PREFIX)
 app.include_router(briefs.router, prefix=API_PREFIX)
 app.include_router(notifications.router, prefix=API_PREFIX)
 app.include_router(invites.router, prefix=API_PREFIX)
+app.include_router(assistant.router, prefix=API_PREFIX)
 
 FRONTEND_DIST = _resolve_frontend_dist()
 

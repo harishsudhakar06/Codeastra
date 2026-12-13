@@ -1,0 +1,74 @@
+domain: Food and Restaurant Operations
+aliases:
+  - Food & Restaurants
+  - Restaurant
+  - Food Delivery
+keywords:
+  - restaurant
+  - food
+  - menu
+  - kitchen
+  - table
+  - dine-in
+  - takeaway
+  - kot
+  - waiter
+  - recipe
+  - cafe
+  - bakery
+synonyms:
+  - dish: menu
+  - chef screen: kitchen
+summary: Restaurant POS, table reservations, digital QR menus, kitchen display (KOT), takeaway/delivery, and ingredient stock.
+workflows:
+  - Customer scans QR / orders at counter or online -> Kitchen Display System receives ticket -> Chef marks Ready -> Waiter serves / Rider picks up -> GST bill paid
+functional_requirements:
+  - Dynamic menu with modifiers (spice level, add-ons) & out-of-stock toggles
+  - Kitchen Order Ticket (KOT) queue grouped by prep station
+  - Table booking, dine-in table status, and split billing
+  - Ingredient depletion tracking and daily sales closing report
+non_functional_requirements:
+  - "Performance: Instant KOT push to kitchen screen (< 1 second) during rush hour"
+  - "Reliability: Local counter billing continues if restaurant internet blips"
+security_requirements:
+  - Staff PIN login for POS discounts/voids; owner-only margin reports
+typical_roles:
+  - Diners / Customers
+  - Waiters / Cashiers
+  - Kitchen Chefs
+  - Restaurant Manager
+required_integrations:
+  - Thermal receipt printer / KOT printer support
+  - UPI / Card POS & food aggregator webhooks (optional)
+common_missing_specs:
+  - Dine-in POS vs online delivery-only scope
+  - Thermal printer / hardware integration requirements
+common_conflicts:
+  - Uncontrolled self-service voiding vs cashier/manager PIN control
+dependencies:
+  - Menu & Modifiers -> Order Cart -> Kitchen Ticket -> Billing & Inventory Deduction
+architecture_suggestions:
+  - Tablet-friendly Kitchen Display + responsive QR web ordering
+testing_criteria:
+  - Given an item sold out at 7:30 PM, When toggled unavailable by kitchen, Then QR menu hides ordering immediately
+expert_specializations:
+  - Restaurant POS & Real-Time Kitchen Workflow Engineer
+team_recommendations:
+  small_mvp:
+    label: QR Ordering & Kitchen Queue MVP
+    roles:
+      - role: Full-Stack Developer
+        count: "1-2"
+        why: Builds mobile menu, live kitchen order board, and GST billing.
+      - role: QA Tester
+        count: "1 (part-time)"
+        why: Tests modifiers, out-of-stock toggles, and rush-hour order updates.
+    tech_stack:
+      - React + WebSocket/Polling KOT Board + FastAPI + PostgreSQL
+faqs:
+  - topic: Restaurant POS & Kitchen Queue
+    keywords: [restaurant, menu, kitchen, food, kot, table]
+    question_examples:
+      - What features does a restaurant ordering system need?
+    answer: Restaurant apps coordinate digital menus with add-ons, real-time Kitchen Order Tickets (KOT), table/takeaway queues, instant out-of-stock switches, and end-of-day GST/settlement summaries.
+    simple_example: Clicking "Paneer Tikka" marks it Ready on the kitchen screen and chimes the counter tablet for pickup.

@@ -3,6 +3,7 @@ import type {
   ActivityLog,
   AnalysisRunResponse,
   ApprovalState,
+  AssistantChatResponse,
   AuthTokenResponse,
   BulkActionResult,
   ClarificationMode,
@@ -11,12 +12,15 @@ import type {
   Deliverable,
   DemoSample,
   DomainCatalogItem,
+  ExpertAdminOut,
+  ExpertProfileOut,
   Finding,
   FindingsBulkAcceptResult,
   ForgotPasswordResponse,
   ImpactFlag,
   ImpactPreview,
   InvitePreview,
+  KnowledgeEntryOut,
   LinkStatus,
   LinkType,
   NodeType,
@@ -651,4 +655,93 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ action, notes: notes || "" }),
     }),
+
+  // Universal Local Help Assistant & Verified Expert Directory
+  assistantChat: (payload: {
+    message: string;
+    project_id?: string | null;
+    stage?: number;
+    technical_view?: boolean;
+    context_state?: Record<string, unknown>;
+  }) =>
+    request<AssistantChatResponse>("/assistant/chat", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  assistantSuggestions: (projectId?: string | null, stage?: number) => {
+    const qs = new URLSearchParams();
+    if (projectId) qs.set("project_id", projectId);
+    if (stage) qs.set("stage", String(stage));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<string[]>(`/assistant/suggestions${suffix}`);
+  },
+
+  assistantDomains: () =>
+    request<Array<{ slug: string; domain: string; summary: string; faq_count: number; roles_count: number }>>(
+      "/assistant/domains"
+    ),
+
+  listAssistantKnowledge: (domain?: string) => {
+    const qs = domain ? `?domain=${encodeURIComponent(domain)}` : "";
+    return request<KnowledgeEntryOut[]>(`/assistant/knowledge${qs}`);
+  },
+
+  addAssistantKnowledge: (payload: {
+    domain: string;
+    topic: string;
+    keywords: string[];
+    question_patterns?: string[];
+    answer_summary: string;
+    example_text?: string;
+    recommended_roles?: string[];
+  }) =>
+    request<KnowledgeEntryOut>("/assistant/knowledge", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listExperts: (params?: { domain?: string; query?: string; include_unverified?: boolean }) => {
+    const qs = new URLSearchParams();
+    if (params?.domain) qs.set("domain", params.domain);
+    if (params?.query) qs.set("query", params.query);
+    if (params?.include_unverified) qs.set("include_unverified", "true");
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<(ExpertAdminOut | ExpertProfileOut)[]>(`/assistant/experts${suffix}`);
+  },
+
+  createExpert: (payload: {
+    full_name: string;
+    phone_number: string;
+    email?: string;
+    domain: string;
+    specialization?: string;
+    location?: string;
+    experience_years?: number;
+    availability?: string;
+    bio_note?: string;
+    is_verified: boolean;
+    consent_to_list: boolean;
+  }) =>
+    request<ExpertAdminOut>("/assistant/experts", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateExpert: (
+    expertId: string,
+    payload: Partial<{
+      is_verified: boolean;
+      consent_to_list: boolean;
+      availability: string;
+      specialization: string;
+    }>
+  ) =>
+    request<ExpertAdminOut>(`/assistant/experts/${expertId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteExpert: (expertId: string) =>
+    request<void>(`/assistant/experts/${expertId}`, { method: "DELETE" }),
 };

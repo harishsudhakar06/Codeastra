@@ -1,0 +1,109 @@
+domain: Education, Schools and Colleges
+aliases:
+  - Education
+  - Education & Learning Management
+  - EdTech
+  - School
+  - College
+keywords:
+  - student
+  - teacher
+  - faculty
+  - course
+  - class
+  - exam
+  - quiz
+  - attendance
+  - grade
+  - assignment
+  - lms
+  - college
+  - school
+  - certificate
+synonyms:
+  - test: exam
+  - marks: grade
+  - instructor: teacher
+  - pupil: student
+summary: Schools, colleges, coaching institutes, Learning Management Systems (LMS), exams, attendance, and fee portals.
+workflows:
+  - Admin creates courses & batches -> Teachers upload lessons/assignments -> Students submit work & take exams -> Grades & certificates published
+  - Daily attendance marked by teacher -> Automated absentee notice sent to guardians
+functional_requirements:
+  - Student enrollment, batch management, and guardian profiles
+  - Course modules (videos, PDFs, notes) and assignment submissions
+  - Timed online quizzes/exams with auto-grading and manual rubric grading
+  - Attendance tracking, gradebooks, and downloadable report cards / certificates
+  - Tuition fee billing and scholarship tracking
+non_functional_requirements:
+  - "Performance: Simultaneous exam launch must handle full batch login smoothly"
+  - "Reliability: Auto-save student quiz answers every 15 seconds against connection drops"
+  - "Scalability: Supports multiple academic terms and archived cohorts"
+security_requirements:
+  - Student privacy (parental consent for minors where required)
+  - Exam integrity controls (time window enforcement, randomized question order)
+  - Teacher vs student vs admin RBAC isolation
+typical_roles:
+  - Students
+  - Parents / Guardians
+  - Teachers / Faculty
+  - Academic Administrators
+required_integrations:
+  - Video streaming / Live class links (Zoom, Google Meet, or cloud video)
+  - SMS / Email guardian alerts
+  - Online fee payment gateway (UPI, cards)
+common_missing_specs:
+  - Exam format (MCQ auto-graded vs long-answer faculty grading)
+  - Video hosting approach vs external class links
+  - Offline / low-bandwidth exam tolerance
+common_conflicts:
+  - Timed strict anti-cheat exams vs allowing students to reopen completed submissions freely
+dependencies:
+  - Course & Batch Setup -> Enrollment -> Attendance & Assessments -> Report Cards
+architecture_suggestions:
+  - Mobile-first React student portal + teacher grading desk
+  - PostgreSQL schema with timed exam session persistence
+testing_criteria:
+  - Given an exam timer expires, When student refreshes, Then submitted answers remain saved and answers lock cleanly
+expert_specializations:
+  - EdTech / LMS Product Architect
+  - Real-Time Assessment & Video Streaming Engineer
+team_recommendations:
+  small_mvp:
+    label: School / Coaching Portal MVP
+    roles:
+      - role: Full-Stack Developer
+        count: "1-2"
+        why: Builds course catalog, attendance, quizzes, and student dashboard.
+      - role: UI/UX Designer
+        count: "1 (part-time)"
+        why: Makes exam and mobile lesson screens simple for students and teachers.
+      - role: QA Tester
+        count: "1 (part-time)"
+        why: Verifies timer safety, grade calculations, and fee receipts.
+    tech_stack:
+      - React + Mobile-Friendly UI
+      - FastAPI + PostgreSQL
+      - PDF certificate/report-card generator
+  standard_release:
+    label: Multi-Campus University LMS & Examination Suite
+    roles:
+      - role: Frontend Engineers
+        count: "2"
+        why: Separate optimized workspaces for students, faculty, and admin controllers.
+      - role: Backend Engineers
+        count: "2"
+        why: Ensures high-concurrency exam submissions, attendance sync, and fee reconciliation.
+      - role: QA & Load Tester
+        count: "1"
+        why: Load-tests concurrent exam starts cleanly.
+    tech_stack:
+      - React + FastAPI + PostgreSQL + Redis Session Cache
+      - Object Storage for video/PDF assignments
+faqs:
+  - topic: Education & LMS Essentials
+    keywords: [lms, quiz, exam, attendance, student, teacher]
+    question_examples:
+      - What does an education or student app need?
+    answer: An education platform requires Enrollment & Batches, Lesson Content Delivery, Attendance Tracking, Timed Assessments (MCQ/written), Gradebooks, and Role Dashboards for Students, Teachers, and Admins — with exam autosave reliability.
+    simple_example: If a student loses Wi-Fi mid-quiz, autosaving every answer locally + to the server prevents lost progress.

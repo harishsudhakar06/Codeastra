@@ -1,0 +1,72 @@
+domain: Agriculture and Farm Management
+aliases:
+  - Agriculture
+  - Farm
+  - AgriTech
+keywords:
+  - agriculture
+  - farm
+  - crop
+  - harvest
+  - irrigation
+  - soil
+  - weather
+  - yield
+  - livestock
+  - mandi
+  - fertilizer
+synonyms:
+  - watering: irrigation
+  - produce: harvest
+summary: Crop planning, irrigation logs, soil/weather advisories, harvest yield traceability, and agri-supply marketplaces.
+workflows:
+  - Farmer logs plot & crop cycle -> schedules irrigation/fertilizer inputs -> records pest/weather alerts -> logs harvest batch & market sale
+functional_requirements:
+  - Farm plot mapping, crop calendar, and seasonal activity reminders
+  - Input inventory tracking (seeds, fertilizers, water logs)
+  - Harvest batch grading, lot numbers, and buyer/mandi dispatch
+  - Local language & voice/icon-friendly field entry
+non_functional_requirements:
+  - "Offline Support: Works in low-connectivity rural fields and syncs later"
+  - "Usability: Regional language support + large mobile touch controls"
+security_requirements:
+  - Farmer ownership over crop yield and pricing data
+typical_roles:
+  - Farmers / Field Workers
+  - Agronomists / Advisors
+  - Co-op / Procurement Managers
+required_integrations:
+  - Weather forecast API & soil/moisture IoT sensors (optional)
+  - SMS / WhatsApp crop alerts in local languages
+common_missing_specs:
+  - Offline sync expectations on rural 2G/3G networks
+  - Manual logging vs automated IoT sensor integration
+common_conflicts:
+  - Continuous cloud sensor streaming alongside offline non-networked farms
+dependencies:
+  - Farm Plot Setup -> Crop Cycle -> Input & Weather Logs -> Harvest Traceability
+architecture_suggestions:
+  - Offline-first Progressive Web App (PWA) with local language packs
+testing_criteria:
+  - Given offline field use, When farmer saves harvest batch, Then data persists locally and syncs cleanly once back online
+expert_specializations:
+  - AgriTech & Offline Mobile Architect
+team_recommendations:
+  small_mvp:
+    label: Farm Operations & Harvest Tracker MVP
+    roles:
+      - role: Mobile/PWA Full-Stack Developer
+        count: "1-2"
+        why: Builds lightweight offline-capable crop log forms and co-op dashboards.
+      - role: Regional UI/UX Designer
+        count: "1 (part-time)"
+        why: Creates icon-first multilingual screens usable outdoors.
+    tech_stack:
+      - Offline-capable React PWA + FastAPI + PostgreSQL
+faqs:
+  - topic: Agriculture Software Essentials
+    keywords: [agriculture, farm, crop, irrigation, harvest]
+    question_examples:
+      - What matters most in an agriculture or farm app?
+    answer: AgriTech apps succeed when they work smoothly on low-bandwidth mobile phones with offline caching, support regional languages, track crop cycles and inputs per plot, and capture traceable harvest lot numbers.
+    simple_example: Adding big icons for Irrigation, Spray, and Harvest in Tamil/Hindi/English lets field workers log updates in 10 seconds even offline.

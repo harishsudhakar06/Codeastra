@@ -1,0 +1,78 @@
+domain: Cybersecurity and Data Protection
+aliases:
+  - Cybersecurity
+  - Security
+  - Infosec
+keywords:
+  - cybersecurity
+  - security
+  - auth
+  - mfa
+  - 2fa
+  - encryption
+  - vulnerability
+  - threat
+  - pentest
+  - soc
+  - zero trust
+  - rbac
+  - audit
+  - owasp
+synonyms:
+  - hacker protection: security
+  - access control: rbac
+summary: Application security, identity/IAM, threat monitoring, encryption, audit logging, and OWASP/compliance hardening.
+workflows:
+  - Asset & threat surface mapping -> Enforce least-privilege auth & MFA -> Continuous audit logging & rate limiting -> Incident alert & session revocation
+functional_requirements:
+  - Role-based access control (RBAC) verified server-side on every endpoint
+  - Rate limiting, brute-force lockouts, and token revocation on logout/password change
+  - Centralized immutable audit logs (who accessed/modified what and when)
+  - Automated security incident alerts and vulnerability tracking
+non_functional_requirements:
+  - "Zero Trust: Server never trusts client-supplied role or ownership flags"
+  - "Cryptography: Argon2id/bcrypt password hashing, SHA-256 hashed tokens, TLS 1.3"
+security_requirements:
+  - OWASP Top 10 protections (SQLi, XSS, CSRF, broken object-level authorization)
+  - Secret management outside source code
+typical_roles:
+  - Security Analysts / SOC
+  - Administrators / IAM Leads
+  - Auditors / Compliance Officers
+required_integrations:
+  - SSO / OIDC / SAML identity providers (optional)
+  - SIEM / alert webhook logging
+common_missing_specs:
+  - Target compliance standard (SOC 2, ISO 27001, GDPR, HIPAA, PCI-DSS)
+  - Password retention, session timeout, and audit log retention period
+common_conflicts:
+  - Passwordless instant public sharing alongside strict confidential zero-trust access
+dependencies:
+  - Identity Verification -> RBAC Policy Engine -> Audit Logging -> Threat Alerts
+architecture_suggestions:
+  - Enforce authorization checks in service/middleware layers, never UI-only hiding
+testing_criteria:
+  - Given User B requests User A's resource ID, When authenticated as User B, Then API returns HTTP 403 Forbidden
+expert_specializations:
+  - Application Security (AppSec) Engineer
+  - IAM & Regulatory Compliance Specialist
+team_recommendations:
+  small_mvp:
+    label: Application Security Hardening Engagement
+    roles:
+      - role: Application Security Engineer
+        count: "1"
+        why: Audits authentication, RBAC isolation, token expiry, and input sanitization.
+      - role: Backend Security Developer
+        count: "1"
+        why: Implements MFA, audit trails, rate limits, and automated security regression tests.
+    tech_stack:
+      - FastAPI Security Dependencies + Bcrypt/JWT + Rate Limiting + Audit Logs
+faqs:
+  - topic: Essential Application Security Controls
+    keywords: [security, cybersecurity, rbac, mfa, audit, owasp, privacy]
+    question_examples:
+      - How should I secure my application?
+      - Who can help me with security requirements?
+    answer: Essential app security combines strong server-side ownership/membership checks on every API route, bcrypt/Argon2 password hashing, short-lived sessions revoked on password change, rate limiting on auth endpoints, encrypted sensitive data, and audit logging.
+    simple_example: Hiding a "Delete" button on screen is not security; the server itself must reject any delete request from a user who is not the project owner.

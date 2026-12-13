@@ -1,0 +1,88 @@
+domain: Manufacturing and Industrial Operations
+aliases:
+  - Manufacturing
+  - Industrial
+  - Factory
+keywords:
+  - manufacturing
+  - factory
+  - plant
+  - machine
+  - sensor
+  - telemetry
+  - production
+  - quality
+  - oee
+  - maintenance
+  - downtime
+  - batch
+  - assembly
+  - plc
+synonyms:
+  - shop floor: plant
+  - defect: quality
+  - breakdown: downtime
+summary: Factory production scheduling, quality control inspections, equipment telemetry, downtime alerts, and bill of materials tracking.
+workflows:
+  - Work order planned -> Raw materials issued -> Production batch tracked -> Quality inspection pass/reject -> Finished goods logged
+  - Machine sensor threshold breached -> Shift supervisor alerted -> Maintenance work order logged
+functional_requirements:
+  - Production work orders, shift planning, and batch traceability
+  - Equipment telemetry ingestion (temperature, vibration, cycle count, status)
+  - Configurable threshold alerts and downtime reason codes
+  - Quality control checklists, defect logging, and corrective actions
+non_functional_requirements:
+  - "Performance: Real-time floor wallboard updates within seconds"
+  - "Reliability: Local edge buffering if plant Wi-Fi drops temporarily"
+  - "Scalability: Handles high-frequency sensor streams across production lines"
+security_requirements:
+  - Isolate plant OT network telemetry from public internet using secure gateways
+  - Signed maintenance sign-offs and shift audit logs
+typical_roles:
+  - Machine / Plant Operators
+  - Shift Supervisors
+  - Quality Control Inspectors
+  - Maintenance Engineers
+  - Plant Managers
+required_integrations:
+  - PLC / OPC-UA / MQTT telemetry bridge or manual shift entry
+  - ERP / Inventory raw material sync
+  - SMS / Wallboard / Escalation alarm channels
+common_missing_specs:
+  - Exact machines/sensors monitored and polling intervals
+  - Threshold conditions defining "something went wrong" and escalation SLA
+  - Shift hours and on-premise vs cloud plant network constraints
+common_conflicts:
+  - Real-time remote cloud monitoring alongside air-gapped offline-only factory network
+dependencies:
+  - Machine Registry & Threshold Rules -> Telemetry Ingestion -> Alert Escalation -> Maintenance Ticket
+architecture_suggestions:
+  - Lightweight MQTT/REST ingestion gateway + time-series optimized telemetry tables in PostgreSQL
+  - High-contrast wallboard dashboard for factory floor visibility
+testing_criteria:
+  - Given temperature stays above threshold for 60s, When threshold triggers, Then alert fires once and routes to the active shift supervisor
+expert_specializations:
+  - Industrial IoT & SCADA/OPC-UA Integration Engineer
+  - Plant Operations Systems Architect
+team_recommendations:
+  small_mvp:
+    label: Production & Downtime Tracker MVP
+    roles:
+      - role: Full-Stack Developer
+        count: "1-2"
+        why: Builds shift logs, downtime tracking, QC checklists, and supervisor wallboard.
+      - role: Industrial Integration / IoT Engineer
+        count: "1 (part-time)"
+        why: Connects PLC/sensor feeds via MQTT/OPC-UA safely.
+      - role: QA Tester
+        count: "1 (part-time)"
+        why: Tests threshold alert firing and offline buffering.
+    tech_stack:
+      - React Wallboard + FastAPI + PostgreSQL / TimescaleDB
+faqs:
+  - topic: Manufacturing Monitoring & OEE
+    keywords: [production, machine, sensor, alert, downtime, oee, factory]
+    question_examples:
+      - What does a production monitoring system need?
+    answer: Production monitoring needs a clear Machine & Sensor Registry, Threshold/Anomaly Rules, Shift & Downtime Reason Logging, Quality Inspection Checklists, and Escalation Alerts (SMS/wallboard) — plus clarity on PLC/MQTT connectivity vs manual entry.
+    simple_example: If Press #4 vibration exceeds 8 mm/s for 30 seconds, the system flashes the floor wallboard and opens a maintenance ticket automatically.

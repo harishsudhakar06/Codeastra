@@ -1,0 +1,105 @@
+domain: Retail and E-commerce
+aliases:
+  - Retail
+  - E-Commerce & Marketplace
+  - Retail & Bookstore E-Commerce
+  - Store
+  - Shop
+keywords:
+  - shop
+  - store
+  - ecommerce
+  - e-commerce
+  - product
+  - catalog
+  - catalogue
+  - cart
+  - checkout
+  - order
+  - inventory
+  - stock
+  - refund
+  - discount
+  - wholesale
+synonyms:
+  - items: products
+  - basket: cart
+  - returns: refund
+summary: Online storefronts, B2B wholesale portals, catalogue management, checkout, inventory control, and returns/refunds.
+workflows:
+  - Browse catalogue & filter -> add to cart -> checkout & payment/COD -> order confirmation -> packing & dispatch -> returns/refunds if needed
+functional_requirements:
+  - Product catalogue with categories, variants, pricing, and search/filters
+  - Shopping cart, promo codes, tax/GST calculation, and checkout
+  - Inventory & SKU stock deduction with low-stock threshold alerts
+  - Order tracking, invoices, and cancellation/refund workflows
+non_functional_requirements:
+  - "Performance: Fast catalogue search and image loading (< 300ms filter response)"
+  - "Reliability: Atomic stock reservation prevents overselling the last unit in stock"
+  - "Scalability: Handles festival or flash-sale traffic spikes gracefully"
+security_requirements:
+  - Never store raw card numbers (use tokenized Stripe/Razorpay checkout)
+  - Verify webhook signatures before marking orders Paid
+  - Separate customer order views from admin inventory/pricing controls
+typical_roles:
+  - Shoppers / Customers
+  - Store Administrators
+  - Inventory / Warehouse Staff
+required_integrations:
+  - Payment gateway (Stripe, Razorpay, UPI, PayPal) or Cash on Delivery
+  - Shipping / courier tracking APIs
+  - Email/SMS order confirmation & invoice PDF
+common_missing_specs:
+  - Inventory reservation rule (deduct on cart add vs payment confirm)
+  - Cancellation window and partial refund rules
+  - Catalogue size and bulk CSV upload needs
+common_conflicts:
+  - Saying "cash only / no online payment" while including online card checkout
+dependencies:
+  - Catalogue & Stock -> Cart & Checkout -> Payment Confirmation -> Dispatch & Invoice
+architecture_suggestions:
+  - SEO-friendly React storefront + admin inventory portal
+  - PostgreSQL row-level locking on SKU stock during checkout
+testing_criteria:
+  - Given 1 item left in stock, When 2 shoppers check out simultaneously, Then only 1 order succeeds and the other sees out-of-stock cleanly
+expert_specializations:
+  - E-Commerce & Payment Systems Architect
+  - Conversion UI/UX Designer
+team_recommendations:
+  small_mvp:
+    label: Storefront & Ordering MVP
+    roles:
+      - role: Full-Stack Developer
+        count: "1-2"
+        why: Builds catalogue, cart, payment/COD checkout, and admin order list.
+      - role: UI/UX Designer
+        count: "1 (part-time)"
+        why: Optimizes mobile product cards and checkout conversion.
+      - role: QA Tester
+        count: "1 (part-time)"
+        why: Verifies totals, taxes, stock updates, and payment callbacks.
+    tech_stack:
+      - React + TypeScript
+      - FastAPI + PostgreSQL + Stripe/Razorpay Checkout
+  standard_release:
+    label: Multi-Warehouse Retail / B2B Wholesale Portal
+    roles:
+      - role: Frontend Engineers
+        count: "2"
+        why: Delivers fast customer filtering plus rich wholesale pricing/admin desks.
+      - role: Backend Engineers
+        count: "2"
+        why: Manages tiered pricing, GST invoices, stock concurrency, and courier webhooks.
+      - role: QA Engineer
+        count: "1"
+        why: Tests refunds, tax rules, and peak concurrent checkouts.
+    tech_stack:
+      - React + Redis Catalog Cache + FastAPI + PostgreSQL
+faqs:
+  - topic: Retail Inventory & Refunds
+    keywords: [inventory, stock, overselling, refund, cancellation, cart, ecommerce]
+    question_examples:
+      - How do I prevent overselling in an online store?
+      - What is missing in my shopping site idea?
+    answer: Online stores need explicit rules for WHEN stock is deducted (at confirmed checkout using atomic database transactions), clear cancellation & refund cutoffs, GST/tax breakdown on invoices, and payment reconciliation so webhooks never double-charge or drop orders.
+    simple_example: Deducting stock with a database transaction during final payment confirmation stops two buyers from buying the last unit at the exact same second.

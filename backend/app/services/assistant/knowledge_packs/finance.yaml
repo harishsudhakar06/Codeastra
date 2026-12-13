@@ -1,0 +1,91 @@
+domain: Banking and Financial Services
+aliases:
+  - FinTech & Payments
+  - Finance
+  - Banking
+keywords:
+  - bank
+  - banking
+  - finance
+  - financial
+  - payment
+  - transaction
+  - wallet
+  - ledger
+  - kyc
+  - aml
+  - loan
+  - payout
+  - reconciliation
+  - pci
+  - fraud
+synonyms:
+  - money transfer: transaction
+  - id check: kyc
+  - accounting book: ledger
+summary: Digital banking, lending, merchant payouts, KYC/AML compliance, double-entry ledgers, and fraud controls.
+workflows:
+  - Customer onboarding & KYC verification -> Account/Wallet activation -> Initiated transfer/payout -> Dual-control review (if above threshold) -> Immutable ledger settlement & reconciliation
+functional_requirements:
+  - KYC / identity document verification and approval queue
+  - Double-entry immutable ledger for credits, debits, fees, and settlements
+  - Idempotent transfer / payout APIs preventing duplicate charges
+  - Automated bank reconciliation and dispute/refund handling
+non_functional_requirements:
+  - "Consistency: Strict ACID transactions with zero floating-point rounding drift (integer minor units / Decimal)"
+  - "Performance: Instant balance read (< 200ms) and asynchronous settlement notifications"
+  - "Reliability: 99.99% availability target with point-in-time recovery"
+security_requirements:
+  - Multi-factor authentication (2FA/MFA) for transfers and high-value refunds
+  - PCI-DSS compliance if touching cardholder data; tokenized payment gateways
+  - Encrypted PII at rest + immutable compliance audit trails for AML review
+  - Dual-control maker-checker approval on refunds/payouts above threshold
+typical_roles:
+  - Account Holders / Customers
+  - Compliance / KYC Officers
+  - Operations / Maker-Checker Approvers
+  - Finance Auditors
+required_integrations:
+  - Payment gateway / Banking rail (Stripe Connect, Razorpay, ACH, UPI, SWIFT)
+  - KYC / Identity verification provider
+  - 2FA / OTP SMS or Authenticator service
+common_missing_specs:
+  - Maker-checker approval threshold amounts
+  - Settlement cycle and failed-payout retry policy
+  - Supported currencies and regulatory jurisdiction (PCI-DSS, RBI, GDPR)
+common_conflicts:
+  - Instant unauthenticated transfers vs KYC/AML fraud verification requirements
+dependencies:
+  - KYC Approval -> Account Wallet -> Idempotent Ledger -> Payout & Reconciliation
+architecture_suggestions:
+  - Append-only double-entry ledger tables in PostgreSQL with idempotency keys
+  - Dedicated audit log store separated from mutable user settings
+testing_criteria:
+  - Given an identical payout request sent twice concurrently with the same idempotency key, Then only one ledger debit occurs
+expert_specializations:
+  - Financial Systems & Cybersecurity Architect
+  - Banking Compliance & PCI-DSS Specialist
+team_recommendations:
+  small_mvp:
+    label: FinTech Payout / Wallet MVP
+    roles:
+      - role: Senior Backend & Payments Engineer
+        count: "1-2"
+        why: Designs idempotent ledgers, webhook verification, and transaction safety.
+      - role: Frontend Developer
+        count: "1"
+        why: Builds customer account screens and maker-checker approval queues.
+      - role: Application Security Specialist
+        count: "1 (part-time)"
+        why: Reviews authentication, MFA, encryption, and PCI boundaries.
+    tech_stack:
+      - FastAPI + PostgreSQL (Numeric/Decimal precision)
+      - Stripe / Razorpay + MFA + Immutable Audit Tables
+faqs:
+  - topic: Banking Security & Compliance
+    keywords: [security, banking, financial, compliance, kyc, fraud, ledger]
+    question_examples:
+      - I am confused about security requirements for a banking app
+      - How do financial systems protect transactions?
+    answer: Financial applications rely on Multi-Factor Authentication (MFA), strict role segregation (maker-checker dual approval for large payouts), encrypted sensitive identity fields (KYC/PII), idempotent ledger entries so retries never double-debit money, and tamper-evident audit logs.
+    simple_example: Requiring one staff member to initiate a refund and a second supervisor to approve it above ₹50,000 prevents single-account fraud.
