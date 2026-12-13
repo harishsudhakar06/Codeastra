@@ -15,6 +15,7 @@ from app.schemas.auth import (
     UserResponse,
 )
 from app.services.auth_service import AuthService
+from app.services.seed_service import seed_demo_data
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -27,6 +28,15 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> AuthTok
 @router.post("/login", response_model=AuthTokenResponse, dependencies=[Depends(rate_limit("login", 20, 60))])
 def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthTokenResponse:
     return AuthService.login(db, payload)
+
+
+@router.post("/demo-login", response_model=AuthTokenResponse, dependencies=[Depends(rate_limit("login", 20, 60))])
+def demo_login(db: Session = Depends(get_db)) -> AuthTokenResponse:
+    seed_demo_data(db)
+    demo_user = db.query(User).filter(User.email == "client@clarityflow.demo").first()
+    if not demo_user:
+        return AuthService.login(db, LoginRequest(email="client@clarityflow.demo", password="ClarityDemo123!"))
+    return AuthService._issue_session_token(db, demo_user)
 
 
 @router.post("/logout")

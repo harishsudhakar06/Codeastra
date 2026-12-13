@@ -16,7 +16,7 @@ from app.models.user import User
 
 
 def seed_demo_data(db: Session) -> None:
-    if db.query(User).count() > 0:
+    if db.query(User).filter(User.email == "client@clarityflow.demo").first():
         return
 
     client_user = User(
@@ -27,15 +27,20 @@ def seed_demo_data(db: Session) -> None:
         organization="Northstar Health",
         job_title="VP of Product",
     )
-    team_user = User(
-        email="team@clarityflow.demo",
-        full_name="Alex Rivera",
-        password_hash=hash_password("ClarityDemo123!"),
-        role="team",
-        organization="ClarityFlow Solutions",
-        job_title="Lead Solutions Architect",
-    )
-    db.add_all([client_user, team_user])
+    existing_team = db.query(User).filter(User.email == "team@clarityflow.demo").first()
+    if existing_team:
+        team_user = existing_team
+        db.add(client_user)
+    else:
+        team_user = User(
+            email="team@clarityflow.demo",
+            full_name="Alex Rivera",
+            password_hash=hash_password("ClarityDemo123!"),
+            role="team",
+            organization="ClarityFlow Solutions",
+            job_title="Lead Solutions Architect",
+        )
+        db.add_all([client_user, team_user])
     db.flush()
 
     # ------------------------------------------------------------------

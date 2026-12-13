@@ -105,6 +105,7 @@ class ProjectCreate(BaseModel):
     subdomain: str = Field(default="", max_length=120)
     secondary_domains: list[str] = Field(default_factory=list)
     custom_domain: str = Field(default="", max_length=120)
+    project_type: str = Field(default="", max_length=120)
     summary: str = Field(default="", max_length=2000)
 
 
@@ -115,6 +116,7 @@ class ProjectUpdate(BaseModel):
     subdomain: str | None = Field(default=None, max_length=120)
     secondary_domains: list[str] | None = None
     custom_domain: str | None = Field(default=None, max_length=120)
+    project_type: str | None = Field(default=None, max_length=120)
     summary: str | None = Field(default=None, max_length=2000)
     status: ProjectStatus | None = None
     expected_version: int | None = None

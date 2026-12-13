@@ -6,6 +6,7 @@ interface AuthContextValue {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<User>;
+  demoLogin: () => Promise<User>;
   register: (payload: {
     email: string;
     full_name: string;
@@ -53,6 +54,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return res.user;
   }, []);
 
+  const demoLogin = useCallback(async () => {
+    localStorage.removeItem("clarityflow_active_project");
+    const res = await api.demoLogin();
+    setStoredToken(res.access_token);
+    setUser(res.user);
+    return res.user;
+  }, []);
+
   const register = useCallback(
     async (payload: {
       email: string;
@@ -85,7 +94,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, login, demoLogin, register, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

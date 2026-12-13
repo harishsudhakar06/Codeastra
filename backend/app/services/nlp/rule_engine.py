@@ -320,7 +320,7 @@ class RuleEngine:
                             category=self._map_question_category(category),
                             priority="high" if priority in {"critical", "high"} else "medium",
                             reason=" ".join(reasons),
-                            options=self._options_for_ambiguity(ambiguous_hits[0], category),
+                            options=self._options_for_ambiguity(ambiguous_hits[0], category, f"{item['title']} {desc}"),
                             linked_temp_id=temp_id,
                             linked_temp_ids=[temp_id],
                         )
@@ -707,6 +707,55 @@ class RuleEngine:
                             priority_rationale="System-proposed domain recommendation; not client-confirmed.",
                         )
                     )
+
+        # Ensure Non-Functional quality baselines (Performance, Reliability, Scalability) are surfaced
+        is_asset_only = any(k in lowered for k in ("logo only", "logo design", "poster design")) and not any(
+            k in lowered for k in ("website", "app", "portal", "system", "platform", "software")
+        )
+        if not is_asset_only and requirements:
+            has_perf = any(
+                any(kw in f"{r.title} {r.description}".lower() for kw in ("performance", "latency", "response time", "fast"))
+                for r in requirements
+            )
+            has_rel = any(
+                any(kw in f"{r.title} {r.description}".lower() for kw in ("reliability", "uptime", "backup", "scalab", "concurrent"))
+                for r in requirements
+            )
+            nfr_defaults = []
+            if not has_perf:
+                nfr_defaults.append(
+                    (
+                        "Non-Functional: Performance & Page Speed",
+                        "Pages and core API endpoints should respond quickly (target < 500ms API response) under everyday user load.",
+                        "Non-functional performance quality baseline.",
+                    )
+                )
+            if not has_rel:
+                nfr_defaults.append(
+                    (
+                        "Non-Functional: Reliability, Backups & Scalability",
+                        "Target high availability (99.9% uptime) with automated daily backups and ability to scale smoothly as users grow.",
+                        "Non-functional reliability and scalability baseline.",
+                    )
+                )
+            for idx_nfr, (nfr_title, nfr_desc, nfr_rat) in enumerate(nfr_defaults, start=1):
+                requirements.append(
+                    ExtractedRequirement(
+                        temp_id=f"tmp-nfr-sug-{idx_nfr}",
+                        title=nfr_title,
+                        description=nfr_desc,
+                        category="non_functional",
+                        priority="medium",
+                        status="suggested",
+                        source="system_suggested",
+                        rationale=f"System suggestion (Non-Functional): {nfr_rat}",
+                        confidence=0.74,
+                        requirement_type="non_functional",
+                        provenance="suggested",
+                        approval_status="suggested",
+                        priority_rationale="Recommended non-functional quality target; awaiting client confirmation.",
+                    )
+                )
 
         # 5. Evidence-supported risk identification (separate from conflicts & unresolved decisions!)
         identified_risks = self._identify_evidence_risks(
@@ -1442,11 +1491,19 @@ class RuleEngine:
                 "uptime",
                 "sla",
                 "scalable",
+                "scalability",
+                "reliable",
+                "reliability",
+                "availability",
+                "failover",
                 "fast",
                 "performance",
+                "throughput",
+                "response time",
                 "concurrent",
                 "backup",
                 "responsive",
+                "usability",
                 "accessibility",
                 "wcag",
                 "minute",
@@ -1552,18 +1609,63 @@ class RuleEngine:
         return f"Regarding \"{title}\": can you define measurable criteria for {', '.join(hits)}?"
 
     @staticmethod
-    def _options_for_ambiguity(term: str, category: str) -> list[str]:
-        if term in {"modern", "attractive", "professional"}:
+    def _options_for_ambiguity(term: str, category: str, req_text: str = "") -> list[str]:
+        low = f"{term} {req_text}".lower()
+        if term in {"modern", "attractive", "professional"} or any(
+            k in low for k in ("logo", "brand", "poster", "theme", "design", "ui", "layout", "color", "font")
+        ):
             return [
-                "Minimal & clean editorial style",
-                "Corporate / professional style",
-                "Vibrant & colourful visual direction",
+                "Minimal & clean modern layout (light surfaces + single accent colour)",
+                "Corporate / executive branding with full style guidelines",
+                "Vibrant & visual-first creative direction with print/web variants",
             ]
-        if term in {"fast", "scalable"}:
+        if any(k in low for k in ("pay", "payment", "checkout", "invoice", "billing", "fee", "price", "refund")):
             return [
-                "Standard web (< 500ms API p95, up to 1,000 concurrent users)",
-                "High-throughput (< 200ms API p95, 10,000+ concurrent users)",
-                "Internal scale (< 100 concurrent users)",
+                "Online checkout (cards, UPI & wallets) with automated receipts",
+                "Pay at counter / cash-on-delivery with manual invoice",
+                "Support both online card/UPI checkout and pay-later invoices",
+            ]
+        if any(k in low for k in ("book", "booking", "appointment", "calendar", "schedule", "slot")):
+            return [
+                "Live self-service calendar time-slot picker + instant confirmation",
+                "Submit booking request first, confirmed manually by staff",
+                "Recurring weekly/monthly appointments with reminder alerts",
+            ]
+        if any(k in low for k in ("alert", "notify", "notification", "sms", "email", "reminder", "escalat")):
+            return [
+                "Instant SMS, email, and in-app alerts on status updates",
+                "Email confirmation and daily summary digest only",
+                "Escalate urgent alerts automatically if unacknowledged for 15 min",
+            ]
+        if any(k in low for k in ("inventory", "stock", "sku", "catalog", "product", "warehouse", "order")):
+            return [
+                "Live stock count auto-deducted on orders + low-stock alerts",
+                "Catalogue browsing & filter sidebar with manual stock edits",
+                "Barcode/QR scan intake plus CSV bulk import/export",
+            ]
+        if any(k in low for k in ("report", "analytics", "dashboard", "export", "chart", "metric")):
+            return [
+                "Interactive charts + downloadable PDF and CSV/Excel reports",
+                "Weekly scheduled summary report sent to managers",
+                "Filterable audit trail and exportable activity table",
+            ]
+        if any(k in low for k in ("login", "auth", "role", "rbac", "permission", "account", "patient", "student")):
+            return [
+                "Email & password login with distinct role permissions",
+                "OTP / mobile verification for end users + admin staff portal",
+                "Single Sign-On (SSO) with multi-factor authentication (2FA)",
+            ]
+        if any(k in low for k in ("integrat", "api", "webhook", "sync", "emr", "ehr", "erp")):
+            return [
+                "Real-time two-way REST API / webhook synchronization",
+                "Scheduled hourly or daily CSV/JSON batch sync",
+                "Keep standalone for Release 1 and connect APIs in Phase 2",
+            ]
+        if term in {"fast", "scalable"} or any(k in low for k in ("performance", "speed", "latency", "uptime", "reliable", "backup")):
+            return [
+                "Standard web (< 500ms API response, 99.5% uptime, daily backups)",
+                "High performance (< 200ms API, 99.9% SLA, auto-scaling)",
+                "Internal team speed (< 100 concurrent users, standard backups)",
             ]
         if term in {"soon", "asap", "tbd", "quickly", "urgently"}:
             return [
@@ -1571,10 +1673,29 @@ class RuleEngine:
                 "4–6 weeks (MVP release)",
                 "8–12 weeks (Full Release 1)",
             ]
+        if term in {"ai-powered", "smart"}:
+            return [
+                "AI suggests drafts, user reviews and approves before saving",
+                "Deterministic rules & automated alerts with human override",
+                "Manual control only (no AI automation needed right now)",
+            ]
+        if category == "security_compliance":
+            return [
+                "Enforce encryption in transit/at rest + role audit logging",
+                "Standard password hashing + HTTPS with daily encrypted backups",
+                "Strict compliance review (HIPAA/GDPR/PCI) with access expiry",
+            ]
+        if category == "non_functional":
+            return [
+                "Prioritize reliability & daily backups over raw throughput",
+                "Prioritize fast response (< 300ms) and mobile responsiveness",
+                "Support horizontal scaling for seasonal traffic spikes",
+            ]
+        clean_title = req_text.strip().rstrip(".")[:55] or "this workflow"
         return [
-            "Define strict MVP acceptance criteria now",
-            "Keep minimal baseline for Phase 1 and revisit in Phase 2",
-            "Provide custom specification in notes",
+            f"Include full end-to-end '{clean_title}' flow in Release 1",
+            f"Launch simplified view-and-submit version of '{clean_title}' first",
+            f"Make '{clean_title}' admin-only before opening to customers",
         ]
 
     def _detect_missing_dimensions(

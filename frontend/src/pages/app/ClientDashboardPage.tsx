@@ -138,6 +138,41 @@ export function ClientDashboardPage() {
         </div>
       </div>
 
+      {/* Ask user right after login what type of requirement / deliverable they want to scope */}
+      <div
+        className="card card-compact"
+        style={{
+          marginBottom: 18,
+          background: "var(--bg-page)",
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
+        }}
+      >
+        <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--text-primary)" }}>
+          What type of requirement are you starting today?
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          {[
+            { label: "Website / Web App", type: "Website / Web App" },
+            { label: "Mobile App", type: "Mobile App" },
+            { label: "Logo & Brand Design", type: "Logo & Brand Identity" },
+            { label: "Software / ERP", type: "Software & Automation" },
+            { label: "Custom Idea", type: "Custom Solution" },
+          ].map((item) => (
+            <Link
+              key={item.type}
+              to={`/app/projects/new?type=${encodeURIComponent(item.type)}`}
+              className="btn btn-secondary btn-sm"
+            >
+              {item.label}
+            </Link>
+          ))}
+        </div>
+      </div>
+
       {resumeProject && (
         <div
           className="card"
@@ -427,7 +462,7 @@ export function ClientDashboardPage() {
           }}
         >
           <div
-            className="card"
+            className="card cf-modal-card"
             onClick={(e) => e.stopPropagation()}
             style={{
               width: "100%",

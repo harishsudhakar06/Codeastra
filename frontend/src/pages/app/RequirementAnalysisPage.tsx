@@ -841,14 +841,7 @@ export function RequirementAnalysisPage() {
     <div>
       <div className="page-header">
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <h1 className="page-title">{project.title}</h1>
-            <ProjectStatusBadge status={project.status} />
-          </div>
-          <p className="page-subtitle">
-            {translateDomain(project.domain)} · {project.requirements.length} {t("analysisPageSubtitle")} ·{" "}
-            {project.pending_questions_count} {t("analysisPendingClarif")}
-          </p>
+          <h1 className="page-title">{project.title}</h1>
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -927,10 +920,47 @@ export function RequirementAnalysisPage() {
             {t("anaReviewStep")} {analysisStep} {t("ofWord")} {(technicalView || !isOwner) ? 4 : 3}
           </span>
         </div>
-        <div style={{ marginTop: 8, fontSize: "0.78rem", color: technicalView || !isOwner ? "var(--accent)" : "var(--text-muted)", fontWeight: 600 }}>
-          {technicalView || !isOwner ? t("anaTechBanner") : t("anaCustBanner")}
-        </div>
+        {(technicalView || !isOwner) && (
+          <div style={{ marginTop: 8, fontSize: "0.78rem", color: "var(--accent)", fontWeight: 600 }}>
+            {t("anaTechBanner")}
+          </div>
+        )}
       </div>
+
+      {/* Functional vs Non-Functional Breakdown (Performance, Reliability, Scalability, Security) */}
+      {(() => {
+        const funcCount = project.requirements.filter((r) => r.category === "functional" || r.category === "user_role" || r.category === "integration").length;
+        const nfrReqs = project.requirements.filter((r) => r.category === "non_functional" || r.category === "security_compliance");
+        const hasPerf = nfrReqs.some((r) => /(performance|fast|latency|speed|response)/i.test(`${r.title} ${r.description}`));
+        const hasRel = nfrReqs.some((r) => /(reliab|uptime|backup|recovery|availab)/i.test(`${r.title} ${r.description}`));
+        const hasScale = nfrReqs.some((r) => /(scal|concurrent|load|traffic|growth)/i.test(`${r.title} ${r.description}`));
+        const hasSec = nfrReqs.some((r) => r.category === "security_compliance" || /(secur|auth|encrypt|privacy)/i.test(`${r.title} ${r.description}`));
+        return (
+          <div
+            className="card card-compact"
+            style={{
+              marginBottom: 16,
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 10,
+              background: "var(--bg-page)",
+            }}
+          >
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <span className="badge badge-confirmed">Functional: {funcCount}</span>
+              <span className="badge badge-client_selected">Non-Functional: {nfrReqs.length}</span>
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: "0.78rem" }}>
+              <span className={`badge ${hasPerf ? "badge-confirmed" : "badge-neutral"}`}>Performance</span>
+              <span className={`badge ${hasRel ? "badge-confirmed" : "badge-neutral"}`}>Reliability</span>
+              <span className={`badge ${hasScale ? "badge-confirmed" : "badge-neutral"}`}>Scalability</span>
+              <span className={`badge ${hasSec ? "badge-confirmed" : "badge-neutral"}`}>Security &amp; Privacy</span>
+            </div>
+          </div>
+        );
+      })()}
 
       {error && (
         <div

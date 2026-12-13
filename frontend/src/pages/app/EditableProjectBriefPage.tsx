@@ -121,15 +121,34 @@ export function EditableProjectBriefPage() {
 
   const autosaveTimerRef = useRef<number | null>(null);
 
+  const dedupLines = (text: string): string => {
+    if (!text) return "";
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const line of text.split("\n")) {
+      const norm = line
+        .replace(/^- \[(?:REQ-\d+\s*\|\s*)?[A-Z_]+(?:\s*\|\s*[^\]]+)?\]\s*/i, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toLowerCase();
+      if (line.trim().startsWith("- ") && norm) {
+        if (seen.has(norm)) continue;
+        seen.add(norm);
+      }
+      out.push(line);
+    }
+    return out.join("\n");
+  };
+
   const extractForm = (brief: ProjectBrief | null): Record<string, string> => {
     if (!brief) return {};
     return {
       executive_summary: brief.executive_summary,
       project_context: brief.project_context,
-      confirmed_scope: brief.confirmed_scope,
-      open_questions_summary: brief.open_questions_summary,
-      risks_and_conflicts: brief.risks_and_conflicts,
-      deliverables_summary: brief.deliverables_summary,
+      confirmed_scope: dedupLines(brief.confirmed_scope),
+      open_questions_summary: dedupLines(brief.open_questions_summary),
+      risks_and_conflicts: dedupLines(brief.risks_and_conflicts),
+      deliverables_summary: dedupLines(brief.deliverables_summary),
       timeline_and_budget: brief.timeline_and_budget,
       next_steps: brief.next_steps,
     };

@@ -737,3 +737,73 @@ def test_requirement_edit_validation_and_zero_notifications(client: TestClient) 
     dash_res = client.get("/api/v1/dashboard/client", headers=headers)
     assert dash_res.status_code == 200
     assert dash_res.json()["unread_notifications"] == 0
+
+
+def test_demo_login_project_type_nfrs_specific_options_and_brief_dedup(client: TestClient) -> None:
+    # 1. Demo login works cleanly even when DB already contains prior users
+    _register_and_auth(client, "preexisting@example.com", "Preexisting User")
+    demo_res = client.post("/api/v1/auth/demo-login")
+    assert demo_res.status_code == 200
+    assert demo_res.json()["user"]["email"] == "client@clarityflow.demo"
+    demo_headers = {"Authorization": f"Bearer {demo_res.json()['access_token']}"}
+
+    # 2. Project type selection persists cleanly + Non-Functional Requirements & specific options
+    proj_res = client.post(
+        "/api/v1/projects",
+        headers=demo_headers,
+        json={
+            "title": "Booking & Analytics Web Portal",
+            "domain": "Retail and E-commerce",
+            "project_type": "Website / Web App",
+        },
+    )
+    assert proj_res.status_code == 201
+    pid = proj_res.json()["id"]
+    assert proj_res.json()["detected_context"].get("project_type") == "Website / Web App"
+
+    client.post(
+        f"/api/v1/projects/{pid}/requests",
+        headers=demo_headers,
+        json={
+            "raw_text": (
+                "Customers book appointments and pay with fast checkout.\n"
+                "Staff manage store inventory and alerts.\n"
+            ),
+            "budget_range": "¥1,200,000 (JPY)",
+        },
+    )
+    detail = client.get(f"/api/v1/projects/{pid}", headers=demo_headers).json()
+    assert detail["detected_context"].get("project_type") == "Website / Web App"
+    nfr_reqs = [r for r in detail["requirements"] if r["category"] == "non_functional"]
+    assert len(nfr_reqs) >= 1
+    for q in detail["clarifications"]:
+        for opt in q.get("options", []):
+            assert "Define strict MVP acceptance criteria now" not in opt
+
+    # 3. Duplicate requirement text is deduplicated cleanly inside Step 5 Brief sections
+    client.post(
+        f"/api/v1/projects/{pid}/requirements",
+        headers=demo_headers,
+        json={
+            "title": "Customer Order Tracking",
+            "description": "Customers view live status of submitted orders.",
+            "category": "functional",
+            "status": "confirmed",
+        },
+    )
+    client.post(
+        f"/api/v1/projects/{pid}/requirements",
+        headers=demo_headers,
+        json={
+            "title": "Customer Order Tracking",
+            "description": "Customers view live status of submitted orders.",
+            "category": "functional",
+            "status": "confirmed",
+        },
+    )
+    brief_res = client.get(f"/api/v1/projects/{pid}/brief", headers=demo_headers).json()
+    scope_lines = [
+        ln for ln in brief_res["confirmed_scope"].splitlines() if "Customer Order Tracking" in ln
+    ]
+    assert len(scope_lines) == 1
+    assert "Tools & Materials" in brief_res["timeline_and_budget"]

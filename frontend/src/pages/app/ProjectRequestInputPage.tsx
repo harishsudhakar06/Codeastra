@@ -19,6 +19,99 @@ const CURRENCY_OPTIONS = [
   { code: "OTHER", symbol: "", label: "Other Currency" },
 ] as const;
 
+const BUDGET_PRESETS_BY_CURRENCY: Record<string, Array<{ tier: "starter" | "standard" | "growth" | "enterprise"; label: string }>> = {
+  USD: [
+    { tier: "starter", label: "Under $5,000 (Lean MVP)" },
+    { tier: "standard", label: "$5,000 – $20,000 (Standard)" },
+    { tier: "growth", label: "$20,000 – $75,000 (Growth)" },
+    { tier: "enterprise", label: "$75,000+ (Enterprise)" },
+  ],
+  INR: [
+    { tier: "starter", label: "Under ₹1,00,000 (Starter)" },
+    { tier: "standard", label: "₹1,00,000 – ₹4,00,000 (Standard)" },
+    { tier: "growth", label: "₹4,00,000 – ₹15,00,000 (Growth)" },
+    { tier: "enterprise", label: "₹15,00,000+ (Enterprise)" },
+  ],
+  JPY: [
+    { tier: "starter", label: "Under ¥500,000 (Starter)" },
+    { tier: "standard", label: "¥500,000 – ¥2,500,000 (Standard)" },
+    { tier: "growth", label: "¥2,500,000 – ¥8,000,000 (Growth)" },
+    { tier: "enterprise", label: "¥8,000,000+ (Enterprise)" },
+  ],
+  EUR: [
+    { tier: "starter", label: "Under €5,000 (Lean MVP)" },
+    { tier: "standard", label: "€5,000 – €20,000 (Standard)" },
+    { tier: "growth", label: "€20,000 – €70,000 (Growth)" },
+    { tier: "enterprise", label: "€70,000+ (Enterprise)" },
+  ],
+  GBP: [
+    { tier: "starter", label: "Under £4,000 (Lean MVP)" },
+    { tier: "standard", label: "£4,000 – £18,000 (Standard)" },
+    { tier: "growth", label: "£18,000 – £60,000 (Growth)" },
+    { tier: "enterprise", label: "£60,000+ (Enterprise)" },
+  ],
+};
+
+function getPresetsForCurrency(code: string) {
+  if (BUDGET_PRESETS_BY_CURRENCY[code]) return BUDGET_PRESETS_BY_CURRENCY[code];
+  const sym = CURRENCY_OPTIONS.find((c) => c.code === code)?.symbol || "";
+  return [
+    { tier: "starter" as const, label: `Starter (${sym}Lean MVP)` },
+    { tier: "standard" as const, label: `Standard (${sym}Mid-tier)` },
+    { tier: "growth" as const, label: `Growth (${sym}Multi-module)` },
+    { tier: "enterprise" as const, label: `Enterprise (${sym}Full Scale)` },
+  ];
+}
+
+function getMaterialsToolsSuggestion(
+  currency: string,
+  budgetValue: string,
+  presetTier: string,
+  projectType: string
+): { tierTitle: string; tools: string[] } {
+  const isDesign = /logo|brand|poster|design/i.test(projectType);
+  let tier: "starter" | "standard" | "growth" | "enterprise" = "standard";
+  if (presetTier === "starter" || /under|lean|mvp|starter/i.test(budgetValue)) tier = "starter";
+  else if (presetTier === "enterprise" || /enterprise|75,000\+|15,00,000\+|8,000,000\+/i.test(budgetValue)) tier = "enterprise";
+  else if (presetTier === "growth" || /growth/i.test(budgetValue)) tier = "growth";
+
+  if (isDesign) {
+    if (tier === "starter") {
+      return {
+        tierTitle: `Brand / Logo Starter Kit (${currency})`,
+        tools: ["Figma / Inkscape Vector Source (SVG, PNG)", "2-colour Light & Dark Palette Sheet", "Web Favicon & Social Profile Sizes"],
+      };
+    }
+    return {
+      tierTitle: `Complete Brand Identity Suite (${currency})`,
+      tools: ["Adobe Illustrator / Figma Master Vectors", "CMYK Print-Ready + Pantone Colour Guide", "Typography Licensing & Brand Usage PDF"],
+    };
+  }
+
+  if (tier === "starter") {
+    return {
+      tierTitle: `Lean MVP Materials & Tools (${currency})`,
+      tools: ["React + FastAPI / Open-Source UI System", "Managed PostgreSQL + Render/Vercel Starter Hosting", "Pay-as-you-go Email & Razorpay/Stripe Payments"],
+    };
+  }
+  if (tier === "enterprise") {
+    return {
+      tierTitle: `Enterprise Infrastructure & Security Suite (${currency})`,
+      tools: ["Dedicated Multi-Region Cloud + Load Balancing", "PostgreSQL High-Availability + Redis Caching", "SSO / 2FA Auth, Automated CI/CD & Error Monitoring"],
+    };
+  }
+  if (tier === "growth") {
+    return {
+      tierTitle: `Growth Production Stack (${currency})`,
+      tools: ["Dockerized Web + API on Managed Cloud", "PostgreSQL Automated Backups + Object Storage", "Role-Based Access, Analytics Charts & PDF Exports"],
+    };
+  }
+  return {
+    tierTitle: `Standard Business Stack (${currency})`,
+    tools: ["Responsive Web + Mobile-Friendly Interface", "Managed PostgreSQL Database & Automated Daily Backups", "Integrated Payments, Notifications & PDF Reporting"],
+  };
+}
+
 function parseBudgetParts(saved: string): { currency: string; amount: string } {
   const raw = (saved || "").trim();
   if (!raw) return { currency: "USD", amount: "" };
@@ -76,6 +169,7 @@ export function ProjectRequestInputPage() {
   const [stakeholderNotes, setStakeholderNotes] = useState("");
   const [targetTimeline, setTargetTimeline] = useState("");
   const [budgetCurrency, setBudgetCurrency] = useState("USD");
+  const [budgetPreset, setBudgetPreset] = useState("");
   const [budgetRange, setBudgetRange] = useState("");
   const [preferredMode, setPreferredMode] = useState<ClarificationMode>("guided");
   const [replaceExisting, setReplaceExisting] = useState(false);
@@ -123,12 +217,26 @@ export function ProjectRequestInputPage() {
           setTargetTimeline(res.requests[0].target_timeline);
           const parsedBudget = parseBudgetParts(res.requests[0].budget_range);
           setBudgetCurrency(parsedBudget.currency);
-          setBudgetRange(parsedBudget.amount);
+          const rawSavedBudget = res.requests[0].budget_range || "";
+          const matchingPreset = getPresetsForCurrency(parsedBudget.currency).find(
+            (p) => p.label === rawSavedBudget || parsedBudget.amount === p.label
+          );
+          if (matchingPreset) {
+            setBudgetPreset(matchingPreset.label);
+            setBudgetRange(matchingPreset.label);
+          } else if (rawSavedBudget.trim()) {
+            setBudgetPreset("__custom__");
+            setBudgetRange(parsedBudget.amount || rawSavedBudget);
+          } else {
+            setBudgetPreset("");
+            setBudgetRange("");
+          }
         } else {
           setRawText("");
           setStakeholderNotes("");
           setTargetTimeline("");
           setBudgetCurrency("USD");
+          setBudgetPreset("");
           setBudgetRange("");
         }
       })
@@ -521,15 +629,22 @@ export function ProjectRequestInputPage() {
                   </div>
 
                   <div className="field" style={{ marginBottom: 0 }}>
-                    <label htmlFor="req-budget">{t("reqBudgetLabel")}</label>
-                    <div style={{ display: "flex", gap: 8 }}>
+                    <label htmlFor="req-budget-preset">{t("reqBudgetLabel")}</label>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                       <select
                         id="req-budget-currency"
                         aria-label={t("reqCurrencyLabel")}
                         className="select"
-                        style={{ width: 165, flexShrink: 0 }}
+                        style={{ width: 155, flexShrink: 0 }}
                         value={budgetCurrency}
-                        onChange={(e) => setBudgetCurrency(e.target.value)}
+                        onChange={(e) => {
+                          const nextCurr = e.target.value;
+                          setBudgetCurrency(nextCurr);
+                          if (budgetPreset && budgetPreset !== "__custom__") {
+                            setBudgetPreset("");
+                            setBudgetRange("");
+                          }
+                        }}
                       >
                         {CURRENCY_OPTIONS.map((c) => (
                           <option key={c.code} value={c.code}>
@@ -537,15 +652,76 @@ export function ProjectRequestInputPage() {
                           </option>
                         ))}
                       </select>
+                      <select
+                        id="req-budget-preset"
+                        aria-label="Budget Range Preset"
+                        className="select"
+                        style={{ flex: 1, minWidth: 180 }}
+                        value={budgetPreset}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setBudgetPreset(val);
+                          if (val === "__custom__") {
+                            setBudgetRange("");
+                          } else {
+                            setBudgetRange(val);
+                          }
+                        }}
+                      >
+                        <option value="">Select budget range or enter custom...</option>
+                        {getPresetsForCurrency(budgetCurrency).map((p) => (
+                          <option key={p.tier} value={p.label}>
+                            {p.label}
+                          </option>
+                        ))}
+                        <option value="__custom__">Enter my own amount...</option>
+                      </select>
+                    </div>
+                    {(budgetPreset === "__custom__" || (budgetRange && budgetPreset === "")) && (
                       <input
                         id="req-budget"
                         className="input"
                         type="text"
-                        placeholder="e.g. 25,000 or 50,000 - 80,000"
+                        style={{ marginTop: 8 }}
+                        placeholder="Enter exact amount (e.g. 25,000 or 50,000 - 80,000)"
                         value={budgetRange}
                         onChange={(e) => setBudgetRange(e.target.value)}
                       />
-                    </div>
+                    )}
+                    {(() => {
+                      const activeTier =
+                        getPresetsForCurrency(budgetCurrency).find((p) => p.label === budgetPreset)?.tier || "";
+                      const guide = getMaterialsToolsSuggestion(
+                        budgetCurrency,
+                        budgetRange || budgetPreset,
+                        activeTier,
+                        String((project?.detected_context as Record<string, unknown> | undefined)?.project_type || project?.domain || "")
+                      );
+                      return (
+                        <div
+                          style={{
+                            marginTop: 8,
+                            padding: "8px 10px",
+                            borderRadius: 8,
+                            background: "var(--accent-soft)",
+                            border: "1px solid var(--border-subtle)",
+                            fontSize: "0.78rem",
+                            color: "var(--text-secondary)",
+                          }}
+                        >
+                          <strong style={{ color: "var(--accent)", display: "block", marginBottom: 3 }}>
+                            {guide.tierTitle}
+                          </strong>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                            {guide.tools.map((tool) => (
+                              <span key={tool} className="badge badge-neutral" style={{ fontSize: "0.72rem" }}>
+                                {tool}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 

@@ -134,6 +134,11 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  demoLogin: () =>
+    request<AuthTokenResponse>("/auth/demo-login", {
+      method: "POST",
+    }),
+
   logout: () => request<{ message: string }>("/auth/logout", { method: "POST" }),
 
   getMe: () => request<User>("/auth/me"),
@@ -188,6 +193,7 @@ export const api = {
     subdomain?: string;
     secondary_domains?: string[];
     custom_domain?: string;
+    project_type?: string;
     summary?: string;
   }) =>
     request<ProjectSummary>("/projects", {
@@ -201,6 +207,7 @@ export const api = {
       subdomain?: string;
       secondary_domains?: string[];
       custom_domain?: string;
+      project_type?: string;
       expected_version?: number;
     }
   ) =>

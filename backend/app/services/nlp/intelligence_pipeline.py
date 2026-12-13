@@ -796,18 +796,33 @@ class IntelligencePipeline:
         def get_attr(obj, key, default=""):
             return obj[key] if isinstance(obj, dict) else getattr(obj, key, default)
 
-        confirmed_items = [
+        def dedup_reqs(items: list) -> list:
+            seen_keys: set[str] = set()
+            unique_items = []
+            for r in items:
+                norm_t = re.sub(r"[^a-z0-9\u0900-\u0d7f]+", " ", str(get_attr(r, "title", "")).lower()).strip()
+                norm_d = re.sub(r"[^a-z0-9\u0900-\u0d7f]+", " ", str(get_attr(r, "description", "")).lower()).strip()
+                sig = f"{norm_t}::{norm_d[:90]}" if norm_t != norm_d[:len(norm_t)] else norm_t
+                if not sig:
+                    sig = str(id(r))
+                if sig in seen_keys:
+                    continue
+                seen_keys.add(sig)
+                unique_items.append(r)
+            return unique_items
+
+        confirmed_items = dedup_reqs([
             r
             for r in requirements
             if get_attr(r, "status") in {"confirmed", "client_selected"}
             and get_attr(r, "approval_status", "extracted") != "rejected"
-        ]
-        inferred_items = [r for r in requirements if get_attr(r, "status") == "inferred"]
-        conflict_items = [r for r in requirements if get_attr(r, "status") == "conflicting"]
-        missing_items = [r for r in requirements if get_attr(r, "status") == "missing"]
-        ambiguous_items = [r for r in requirements if get_attr(r, "status") == "ambiguous"]
-        unresolved_items = [r for r in requirements if get_attr(r, "status") == "unresolved"]
-        suggested_items = [r for r in requirements if get_attr(r, "status") == "suggested"]
+        ])
+        inferred_items = dedup_reqs([r for r in requirements if get_attr(r, "status") == "inferred"])
+        conflict_items = dedup_reqs([r for r in requirements if get_attr(r, "status") == "conflicting"])
+        missing_items = dedup_reqs([r for r in requirements if get_attr(r, "status") == "missing"])
+        ambiguous_items = dedup_reqs([r for r in requirements if get_attr(r, "status") == "ambiguous"])
+        unresolved_items = dedup_reqs([r for r in requirements if get_attr(r, "status") == "unresolved"])
+        suggested_items = dedup_reqs([r for r in requirements if get_attr(r, "status") == "suggested"])
 
         pending_qs = [
             q for q in questions if get_attr(q, "status", "pending") in {"pending", "unresolved"}
@@ -1024,10 +1039,19 @@ class IntelligencePipeline:
         tl_val = target_timeline or detected_context.get("target_timeline", "Unspecified")
         bg_val = budget_range or detected_context.get("budget_range", "Unspecified")
         rel_sched = "; ".join(detected_context.get("schedule_notes") or detected_context.get("schedule_constraints") or []) or "None stated"
+        stack_note = ""
+        if bg_val and str(bg_val).lower() not in {"unspecified", ""}:
+            bg_low = str(bg_val).lower()
+            if any(k in bg_low for k in ("enterprise", "75,000+", "15,00,000+", "8,000,000+")):
+                stack_note = "\nRecommended Tools & Materials: Managed Multi-Region Cloud, Dedicated PostgreSQL + Redis Cache, SSO/Audit Security Suite, CI/CD + Sentry Monitoring."
+            elif any(k in bg_low for k in ("growth", "20,000", "4,00,000", "2,000,000")):
+                stack_note = "\nRecommended Tools & Materials: Managed Cloud Hosting (Docker/Render/AWS), PostgreSQL DB, Automated Backups, Stripe/Razorpay Gateway, Automated Test Suite."
+            else:
+                stack_note = "\nRecommended Tools & Materials: Lean Cloud Stack (React + FastAPI + PostgreSQL), Open-Source UI System, Managed Auth, Pay-As-You-Go Payment/Email Integration."
         timeline_text = (
             f"Target Timeline: {tl_val}\n"
             f"Relative Schedule Constraints: {rel_sched}\n"
-            f"Budget Guardrail: {bg_val}"
+            f"Budget Guardrail: {bg_val}{stack_note}"
         )
 
         blockers: list[str] = []
@@ -1082,15 +1106,27 @@ class IntelligencePipeline:
         def get_attr(obj, key, default=""):
             return obj[key] if isinstance(obj, dict) else getattr(obj, key, default)
 
+        def _dedup_12(items: list) -> list:
+            seen_s: set[str] = set()
+            out = []
+            for r in items:
+                k = re.sub(r"[^a-z0-9\u0900-\u0d7f]+", " ", f"{get_attr(r, 'title', '')} {get_attr(r, 'description', '')}".lower()).strip()
+                if k and k in seen_s:
+                    continue
+                if k:
+                    seen_s.add(k)
+                out.append(r)
+            return out
+
         brief_fields = brief_fields or {}
-        confirmed_items = [
+        confirmed_items = _dedup_12([
             r for r in requirements if get_attr(r, "status") in {"confirmed", "client_selected"}
-        ]
-        inferred_items = [r for r in requirements if get_attr(r, "status") == "inferred"]
-        suggested_items = [r for r in requirements if get_attr(r, "status") == "suggested"]
-        conflict_items = [r for r in requirements if get_attr(r, "status") == "conflicting"]
-        missing_items = [r for r in requirements if get_attr(r, "status") == "missing"]
-        ambiguous_items = [r for r in requirements if get_attr(r, "status") == "ambiguous"]
+        ])
+        inferred_items = _dedup_12([r for r in requirements if get_attr(r, "status") == "inferred"])
+        suggested_items = _dedup_12([r for r in requirements if get_attr(r, "status") == "suggested"])
+        conflict_items = _dedup_12([r for r in requirements if get_attr(r, "status") == "conflicting"])
+        missing_items = _dedup_12([r for r in requirements if get_attr(r, "status") == "missing"])
+        ambiguous_items = _dedup_12([r for r in requirements if get_attr(r, "status") == "ambiguous"])
         constraint_items = [
             r for r in requirements if get_attr(r, "category") == "constraint"
         ]

@@ -212,8 +212,87 @@ function SketchWireframeSvg({ kind, title }: { kind: SketchKind; title: string }
       {kind === "alerts" && (
         <g>
           <rect x="18" y="34" width="244" height="28" rx="5" fill="#fffbeb" stroke="#f59e0b" />
+          <circle cx="32" cy="48" r="5" fill="#f59e0b" />
+          <rect x="44" y="43" width="140" height="8" rx="2" fill="#fde68a" />
           <rect x="18" y="68" width="244" height="28" rx="5" fill="#f0fdf4" stroke="#15803d" />
+          <circle cx="32" cy="82" r="5" fill="#15803d" />
+          <rect x="44" y="77" width="160" height="8" rx="2" fill="#86efac" />
           <rect x="18" y="102" width="244" height="28" rx="5" fill="#ffffff" stroke="#d1d5db" />
+          <circle cx="32" cy="116" r="5" fill="#6b7280" />
+          <rect x="44" y="111" width="120" height="8" rx="2" fill="#e5e7eb" />
+        </g>
+      )}
+    </svg>
+  );
+}
+
+function CommonLayoutTemplateSvg({ projectType, title }: { projectType: string; title: string }) {
+  const isDesign = /logo|brand|poster|design/i.test(projectType);
+  return (
+    <svg
+      viewBox="0 0 560 175"
+      width="100%"
+      height="156"
+      role="img"
+      aria-label={`Common template layout for ${title}`}
+      style={{
+        borderRadius: 10,
+        border: "1px solid var(--border-subtle)",
+        background: "var(--bg-page)",
+        display: "block",
+      }}
+    >
+      <rect x="0" y="0" width="560" height="24" fill="#14532d" />
+      <circle cx="14" cy="12" r="3.5" fill="#86efac" />
+      <circle cx="26" cy="12" r="3.5" fill="#bbf7d0" />
+      <text x="42" y="15.5" fontSize="9" fill="#ffffff" fontWeight="bold" fontFamily="sans-serif">
+        {isDesign ? "Brand & Logo Concept Board" : `${title.slice(0, 36)} — Common Layout Template`}
+      </text>
+      {isDesign ? (
+        <g>
+          <rect x="18" y="36" width="190" height="122" rx="8" fill="#ffffff" stroke="#15803d" />
+          <circle cx="113" cy="86" r="28" fill="#f0fdf4" stroke="#15803d" strokeWidth="2.5" />
+          <polygon points="113,66 130,98 96,98" fill="#15803d" />
+          <text x="113" y="138" fontSize="9" fill="#111827" fontWeight="bold" textAnchor="middle" fontFamily="sans-serif">
+            Primary Vector Mark
+          </text>
+          <rect x="224" y="36" width="150" height="56" rx="6" fill="#14532d" />
+          <text x="299" y="68" fontSize="9" fill="#ffffff" textAnchor="middle" fontFamily="sans-serif">
+            Dark Surface Variant
+          </text>
+          <rect x="224" y="102" width="150" height="56" rx="6" fill="#f0fdf4" stroke="#86efac" />
+          <text x="299" y="134" fontSize="9" fill="#15803d" textAnchor="middle" fontFamily="sans-serif">
+            Icon &amp; Mobile Badge
+          </text>
+          <rect x="388" y="36" width="154" height="122" rx="8" fill="#ffffff" stroke="#d1d5db" />
+          <rect x="404" y="52" width="32" height="32" rx="6" fill="#15803d" />
+          <rect x="444" y="52" width="32" height="32" rx="6" fill="#166534" />
+          <rect x="484" y="52" width="32" height="32" rx="6" fill="#f0fdf4" stroke="#d1d5db" />
+          <rect x="404" y="96" width="120" height="10" rx="3" fill="#e5e7eb" />
+          <rect x="404" y="114" width="90" height="10" rx="3" fill="#e5e7eb" />
+        </g>
+      ) : (
+        <g>
+          {/* Sidebar */}
+          <rect x="10" y="32" width="104" height="132" rx="6" fill="#14532d" />
+          <rect x="20" y="46" width="84" height="14" rx="4" fill="#166534" />
+          <rect x="20" y="68" width="76" height="10" rx="3" fill="#22c55e" opacity="0.45" />
+          <rect x="20" y="86" width="68" height="10" rx="3" fill="#ffffff" opacity="0.2" />
+          <rect x="20" y="104" width="72" height="10" rx="3" fill="#ffffff" opacity="0.2" />
+          {/* Main workspace */}
+          <rect x="124" y="32" width="424" height="38" rx="6" fill="#f0fdf4" stroke="#bbf7d0" />
+          <rect x="136" y="44" width="140" height="12" rx="3" fill="#15803d" />
+          <rect x="446" y="40" width="88" height="22" rx="4" fill="#15803d" />
+          <rect x="124" y="78" width="134" height="86" rx="6" fill="#ffffff" stroke="#d1d5db" />
+          <rect x="268" y="78" width="134" height="86" rx="6" fill="#ffffff" stroke="#d1d5db" />
+          <rect x="412" y="78" width="136" height="86" rx="6" fill="#ffffff" stroke="#d1d5db" />
+          <rect x="136" y="92" width="78" height="10" rx="3" fill="#86efac" />
+          <rect x="136" y="110" width="106" height="8" rx="2" fill="#e5e7eb" />
+          <rect x="136" y="124" width="90" height="8" rx="2" fill="#e5e7eb" />
+          <rect x="280" y="92" width="84" height="10" rx="3" fill="#86efac" />
+          <rect x="280" y="110" width="104" height="8" rx="2" fill="#e5e7eb" />
+          <rect x="424" y="92" width="74" height="10" rx="3" fill="#fcd34d" />
+          <rect x="424" y="110" width="104" height="8" rx="2" fill="#e5e7eb" />
         </g>
       )}
     </svg>
@@ -243,23 +322,40 @@ export function SystemVisualsPanel({ project }: { project: ProjectDetail }) {
       }
     }
 
+    const fallbackSpecs: Array<ScreenSketchSpec> = [
+      { kind: "login", title: "Account Sign-In & Role Portal", purpose: "Separates customer, staff, and administrator access securely based on role.", linkedReqs: activeReqs.slice(0, 2), device: "Desktop" },
+      { kind: "records", title: "Core Records & Management View", purpose: "Central searchable table for managing primary items and statuses.", linkedReqs: activeReqs.slice(0, 2), device: "Desktop" },
+      { kind: "tracking", title: "Live Workflow & Progress Tracker", purpose: "Shows step-by-step progress updates from submission to completion.", linkedReqs: activeReqs.slice(0, 2), device: "Mobile & Desktop" },
+      { kind: "reports", title: "Summary & PDF Export Console", purpose: "Provides downloadable summaries and status overview.", linkedReqs: activeReqs.slice(0, 2), device: "Desktop" },
+    ];
+    for (const fb of fallbackSpecs) {
+      if (matched.length >= 4) break;
+      if (!matched.some((m) => m.kind === fb.kind)) {
+        matched.push(fb);
+      }
+    }
+
+    const cappedSketches = matched.slice(0, 4);
+
     const steps = ["Client submits request"];
-    if (matched.some((m) => m.kind === "login")) steps.push("Role sign-in");
-    if (matched.some((m) => m.kind === "records" || m.kind === "booking" || m.kind === "inventory")) {
+    if (cappedSketches.some((m) => m.kind === "login")) steps.push("Role sign-in");
+    if (cappedSketches.some((m) => m.kind === "records" || m.kind === "booking" || m.kind === "inventory")) {
       steps.push("Core workflow action");
     }
-    if (matched.some((m) => m.kind === "tracking" || m.kind === "alerts")) {
+    if (cappedSketches.some((m) => m.kind === "tracking" || m.kind === "alerts")) {
       steps.push("Status update & alerts");
     }
-    if (matched.some((m) => m.kind === "billing" || m.kind === "reports")) {
+    if (cappedSketches.some((m) => m.kind === "billing" || m.kind === "reports")) {
       steps.push("Payment / report output");
     }
     if (steps.length === 1) {
       steps.push("Staff review", "Confirmed record & export");
     }
 
-    return { sketches: matched, flowSteps: steps };
+    return { sketches: cappedSketches, flowSteps: steps };
   }, [project.requirements]);
+
+  const projectTypeStr = String((project.detected_context as Record<string, unknown> | undefined)?.project_type || project.domain || "");
 
   if (sketches.length === 0) {
     return null;
@@ -320,6 +416,19 @@ export function SystemVisualsPanel({ project }: { project: ProjectDetail }) {
         ))}
       </div>
 
+      {/* Basic Common Template Preview */}
+      <div
+        className="card card-compact"
+        style={{ marginBottom: 14, background: "var(--bg-page)", border: "1px solid var(--border-subtle)" }}
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
+          <strong style={{ fontSize: "0.9rem" }}>Basic Common System Template</strong>
+          <span className="badge badge-neutral">{projectTypeStr || "Web Application"}</span>
+        </div>
+        <CommonLayoutTemplateSvg projectType={projectTypeStr} title={project.title} />
+      </div>
+
+      {/* Up to 4 Requirement-Derived Sketches */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", gap: 12 }}>
         {sketches.map((sk) => (
           <div

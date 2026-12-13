@@ -36,25 +36,41 @@ function classifyTopic(q: ClarificationQuestion): DecisionTopic {
   return "Daily work";
 }
 
-function getOptionMeta(opt: string, topic: DecisionTopic): { icon: React.ReactNode; example: string } {
+function getOptionMeta(opt: string, topic: DecisionTopic, qText = ""): { icon: React.ReactNode; example: string } {
   const low = opt.toLowerCase();
-  if (/(card|stripe|upi|pay|gateway|billing|invoice|budget|net-30)/.test(low)) {
-    return { icon: <CreditCard size={16} />, example: "e.g., Digital checkout & automated payment receipt" };
+  const qLow = qText.toLowerCase();
+  if (/(300ms|200ms|500ms|latency|uptime|sla|99\.|concurrent|backup|scaling)/.test(low)) {
+    return { icon: <Zap size={16} />, example: "e.g., Quantifies speed, reliability & load target" };
   }
-  if (/(admin|staff|doctor|student|teacher|customer|buyer|role|user|permission)/.test(low)) {
-    return { icon: <Users size={16} />, example: "e.g., Separate sign-in & permissions per user role" };
+  if (/(logo|brand|vector|palette|minimal|corporate|vibrant|typography|print)/.test(low)) {
+    return { icon: <Sparkles size={16} />, example: "e.g., Guides colours, typography & design direction" };
   }
-  if (/(privacy|hipaa|gdpr|encrypt|backup|consent|audit|password|sso)/.test(low)) {
+  if (/(card|stripe|upi|pay|gateway|billing|invoice|budget|net-30|cash)/.test(low)) {
+    return { icon: <CreditCard size={16} />, example: "e.g., Defines checkout mode, receipts & billing steps" };
+  }
+  if (/(calendar|slot|appointment|book|recurring|confirm)/.test(low) || /book|appointment/.test(qLow)) {
+    return { icon: <Clock size={16} />, example: "e.g., Controls how users pick dates & confirm slots" };
+  }
+  if (/(sms|email|alert|escalat|digest|notify)/.test(low)) {
+    return { icon: <MessageSquareMore size={16} />, example: "e.g., Selects notification channels & alert urgency" };
+  }
+  if (/(stock|catalog|sku|barcode|csv|excel|pdf|chart|report)/.test(low)) {
+    return { icon: <FileText size={16} />, example: "e.g., Shapes data views, filtering & exports" };
+  }
+  if (/(admin|staff|doctor|student|teacher|customer|buyer|role|user|permission|otp|sso|login)/.test(low)) {
+    return { icon: <Users size={16} />, example: "e.g., Sets sign-in method & role-based permissions" };
+  }
+  if (/(privacy|hipaa|gdpr|encrypt|consent|audit|password|2fa)/.test(low)) {
     return { icon: <Shield size={16} />, example: "e.g., Protects sensitive records & access logs" };
   }
   if (/(week|month|phase|launch|schedule|daily|shift)/.test(low)) {
-    return { icon: <Clock size={16} />, example: "e.g., Sets milestone target dates for phase 1" };
+    return { icon: <Clock size={16} />, example: "e.g., Sets delivery milestone & launch timeline" };
   }
-  if (topic === "People") return { icon: <Users size={16} />, example: "e.g., Defines who uses this workflow" };
+  if (topic === "People") return { icon: <Users size={16} />, example: "e.g., Defines how this user role participates" };
   if (topic === "Money") return { icon: <CreditCard size={16} />, example: "e.g., Clarifies payment & billing rules" };
   if (topic === "Safety and privacy") return { icon: <Shield size={16} />, example: "e.g., Sets security & compliance guardrails" };
   if (topic === "Timeline") return { icon: <Clock size={16} />, example: "e.g., Guides delivery pacing & milestones" };
-  return { icon: <Workflow size={16} />, example: "e.g., Shapes the everyday screen workflow" };
+  return { icon: <Workflow size={16} />, example: "e.g., Tailors this feature workflow to your needs" };
 }
 
 const QUESTION_STATUS_LABEL: Record<string, { label: string; badgeClass: string }> = {
@@ -540,7 +556,7 @@ export function ClarificationCentrePage() {
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {q.options.map((opt) => {
                 const isSelected = chosen === opt;
-                const meta = getOptionMeta(opt, topic);
+                const meta = getOptionMeta(opt, topic, q.question_text);
                 return (
                   <button
                     key={opt}
@@ -680,60 +696,49 @@ export function ClarificationCentrePage() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">{t("clarifPageTitle")}</h1>
-          <p className="page-subtitle">
-            {project.title} — Essential decisions prevent premature brief sign-off; optional decisions
-            can be deferred without blocking while remaining transparently unresolved.
-          </p>
+          <h1 className="page-title">{project.title} — {t("step4Short")}</h1>
         </div>
 
-        {unresolvedPendingCount > 0 && (
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {optionalPendingCount > 0 && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <Link to={`/app/projects/${project.id}/analysis`} className="btn btn-secondary btn-sm">
+            <ChevronLeft size={14} />
+            <span>{t("wfBack")}</span>
+          </Link>
+          {unresolvedPendingCount > 0 && (
+            <>
+              {optionalPendingCount > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={deferringAll}
+                  onClick={() => void handleDeferOptional()}
+                >
+                  <Clock size={14} />
+                  <span>Defer Optional ({optionalPendingCount})</span>
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
                 disabled={deferringAll}
-                onClick={() => void handleDeferOptional()}
+                onClick={() => void handleDeferRemaining()}
               >
                 <Clock size={14} />
-                <span>Defer Optional ({optionalPendingCount})</span>
+                <span>
+                  {deferringAll
+                    ? "Deferring..."
+                    : `Defer All Pending (${unresolvedPendingCount})`}
+                </span>
               </button>
-            )}
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={deferringAll}
-              onClick={() => void handleDeferRemaining()}
-            >
-              <Clock size={14} />
-              <span>
-                {deferringAll
-                  ? "Deferring..."
-                  : `Defer All Pending (${unresolvedPendingCount})`}
-              </span>
-            </button>
-          </div>
-        )}
+            </>
+          )}
+        </div>
       </div>
 
       <GuidedWorkflow
         currentStage={4}
         project={project}
-        continueDisabled={essentialPending.length > 0}
-        continueDisabledReason={
-          essentialPending.length > 0
-            ? `${essentialPending.length} essential planning question(s) required (answer or Mark as Pending): "${firstEssentialText.slice(0, 75)}${firstEssentialText.length > 75 ? "..." : ""}"`
-            : undefined
-        }
-        continueLabel="Generate Project Brief"
-        customNeedsReview={
-          essentialPending.length > 0
-            ? `${essentialPending.length} essential question(s) need an answer or explicit Pending mark; ${optionalPendingCount} optional question(s) can be skipped.`
-            : pending.length > 0
-            ? `All essential questions addressed. ${pending.length} optional question(s) can remain Pending without blocking your brief.`
-            : `${answered.length} answered and ${deferred.length} marked Pending in the brief.`
-        }
+        hideStatusBar
       />
 
       {/* Clarification Status Counters */}
@@ -881,17 +886,9 @@ export function ClarificationCentrePage() {
         </div>
       )}
 
-      {/* Topic Set Summary & Growing Brief Split Layout */}
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: 18,
-          alignItems: "flex-start",
-          marginBottom: 28,
-        }}
-      >
-        <div style={{ flex: "999 1 480px", minWidth: 0 }}>
+      {/* Main Questions Workspace */}
+      <div style={{ marginBottom: 28 }}>
+        <div>
           {setCompleteBanner && pending.length > 0 && (
             <div
               className="card card-compact"
@@ -1023,54 +1020,6 @@ export function ClarificationCentrePage() {
         </div>
       )}
         </div>
-
-        {/* Live Growing Brief Side Panel */}
-        <aside className="card card-compact" style={{ flex: "1 1 280px", width: "100%", background: "var(--accent-soft)", border: "1px solid var(--border-subtle)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-            <FileText size={16} style={{ color: "var(--accent)" }} />
-            <h3 style={{ margin: 0, fontSize: "0.98rem", fontWeight: 700 }}>
-              {t("clarGrowingTitle")}
-            </h3>
-          </div>
-          <p style={{ margin: "0 0 10px", fontSize: "0.8rem", color: "var(--text-secondary)" }}>
-            {t("clarGrowingDesc")} ({project.confirmed_count} {t("statusConfirmed")}, {answered.length} {t("clarAnsweredLabel")}, {deferred.length} {t("clarDeferredLabel")}).
-          </p>
-          {answered.length === 0 ? (
-            <div style={{ fontSize: "0.8rem", color: "var(--text-muted)", fontStyle: "italic" }}>
-              Answer your first question to watch confirmed decisions appear here live.
-            </div>
-          ) : (
-            <div style={{ display: "grid", gap: 8, maxHeight: 360, overflowY: "auto" }}>
-              {answered.slice(0, 8).map((q) => (
-                <div
-                  key={q.id}
-                  style={{
-                    padding: "8px 10px",
-                    borderRadius: 8,
-                    background: "var(--bg-surface)",
-                    border: "1px solid var(--border-subtle)",
-                    fontSize: "0.8rem",
-                  }}
-                >
-                  <div style={{ fontWeight: 600, color: "var(--text-primary)", marginBottom: 2 }}>
-                    {classifyTopic(q)} · {q.question_text.slice(0, 68)}
-                    {q.question_text.length > 68 ? "..." : ""}
-                  </div>
-                  <div style={{ color: "var(--accent)", fontWeight: 600 }}>
-                    {q.selected_option || q.answer_text}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-          <Link
-            to={`/app/projects/${project.id}/brief`}
-            className="btn btn-secondary btn-sm"
-            style={{ marginTop: 12, width: "100%", justifyContent: "center" }}
-          >
-            {t("clarPreviewBrief")}
-          </Link>
-        </aside>
       </div>
 
       {(answered.length > 0 || deferred.length > 0) && (

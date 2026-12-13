@@ -359,6 +359,8 @@ class ProjectService:
             ]
         if custom_dom:
             initial_ctx["custom_domain"] = custom_dom
+        if payload.project_type and payload.project_type.strip():
+            initial_ctx["project_type"] = payload.project_type.strip()
 
         project = Project(
             title=payload.title.strip(),
@@ -443,7 +445,12 @@ class ProjectService:
             project.summary = payload.summary.strip()
         if payload.status is not None:
             project.status = payload.status
-        if payload.subdomain is not None or payload.secondary_domains is not None or payload.custom_domain is not None:
+        if (
+            payload.subdomain is not None
+            or payload.secondary_domains is not None
+            or payload.custom_domain is not None
+            or payload.project_type is not None
+        ):
             ctx = dict(project.detected_context or {})
             if payload.subdomain is not None:
                 ctx["subdomain"] = payload.subdomain.strip()
@@ -451,6 +458,8 @@ class ProjectService:
                 ctx["secondary_domains"] = [d.strip() for d in payload.secondary_domains if d and d.strip()]
             if payload.custom_domain is not None:
                 ctx["custom_domain"] = payload.custom_domain.strip()
+            if payload.project_type is not None:
+                ctx["project_type"] = payload.project_type.strip()
             project.detected_context = ctx
 
         project.version = current_version + 1
@@ -1294,6 +1303,8 @@ class ProjectService:
             merged_req_ctx["secondary_domains"] = sec_list
         if prior_ctx.get("custom_domain"):
             merged_req_ctx["custom_domain"] = prior_ctx["custom_domain"]
+        if prior_ctx.get("project_type"):
+            merged_req_ctx["project_type"] = prior_ctx["project_type"]
         project.detected_context = merged_req_ctx
         project.alternatives = result.alternatives
         project.prototype_concepts = result.prototype_concepts
@@ -2128,7 +2139,7 @@ class ProjectService:
                 req,
                 rule_engine._question_for_ambiguity(req.title, ambiguous_hits),
                 req.rationale,
-                rule_engine._options_for_ambiguity(ambiguous_hits[0], req.category),
+                rule_engine._options_for_ambiguity(ambiguous_hits[0], req.category, combined),
             )
             return
 

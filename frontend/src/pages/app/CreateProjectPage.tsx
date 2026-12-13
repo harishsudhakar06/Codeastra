@@ -1,6 +1,6 @@
-import { ArrowLeft, Building2, Factory, GraduationCap, HelpCircle, ShoppingBag, Stethoscope, Truck } from "lucide-react";
+import { ArrowLeft, Building2, Factory, Globe, GraduationCap, HelpCircle, Palette, ShoppingBag, Smartphone, Stethoscope, Truck, Workflow } from "lucide-react";
 import React, { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
 import { useAuth } from "../../context/AuthContext";
@@ -30,6 +30,7 @@ const FALLBACK_DOMAINS: DomainCatalogItem[] = [
 
 export function CreateProjectPage() {
   const { projectId } = useParams();
+  const [searchParams] = useSearchParams();
   const { user } = useAuth();
   const { t, translateDomain } = useI18n();
   const { projects, refreshWorkspace, setActiveProjectId, syncProjectSummary, technicalView } = useProjectWorkspace();
@@ -41,6 +42,7 @@ export function CreateProjectPage() {
 
   const [title, setTitle] = useState("");
   const [clientName, setClientName] = useState(user?.organization || "");
+  const [projectType, setProjectType] = useState(() => searchParams.get("type") || "Website / Web App");
   const [domain, setDomain] = useState("Auto-detect");
   const [subdomain, setSubdomain] = useState("");
   const [customDomain, setCustomDomain] = useState("");
@@ -71,6 +73,7 @@ export function CreateProjectPage() {
       setLoadedProject(null);
       setTitle("");
       setClientName(user?.organization || "");
+      setProjectType(searchParams.get("type") || "Website / Web App");
       setDomain("Auto-detect");
       setSubdomain("");
       setCustomDomain("");
@@ -99,6 +102,9 @@ export function CreateProjectPage() {
           setCustomDomain(rawCustom);
         }
         setSubdomain(String(ctx.subdomain || ""));
+        if (typeof ctx.project_type === "string" && ctx.project_type) {
+          setProjectType(ctx.project_type);
+        }
         setSecondaryDomains(Array.isArray(ctx.secondary_domains) ? (ctx.secondary_domains as string[]) : []);
         setSummary(res.summary);
       })
@@ -135,6 +141,7 @@ export function CreateProjectPage() {
           subdomain: subdomain.trim(),
           secondary_domains: secondaryDomains,
           custom_domain: customDomain.trim(),
+          project_type: projectType,
           summary: summary.trim(),
         });
         setLoadedProject(updated);
@@ -150,6 +157,7 @@ export function CreateProjectPage() {
         subdomain: subdomain.trim(),
         secondary_domains: secondaryDomains,
         custom_domain: customDomain.trim(),
+        project_type: projectType,
         summary: summary.trim(),
       });
       syncProjectSummary(created);
@@ -251,7 +259,7 @@ export function CreateProjectPage() {
                 </div>
 
                 <div className="field">
-                  <label htmlFor="proj-client">{t("cpCompanyLabel")}</label>
+                  <label>{t("cpCompanyLabel")}</label>
                   <input
                     id="proj-client"
                     className="input"
@@ -260,6 +268,47 @@ export function CreateProjectPage() {
                     value={clientName}
                     onChange={(e) => setClientName(e.target.value)}
                   />
+                </div>
+
+                <div className="field">
+                  <label>What type of requirement is this? (Website, Mobile App, Logo, etc.)</label>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
+                    {[
+                      { value: "Website / Web App", label: "Website / Web App", icon: Globe },
+                      { value: "Mobile App", label: "Mobile App", icon: Smartphone },
+                      { value: "Logo & Brand Identity", label: "Logo & Brand Design", icon: Palette },
+                      { value: "Software & Automation", label: "Software / Automation", icon: Workflow },
+                      { value: "Custom Solution", label: "Other / Custom", icon: HelpCircle },
+                    ].map((opt) => {
+                      const TypeIcon = opt.icon;
+                      const selected = projectType === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setProjectType(opt.value)}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 8,
+                            minHeight: 44,
+                            padding: "8px 10px",
+                            borderRadius: 10,
+                            border: selected ? "2px solid var(--accent)" : "1px solid var(--border-strong)",
+                            background: selected ? "var(--accent-soft)" : "var(--bg-surface)",
+                            color: "var(--text-primary)",
+                            fontWeight: selected ? 700 : 500,
+                            fontSize: "0.86rem",
+                            cursor: "pointer",
+                            textAlign: "left",
+                          }}
+                        >
+                          <TypeIcon size={16} style={{ color: "var(--accent)", flexShrink: 0 }} />
+                          <span>{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div style={{ display: "flex", gap: 10, justifyContent: "space-between", marginTop: 18 }}>

@@ -1,3 +1,4 @@
+import { Sparkles } from "lucide-react";
 import React, { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { PublicNavbar } from "../../components/PublicNavbar";
@@ -5,7 +6,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useI18n } from "../../context/LanguageContext";
 
 export function LoginPage() {
-  const { login } = useAuth();
+  const { login, demoLogin } = useAuth();
   const { t } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
@@ -15,6 +16,7 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,6 +33,19 @@ export function LoginPage() {
       setError(err instanceof Error ? err.message : "Failed to sign in.");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleDemoLogin = async () => {
+    setError("");
+    setDemoBusy(true);
+    try {
+      await demoLogin();
+      navigate("/app/client-dashboard", { replace: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Demo login failed.");
+    } finally {
+      setDemoBusy(false);
     }
   };
 
@@ -87,11 +102,35 @@ export function LoginPage() {
               type="submit"
               className="btn btn-primary"
               style={{ width: "100%" }}
-              disabled={submitting}
+              disabled={submitting || demoBusy}
             >
               {submitting ? t("authSigningIn") : t("authSignInBtn")}
             </button>
           </form>
+
+          <div
+            style={{
+              marginTop: 14,
+              paddingTop: 14,
+              borderTop: "1px solid var(--border-subtle)",
+              display: "grid",
+              gap: 8,
+            }}
+          >
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ width: "100%" }}
+              disabled={submitting || demoBusy}
+              onClick={() => void handleDemoLogin()}
+            >
+              <Sparkles size={15} />
+              <span>{demoBusy ? "Signing in to Demo..." : "Try Demo Account (Maya Lin)"}</span>
+            </button>
+            <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", textAlign: "center" }}>
+              Demo: <span className="mono">client@clarityflow.demo</span> / <span className="mono">ClarityDemo123!</span>
+            </div>
+          </div>
 
           <p
             style={{
