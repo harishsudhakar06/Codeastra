@@ -63,55 +63,6 @@ function getPresetsForCurrency(code: string) {
   ];
 }
 
-function getMaterialsToolsSuggestion(
-  currency: string,
-  budgetValue: string,
-  presetTier: string,
-  projectType: string
-): { tierTitle: string; tools: string[] } {
-  const isDesign = /logo|brand|poster|design/i.test(projectType);
-  let tier: "starter" | "standard" | "growth" | "enterprise" = "standard";
-  if (presetTier === "starter" || /under|lean|mvp|starter/i.test(budgetValue)) tier = "starter";
-  else if (presetTier === "enterprise" || /enterprise|75,000\+|15,00,000\+|8,000,000\+/i.test(budgetValue)) tier = "enterprise";
-  else if (presetTier === "growth" || /growth/i.test(budgetValue)) tier = "growth";
-
-  if (isDesign) {
-    if (tier === "starter") {
-      return {
-        tierTitle: `Brand / Logo Starter Kit (${currency})`,
-        tools: ["Figma / Inkscape Vector Source (SVG, PNG)", "2-colour Light & Dark Palette Sheet", "Web Favicon & Social Profile Sizes"],
-      };
-    }
-    return {
-      tierTitle: `Complete Brand Identity Suite (${currency})`,
-      tools: ["Adobe Illustrator / Figma Master Vectors", "CMYK Print-Ready + Pantone Colour Guide", "Typography Licensing & Brand Usage PDF"],
-    };
-  }
-
-  if (tier === "starter") {
-    return {
-      tierTitle: `Lean MVP Materials & Tools (${currency})`,
-      tools: ["React + FastAPI / Open-Source UI System", "Managed PostgreSQL + Render/Vercel Starter Hosting", "Pay-as-you-go Email & Razorpay/Stripe Payments"],
-    };
-  }
-  if (tier === "enterprise") {
-    return {
-      tierTitle: `Enterprise Infrastructure & Security Suite (${currency})`,
-      tools: ["Dedicated Multi-Region Cloud + Load Balancing", "PostgreSQL High-Availability + Redis Caching", "SSO / 2FA Auth, Automated CI/CD & Error Monitoring"],
-    };
-  }
-  if (tier === "growth") {
-    return {
-      tierTitle: `Growth Production Stack (${currency})`,
-      tools: ["Dockerized Web + API on Managed Cloud", "PostgreSQL Automated Backups + Object Storage", "Role-Based Access, Analytics Charts & PDF Exports"],
-    };
-  }
-  return {
-    tierTitle: `Standard Business Stack (${currency})`,
-    tools: ["Responsive Web + Mobile-Friendly Interface", "Managed PostgreSQL Database & Automated Daily Backups", "Integrated Payments, Notifications & PDF Reporting"],
-  };
-}
-
 function parseBudgetParts(saved: string): { currency: string; amount: string } {
   const raw = (saved || "").trim();
   if (!raw) return { currency: "USD", amount: "" };
@@ -688,40 +639,6 @@ export function ProjectRequestInputPage() {
                         onChange={(e) => setBudgetRange(e.target.value)}
                       />
                     )}
-                    {(() => {
-                      const activeTier =
-                        getPresetsForCurrency(budgetCurrency).find((p) => p.label === budgetPreset)?.tier || "";
-                      const guide = getMaterialsToolsSuggestion(
-                        budgetCurrency,
-                        budgetRange || budgetPreset,
-                        activeTier,
-                        String((project?.detected_context as Record<string, unknown> | undefined)?.project_type || project?.domain || "")
-                      );
-                      return (
-                        <div
-                          style={{
-                            marginTop: 8,
-                            padding: "8px 10px",
-                            borderRadius: 8,
-                            background: "var(--accent-soft)",
-                            border: "1px solid var(--border-subtle)",
-                            fontSize: "0.78rem",
-                            color: "var(--text-secondary)",
-                          }}
-                        >
-                          <strong style={{ color: "var(--accent)", display: "block", marginBottom: 3 }}>
-                            {guide.tierTitle}
-                          </strong>
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                            {guide.tools.map((tool) => (
-                              <span key={tool} className="badge badge-neutral" style={{ fontSize: "0.72rem" }}>
-                                {tool}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })()}
                   </div>
                 </div>
 

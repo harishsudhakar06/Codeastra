@@ -3,7 +3,11 @@ from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
-UserRole = Literal["client", "team"]
+UserRole = Literal["client", "developer", "team", "admin"]
+
+
+class UserRoleUpdate(BaseModel):
+    role: Literal["client", "developer"]
 
 
 class RegisterRequest(BaseModel):

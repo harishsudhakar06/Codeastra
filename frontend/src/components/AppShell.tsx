@@ -36,6 +36,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setActiveProjectId,
     unreadNotifications,
     technicalView,
+    isDeveloperAuthorized,
     setTechnicalView,
     refreshWorkspace,
   } = useProjectWorkspace();
@@ -47,13 +48,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [showDemoIntro, setShowDemoIntro] = useState(false);
   const [resettingDemo, setResettingDemo] = useState(false);
 
-  const isDemoAccount = (user?.email || "").toLowerCase() === "client@clarityflow.demo";
+  const isDemoAccount = ["client@clarityflow.demo", "developer@clarityflow.demo"].includes(
+    (user?.email || "").toLowerCase()
+  );
+  const hasSharedDeveloperAccess =
+    ["developer", "team", "admin"].includes((user?.role || "").toLowerCase()) ||
+    projects.some((p) => p.my_role === "developer");
 
   useEffect(() => {
-    if (isDemoAccount && localStorage.getItem("clarityflow_demo_intro_done") !== "true") {
+    if (
+      (user?.email || "").toLowerCase() === "client@clarityflow.demo" &&
+      localStorage.getItem("clarityflow_demo_intro_done") !== "true"
+    ) {
       setShowDemoIntro(true);
     }
-  }, [isDemoAccount]);
+  }, [user?.email]);
 
   const handleCloseDemoIntro = () => {
     localStorage.setItem("clarityflow_demo_intro_done", "true");
@@ -98,7 +107,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const handleLogout = async () => {
     await logout();
-    navigate("/login");
+    navigate("/login", { replace: true });
   };
 
   const closeMobile = () => setSidebarOpen(false);
@@ -153,16 +162,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
               </NavLink>
 
-              <NavLink
-                to="/app/team-dashboard"
-                className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
-                onClick={closeMobile}
-              >
-                <span className="sidebar-link-main">
-                  <Users size={17} />
-                  <span>{t("sideSharedWithMe")}</span>
-                </span>
-              </NavLink>
+              {hasSharedDeveloperAccess && (
+                <NavLink
+                  to="/app/team-dashboard"
+                  className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
+                  onClick={closeMobile}
+                >
+                  <span className="sidebar-link-main">
+                    <Users size={17} />
+                    <span>Developer Workspace</span>
+                  </span>
+                </NavLink>
+              )}
 
               <NavLink
                 to="/app/projects/new"
@@ -399,9 +410,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            {activeProject && activeProject.my_role === "developer" ? (
-              <span className="badge badge-confirmed header-action-item">{t("devAccessBadge")}</span>
-            ) : (
+            {isDeveloperAuthorized && (
               <div
                 role="group"
                 aria-label="Detail view toggle"
@@ -486,7 +495,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        {(technicalView || activeProject?.my_role === "developer") && (
+        {isDeveloperAuthorized && technicalView && (
           <div
             style={{
               background: "var(--accent-soft)",

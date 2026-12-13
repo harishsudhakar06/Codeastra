@@ -10,6 +10,7 @@ interface ProjectContextValue {
   unreadNotifications: number;
   loadingProjects: boolean;
   technicalView: boolean;
+  isDeveloperAuthorized: boolean;
   setTechnicalView: (val: boolean) => void;
   refreshWorkspace: (options?: { silent?: boolean }) => Promise<void>;
   syncProjectSummary: (updated: ProjectSummary) => void;
@@ -29,10 +30,34 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     localStorage.getItem("clarityflow_technical_view") === "true"
   );
 
-  const setTechnicalView = useCallback((val: boolean) => {
-    setTechnicalViewState(val);
-    localStorage.setItem("clarityflow_technical_view", val ? "true" : "false");
-  }, []);
+  const activeProj = projects.find((p) => p.id === activeProjectId);
+  const isDeveloperAuthorized = Boolean(
+    user &&
+      (["developer", "team", "admin"].includes((user.role || "").toLowerCase()) ||
+        activeProj?.my_role === "developer" ||
+        activeProj?.can_access_technical_view)
+  );
+  const effectiveTechnicalView = isDeveloperAuthorized ? technicalView : false;
+
+  const setTechnicalView = useCallback(
+    (val: boolean) => {
+      if (!isDeveloperAuthorized) {
+        setTechnicalViewState(false);
+        localStorage.removeItem("clarityflow_technical_view");
+        return;
+      }
+      setTechnicalViewState(val);
+      localStorage.setItem("clarityflow_technical_view", val ? "true" : "false");
+    },
+    [isDeveloperAuthorized]
+  );
+
+  useEffect(() => {
+    if (!isDeveloperAuthorized && technicalView) {
+      setTechnicalViewState(false);
+      localStorage.removeItem("clarityflow_technical_view");
+    }
+  }, [isDeveloperAuthorized, technicalView]);
 
   const setActiveProjectId = useCallback((id: string | null) => {
     setActiveProjectIdState(id);
@@ -106,7 +131,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         setActiveProjectId,
         unreadNotifications,
         loadingProjects,
-        technicalView,
+        technicalView: effectiveTechnicalView,
+        isDeveloperAuthorized,
         setTechnicalView,
         refreshWorkspace,
         syncProjectSummary,

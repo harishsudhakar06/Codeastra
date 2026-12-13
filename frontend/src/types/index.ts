@@ -253,6 +253,7 @@ export interface ProjectSummary {
   deliverables_rejected_count?: number;
   deliverables_verified_count?: number;
   deliverables_total: number;
+  can_access_technical_view?: boolean;
 }
 
 export interface ProjectRequestDoc {

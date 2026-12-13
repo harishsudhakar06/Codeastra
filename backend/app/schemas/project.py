@@ -508,6 +508,7 @@ class ProjectSummaryResponse(BaseModel):
     deliverables_rejected_count: int = 0
     deliverables_verified_count: int = 0
     deliverables_total: int = 0
+    can_access_technical_view: bool = False
 
     model_config = {"from_attributes": True}
 

@@ -250,8 +250,16 @@ class ProjectService:
             "critical_pending_count": critical_pending_qs,
         }
 
+    @staticmethod
+    def is_developer_user(user: User | None, project: Project | None = None) -> bool:
+        if user and (user.role or "").lower() in {"developer", "team", "admin"}:
+            return True
+        if project is not None and getattr(project, "_my_role", "") == "developer":
+            return True
+        return False
+
     @classmethod
-    def to_summary(cls, project: Project) -> ProjectSummaryResponse:
+    def to_summary(cls, project: Project, user: User | None = None) -> ProjectSummaryResponse:
         reqs = project.requirements or []
         questions = project.clarifications or []
         deliverables = project.deliverables or []
@@ -291,6 +299,7 @@ class ProjectService:
         )
         wf = cls.compute_workflow_state(project)
 
+        can_tech = cls.is_developer_user(user, project) if user is not None else (getattr(project, "_my_role", "") == "developer")
         return ProjectSummaryResponse(
             id=project.id,
             title=project.title,
@@ -308,7 +317,7 @@ class ProjectService:
             clarification_progress=metrics["clarification_progress"],
             deliverable_approval_progress=metrics["deliverable_approval_progress"],
             certainty_explanation=metrics["certainty_explanation"],
-            metrics_breakdown=metrics["metrics_breakdown"],
+            metrics_breakdown=metrics["metrics_breakdown"] if can_tech else {},
             workflow_stage=wf["workflow_stage"],
             completed_stages=wf["completed_stages"],
             max_unlocked_stage=wf["max_unlocked_stage"],
@@ -340,6 +349,7 @@ class ProjectService:
             deliverables_rejected_count=deliv_rejected,
             deliverables_verified_count=deliv_verified,
             deliverables_total=len(deliverables),
+            can_access_technical_view=can_tech,
         )
 
     @staticmethod

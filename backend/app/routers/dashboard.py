@@ -1,8 +1,10 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import ForbiddenError
 from app.core.security import get_current_user
 from app.database import get_db
+from app.models.project import ProjectMember
 from app.models.user import User
 from app.schemas.project import DashboardResponse
 from app.services.project_service import ProjectService
@@ -23,5 +25,17 @@ def get_team_dashboard(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> DashboardResponse:
-    # Returns only projects the signed-in user was invited to via project_members (no global bypass).
+    # Restrict Developer Workspace dashboard strictly to authorized developer roles or invited project developers
+    has_dev_role = (current_user.role or "").lower() in {"developer", "team", "admin"}
+    has_dev_membership = (
+        db.query(ProjectMember)
+        .filter(
+            ProjectMember.user_id == current_user.id,
+            ProjectMember.role == "developer",
+        )
+        .first()
+        is not None
+    )
+    if not (has_dev_role or has_dev_membership):
+        raise ForbiddenError("Developer role or project developer invitation is required to access the Developer Workspace.")
     return ProjectService.build_dashboard(db, current_user, role_view="shared")

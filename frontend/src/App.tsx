@@ -31,7 +31,24 @@ import { getStagePath } from "./utils/workflow";
 function RoleDashboardRedirect() {
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
+  if (["developer", "team", "admin"].includes((user.role || "").toLowerCase())) {
+    return <Navigate to="/app/team-dashboard" replace />;
+  }
   return <Navigate to="/app/client-dashboard" replace />;
+}
+
+function DeveloperRoute({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  const { projects, loadingProjects } = useProjectWorkspace();
+  if (!user) return <Navigate to="/login" replace />;
+  if (loadingProjects) return <div className="card">Checking developer workspace access...</div>;
+  const hasDevAccess =
+    ["developer", "team", "admin"].includes((user.role || "").toLowerCase()) ||
+    projects.some((p) => p.my_role === "developer");
+  if (!hasDevAccess) {
+    return <Navigate to="/app/client-dashboard" replace />;
+  }
+  return <>{children}</>;
 }
 
 function StageGuard({ stage, children }: { stage: number; children: React.ReactNode }) {
@@ -112,7 +129,9 @@ export function App() {
               path="/app/team-dashboard"
               element={
                 <AppPage>
-                  <TeamDashboardPage />
+                  <DeveloperRoute>
+                    <TeamDashboardPage />
+                  </DeveloperRoute>
                 </AppPage>
               }
             />

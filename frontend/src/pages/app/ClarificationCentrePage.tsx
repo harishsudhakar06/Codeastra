@@ -1,12 +1,15 @@
 import {
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock,
   CreditCard,
   Edit3,
   FileText,
   HelpCircle,
+  Link2,
   MessageSquareMore,
   Shield,
   Sparkles,
@@ -20,74 +23,113 @@ import { api } from "../../api/client";
 import { IntelligenceScorePanel } from "../../components/CertaintyMeter";
 import { EmptyState } from "../../components/EmptyState";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
-import { PriorityBadge } from "../../components/StatusBadge";
 import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { ClarificationMode, ClarificationQuestion, ProjectDetail, QuestionStatus } from "../../types";
 
-type DecisionTopic = "People" | "Daily work" | "Money" | "Safety and privacy" | "Timeline";
+type DecisionCategory =
+  | "Users and Roles"
+  | "Security and Privacy"
+  | "Functional Requirements"
+  | "Payments and Billing"
+  | "Integrations"
+  | "Performance and Scalability"
+  | "Operations and Maintenance"
+  | "Budget and Timeline";
 
-function classifyTopic(q: ClarificationQuestion): DecisionTopic {
-  const cat = `${q.category || ""} ${q.slot_name || ""} ${q.question_text || ""}`.toLowerCase();
-  if (/(user|role|auth|login|staff|admin|student|doctor|patient|owner|who )/.test(cat)) return "People";
-  if (/(pay|budget|price|cost|billing|invoice|money|refund|stripe|upi|cash)/.test(cat)) return "Money";
-  if (/(security|privacy|hipaa|gdpr|pci|safety|compliance|audit|consent|emergency)/.test(cat)) return "Safety and privacy";
-  if (/(timeline|deadline|launch|schedule|week|month|deployment|date)/.test(cat)) return "Timeline";
-  return "Daily work";
+type PriorityTier = "essential" | "important" | "optional";
+
+function classifyQuestionCategory(q: ClarificationQuestion): DecisionCategory {
+  const txt = `${q.category || ""} ${q.slot_name || ""} ${q.question_text || ""}`.toLowerCase();
+  if (/(security|privacy|hipaa|gdpr|pci|encryption|consent|compliance|audit)/.test(txt)) {
+    return "Security and Privacy";
+  }
+  if (/(user|role|auth|login|rbac|permission|staff|admin|student|doctor|patient|owner)/.test(txt)) {
+    return "Users and Roles";
+  }
+  if (/(pay|billing|invoice|stripe|razorpay|upi|cash|refund|checkout|fee)/.test(txt)) {
+    return "Payments and Billing";
+  }
+  if (/(budget|cost|timeline|deadline|launch|schedule|week|month)/.test(txt)) {
+    return "Budget and Timeline";
+  }
+  if (/(integrat|api|webhook|emr|ehr|erp|sms|whatsapp|sync)/.test(txt)) {
+    return "Integrations";
+  }
+  if (/(performance|latency|speed|fast|scalab|uptime|concurrent|load)/.test(txt)) {
+    return "Performance and Scalability";
+  }
+  if (/(backup|hosting|deployment|maintenance|monitor|on-prem|plant|support)/.test(txt)) {
+    return "Operations and Maintenance";
+  }
+  return "Functional Requirements";
 }
 
-function getOptionMeta(opt: string, topic: DecisionTopic, qText = ""): { icon: React.ReactNode; example: string } {
+function getPriorityTier(q: ClarificationQuestion): PriorityTier {
+  if (q.priority === "critical") return "essential";
+  if (q.priority === "high") return "important";
+  return "optional";
+}
+
+function getPriorityTierMeta(tier: PriorityTier): { label: string; badgeClass: string } {
+  if (tier === "essential") return { label: "Essential", badgeClass: "badge-conflicting" };
+  if (tier === "important") return { label: "Important", badgeClass: "badge-ambiguous" };
+  return { label: "Optional", badgeClass: "badge-neutral" };
+}
+
+function getOptionMeta(opt: string, cat: DecisionCategory, qText = ""): { icon: React.ReactNode; example: string } {
   const low = opt.toLowerCase();
   const qLow = qText.toLowerCase();
   if (/(300ms|200ms|500ms|latency|uptime|sla|99\.|concurrent|backup|scaling)/.test(low)) {
-    return { icon: <Zap size={16} />, example: "e.g., Quantifies speed, reliability & load target" };
-  }
-  if (/(logo|brand|vector|palette|minimal|corporate|vibrant|typography|print)/.test(low)) {
-    return { icon: <Sparkles size={16} />, example: "e.g., Guides colours, typography & design direction" };
+    return { icon: <Zap size={16} />, example: "e.g., Sets clear response time, uptime & backup targets" };
   }
   if (/(card|stripe|upi|pay|gateway|billing|invoice|budget|net-30|cash)/.test(low)) {
-    return { icon: <CreditCard size={16} />, example: "e.g., Defines checkout mode, receipts & billing steps" };
+    return { icon: <CreditCard size={16} />, example: "e.g., Defines checkout mode, receipts & billing rules" };
   }
   if (/(calendar|slot|appointment|book|recurring|confirm)/.test(low) || /book|appointment/.test(qLow)) {
-    return { icon: <Clock size={16} />, example: "e.g., Controls how users pick dates & confirm slots" };
+    return { icon: <Clock size={16} />, example: "e.g., Controls how bookings and schedules work" };
   }
   if (/(sms|email|alert|escalat|digest|notify)/.test(low)) {
-    return { icon: <MessageSquareMore size={16} />, example: "e.g., Selects notification channels & alert urgency" };
+    return { icon: <MessageSquareMore size={16} />, example: "e.g., Selects notification channels & alert timing" };
   }
   if (/(stock|catalog|sku|barcode|csv|excel|pdf|chart|report)/.test(low)) {
     return { icon: <FileText size={16} />, example: "e.g., Shapes data views, filtering & exports" };
   }
   if (/(admin|staff|doctor|student|teacher|customer|buyer|role|user|permission|otp|sso|login)/.test(low)) {
-    return { icon: <Users size={16} />, example: "e.g., Sets sign-in method & role-based permissions" };
+    return { icon: <Users size={16} />, example: "e.g., Defines sign-in flow and role permissions" };
   }
   if (/(privacy|hipaa|gdpr|encrypt|consent|audit|password|2fa)/.test(low)) {
-    return { icon: <Shield size={16} />, example: "e.g., Protects sensitive records & access logs" };
+    return { icon: <Shield size={16} />, example: "e.g., Enforces privacy and data security controls" };
   }
-  if (/(week|month|phase|launch|schedule|daily|shift)/.test(low)) {
-    return { icon: <Clock size={16} />, example: "e.g., Sets delivery milestone & launch timeline" };
-  }
-  if (topic === "People") return { icon: <Users size={16} />, example: "e.g., Defines how this user role participates" };
-  if (topic === "Money") return { icon: <CreditCard size={16} />, example: "e.g., Clarifies payment & billing rules" };
-  if (topic === "Safety and privacy") return { icon: <Shield size={16} />, example: "e.g., Sets security & compliance guardrails" };
-  if (topic === "Timeline") return { icon: <Clock size={16} />, example: "e.g., Guides delivery pacing & milestones" };
-  return { icon: <Workflow size={16} />, example: "e.g., Tailors this feature workflow to your needs" };
+  if (cat === "Users and Roles") return { icon: <Users size={16} />, example: "e.g., Clarifies user access boundaries" };
+  if (cat === "Payments and Billing") return { icon: <CreditCard size={16} />, example: "e.g., Defines checkout and invoicing" };
+  if (cat === "Security and Privacy") return { icon: <Shield size={16} />, example: "e.g., Sets data protection rules" };
+  if (cat === "Budget and Timeline") return { icon: <Clock size={16} />, example: "e.g., Sets release pacing & budget boundaries" };
+  return { icon: <Workflow size={16} />, example: "e.g., Configures this workflow option" };
 }
 
 const QUESTION_STATUS_LABEL: Record<string, { label: string; badgeClass: string }> = {
   answered: { label: "Answered", badgeClass: "badge-client_selected" },
   approved: { label: "Approved", badgeClass: "badge-confirmed" },
   rejected: { label: "Rejected", badgeClass: "badge-conflicting" },
-  deferred: { label: "Open (Not sure yet)", badgeClass: "badge-unresolved" },
+  deferred: { label: "Deferred (Open)", badgeClass: "badge-unresolved" },
   unresolved: { label: "Unresolved", badgeClass: "badge-unresolved" },
   not_applicable: { label: "Not Applicable", badgeClass: "badge-neutral" },
   cancelled: { label: "Cancelled", badgeClass: "badge-neutral" },
-  dismissed: { label: "Open (Not sure yet)", badgeClass: "badge-unresolved" },
+  dismissed: { label: "Deferred (Open)", badgeClass: "badge-unresolved" },
 };
 
 export function ClarificationCentrePage() {
   const { projectId: routeId } = useParams();
   const { t } = useI18n();
-  const { activeProjectId, projects, refreshWorkspace, syncProjectSummary, technicalView } = useProjectWorkspace();
+  const {
+    activeProjectId,
+    projects,
+    refreshWorkspace,
+    syncProjectSummary,
+    technicalView,
+    isDeveloperAuthorized,
+  } = useProjectWorkspace();
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
@@ -98,14 +140,15 @@ export function ClarificationCentrePage() {
   const [deferringAll, setDeferringAll] = useState(false);
   const [batchSubmitting, setBatchSubmitting] = useState(false);
   const [switchingMode, setSwitchingMode] = useState(false);
+  const [showAnalysisDetails, setShowAnalysisDetails] = useState(false);
+  const [priorityFilter, setPriorityFilter] = useState<"all" | PriorityTier>("all");
+  const [categoryFilter, setCategoryFilter] = useState<"all" | DecisionCategory>("all");
   const [guidedIndex, setGuidedIndex] = useState<number>(() => {
     if (!projectId) return 0;
     const saved = localStorage.getItem(`clarityflow_qpos_${projectId}`);
     return saved ? Math.max(0, parseInt(saved, 10) || 0) : 0;
   });
-  const [setCompleteBanner, setSetCompleteBanner] = useState<{ setNumber: number; addedCount: number } | null>(null);
   const [showCustomField, setShowCustomField] = useState<Record<string, boolean>>({});
-  const [showAllInAutonomous, setShowAllInAutonomous] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
@@ -119,8 +162,6 @@ export function ClarificationCentrePage() {
       if (!options?.silent) {
         setProject(null);
         setLoading(true);
-      }
-      if (!options?.silent) {
         setError("");
       }
       try {
@@ -147,7 +188,6 @@ export function ClarificationCentrePage() {
     localStorage.setItem(`clarityflow_qpos_${projectId}`, String(guidedIndex));
   }, [projectId, guidedIndex]);
 
-  // Autosave typed draft choices/notes locally so refresh never loses typed input
   useEffect(() => {
     if (!projectId) return;
     try {
@@ -170,7 +210,7 @@ export function ClarificationCentrePage() {
         JSON.stringify({ options: selectedOptions, notes: customAnswers })
       );
     } catch {
-      // Ignore storage quota issues
+      // Ignore quota errors
     }
   }, [projectId, selectedOptions, customAnswers]);
 
@@ -189,50 +229,47 @@ export function ClarificationCentrePage() {
     );
   }
 
-  if (loading && !project) return <div className="card">Loading clarification resolution...</div>;
+  if (loading && !project) return <div className="card">Loading clarification questions...</div>;
   if (error && !project) return <div className="alert alert-error">{error}</div>;
   if (!project) return null;
 
-  const rawPending = project.clarifications.filter(
-    (q) => q.status === "pending" && !revisitingIds[q.id]
-  );
-  const TOPIC_ORDER: DecisionTopic[] = ["People", "Daily work", "Money", "Safety and privacy", "Timeline"];
-  const pending = [...rawPending].sort(
-    (a, b) => TOPIC_ORDER.indexOf(classifyTopic(a)) - TOPIC_ORDER.indexOf(classifyTopic(b))
-  );
-  const answered = project.clarifications.filter((q) =>
-    ["answered", "approved"].includes(q.status)
-  );
+  const showTechMeta = isDeveloperAuthorized && (technicalView || project.my_role === "developer");
+  const reqLookup = new Map((project.requirements || []).map((r) => [r.id, r]));
+
+  const TIER_ORDER: Record<PriorityTier, number> = { essential: 0, important: 1, optional: 2 };
+  const allPending = project.clarifications
+    .filter((q) => q.status === "pending" && !revisitingIds[q.id])
+    .sort((a, b) => TIER_ORDER[getPriorityTier(a)] - TIER_ORDER[getPriorityTier(b)]);
+
+  const presentCategories = Array.from(
+    new Set(allPending.map((q) => classifyQuestionCategory(q)))
+  ) as DecisionCategory[];
+
+  const filteredPending = allPending.filter((q) => {
+    if (priorityFilter !== "all" && getPriorityTier(q) !== priorityFilter) return false;
+    if (categoryFilter !== "all" && classifyQuestionCategory(q) !== categoryFilter) return false;
+    return true;
+  });
+
+  const essentialCount = allPending.filter((q) => getPriorityTier(q) === "essential").length;
+  const importantCount = allPending.filter((q) => getPriorityTier(q) === "important").length;
+  const optionalCount = allPending.filter((q) => getPriorityTier(q) === "optional").length;
+
+  const answered = project.clarifications.filter((q) => ["answered", "approved"].includes(q.status));
   const deferred = project.clarifications.filter((q) =>
     ["deferred", "unresolved", "rejected", "dismissed", "cancelled", "not_applicable"].includes(q.status)
   );
-  const unresolvedPendingCount = project.clarifications.filter(
-    (q) => q.status === "pending"
-  ).length;
-  const totalSets = Math.max(1, Math.ceil(pending.length / 3));
-  const currentSetIndex = Math.floor(
-    (pending.length > 0 ? Math.min(guidedIndex, pending.length - 1) : 0) / 3
-  );
-  const estimatedMinutesLeft = Math.max(1, Math.ceil(pending.length * 0.5));
+  const unresolvedPendingCount = project.clarifications.filter((q) => q.status === "pending").length;
 
   const handleAnswer = async (
     q: ClarificationQuestion,
-    mode: "answer" | "defer" | "approved" | "rejected" | "not_applicable" = "answer"
+    mode: "answer" | "defer" = "answer"
   ) => {
     if (submittingIds[q.id]) return;
 
     const chosenOpt = selectedOptions[q.id] ?? null;
     const answerNote = customAnswers[q.id] ?? "";
-    const targetStatus: QuestionStatus =
-      mode === "defer"
-        ? "deferred"
-        : mode === "approved"
-        ? "approved"
-        : mode === "rejected"
-        ? "rejected"
-        : mode === "not_applicable"
-        ? "not_applicable"
-        : "answered";
+    const targetStatus: QuestionStatus = mode === "defer" ? "deferred" : "answered";
 
     setError("");
     setFeedback("");
@@ -240,13 +277,12 @@ export function ClarificationCentrePage() {
 
     try {
       const updatedQuestion = await api.answerClarification(project.id, q.id, {
-        selected_option: ["answer", "approved"].includes(mode) ? chosenOpt || null : null,
+        selected_option: mode === "answer" ? chosenOpt || null : null,
         answer_text: answerNote,
         status: targetStatus,
         defer: mode === "defer",
       });
 
-      // Immediately update ONLY the relevant question in React state without unmounting or losing other inputs
       setProject((prev) =>
         prev
           ? {
@@ -258,7 +294,6 @@ export function ClarificationCentrePage() {
           : prev
       );
 
-      // Clear draft inputs only for the successfully submitted question; preserve all other questions' inputs
       setSelectedOptions((prev) => {
         const next = { ...prev };
         delete next[q.id];
@@ -275,33 +310,20 @@ export function ClarificationCentrePage() {
         return next;
       });
 
-      // Silently reconcile server-calculated metrics & stage unlocks without tearing down DOM
-      const nextAnsweredTotal = answered.length + (mode === "answer" ? 1 : 0);
-      if (mode === "answer" && nextAnsweredTotal > 0 && nextAnsweredTotal % 3 === 0) {
-        setSetCompleteBanner({
-          setNumber: Math.floor(nextAnsweredTotal / 3),
-          addedCount: nextAnsweredTotal,
-        });
-      }
       await loadProject({ silent: true });
       void refreshWorkspace({ silent: true });
-      setGuidedIndex((prev) => Math.max(0, Math.min(prev, Math.max(0, pending.length - 2))));
+      setGuidedIndex((prev) => Math.max(0, Math.min(prev, Math.max(0, filteredPending.length - 2))));
 
       setFeedback(
         mode === "defer"
-          ? "Saved as open ('Not sure yet'). It stays visible in your brief as an open question."
-          : mode === "rejected"
-          ? "Decision marked Rejected and kept open for follow-up."
-          : mode === "not_applicable"
-          ? "Marked Not Applicable."
-          : "Saved! Added this decision to your growing Project Brief."
+          ? "Question deferred. It stays tracked as an open item in your Project Brief."
+          : "Answer saved and scope intelligence updated."
       );
     } catch (err) {
-      // Preserve entered option/notes on failure so user input is never lost
       setError(
         err instanceof Error
-          ? `${err.message} (Your entered answer was preserved.)`
-          : "Failed to save clarification. Your entered answer was preserved."
+          ? `${err.message} (Your typed answer was preserved.)`
+          : "Failed to save clarification. Your typed answer was preserved."
       );
     } finally {
       setSubmittingIds((prev) => {
@@ -312,44 +334,27 @@ export function ClarificationCentrePage() {
     }
   };
 
-  const handleModeChange = async (
-    nextMode: ClarificationMode,
-    preferPlainLanguage?: boolean
-  ) => {
+  const handleModeChange = async (nextMode: ClarificationMode) => {
     setSwitchingMode(true);
     setError("");
     setFeedback("");
     try {
       const updatedSummary = await api.updateClarificationMode(project.id, {
         clarification_mode: nextMode,
-        prefer_plain_language: preferPlainLanguage,
       });
       setProject((prev) =>
-        prev
-          ? {
-              ...prev,
-              clarification_mode: updatedSummary.clarification_mode,
-              interaction_preferences: updatedSummary.interaction_preferences,
-            }
-          : prev
+        prev ? { ...prev, clarification_mode: updatedSummary.clarification_mode } : prev
       );
       setGuidedIndex(0);
-      setFeedback(
-        nextMode === "guided"
-          ? "Switched to Guided Mode: focusing on one conversational question at a time."
-          : nextMode === "quick"
-          ? "Switched to Quick Clarification Mode: answer multiple questions and submit in one batch."
-          : "Switched to Autonomous Draft-First Mode: showing draft brief & essential blockers upfront."
-      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to switch clarification mode.");
+      setError(err instanceof Error ? err.message : "Failed to switch view mode.");
     } finally {
       setSwitchingMode(false);
     }
   };
 
   const handleBatchSubmit = async () => {
-    const items = pending
+    const items = filteredPending
       .map((q) => {
         const chosenOpt = selectedOptions[q.id] || null;
         const customText = (customAnswers[q.id] || "").trim();
@@ -370,9 +375,7 @@ export function ClarificationCentrePage() {
     setFeedback("");
     try {
       const updatedList = await api.batchAnswerClarifications(project.id, items);
-      setProject((prev) =>
-        prev ? { ...prev, clarifications: updatedList } : prev
-      );
+      setProject((prev) => (prev ? { ...prev, clarifications: updatedList } : prev));
       setSelectedOptions((prev) => {
         const next = { ...prev };
         for (const it of items) delete next[it.question_id];
@@ -385,67 +388,26 @@ export function ClarificationCentrePage() {
       });
       await loadProject({ silent: true });
       void refreshWorkspace({ silent: true });
-      setFeedback(`Saved ${items.length} clarification answer(s) in batch and updated scope.`);
+      setFeedback(`Saved ${items.length} answer(s) and updated project analysis.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Batch submission failed.");
+      setError(err instanceof Error ? err.message : "Batch save failed.");
     } finally {
       setBatchSubmitting(false);
     }
   };
 
-  const activeMode: ClarificationMode = project.clarification_mode || "guided";
-  const safeGuidedIndex = pending.length > 0 ? Math.min(guidedIndex, pending.length - 1) : 0;
-  const readyBatchCount = pending.filter(
-    (q) => Boolean(selectedOptions[q.id] || (customAnswers[q.id] || "").trim())
-  ).length;
-  const autonomousEssential = pending.filter(
-    (q) => q.priority === "critical" || q.priority === "high"
-  );
-  const autonomousHiddenCount = Math.max(0, pending.length - autonomousEssential.length);
-  const visibleAutonomousQuestions = showAllInAutonomous
-    ? pending
-    : autonomousEssential.length > 0
-    ? autonomousEssential
-    : pending.slice(0, 2);
-
   const handleDeferOptional = async () => {
     if (deferringAll) return;
+    setDeferringAll(true);
     setError("");
     setFeedback("");
-    setDeferringAll(true);
     try {
-      const res = await api.bulkClarificationAction(project.id, {
-        action: "defer_optional",
-      });
+      const res = await api.bulkClarificationAction(project.id, { action: "defer_optional" });
       await loadProject({ silent: true });
       void refreshWorkspace({ silent: true });
-      setFeedback(
-        `${res.message} Deferred items stay tracked as open decisions and are never counted as answered.`
-      );
+      setFeedback(`${res.message} Deferred questions remain visible as open items.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to defer optional questions.");
-    } finally {
-      setDeferringAll(false);
-    }
-  };
-
-  const handleDeferRemaining = async () => {
-    if (deferringAll) return;
-    setError("");
-    setFeedback("");
-    setDeferringAll(true);
-    try {
-      const updatedClarifications = await api.deferRemainingClarifications(project.id);
-      setProject((prev) =>
-        prev ? { ...prev, clarifications: updatedClarifications } : prev
-      );
-      await loadProject({ silent: true });
-      void refreshWorkspace({ silent: true });
-      setFeedback(
-        "Remaining pending questions have been explicitly marked as Deferred (Unresolved). You can continue to Stage 5 while keeping those uncertainties visible."
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to defer remaining questions.");
     } finally {
       setDeferringAll(false);
     }
@@ -473,21 +435,25 @@ export function ClarificationCentrePage() {
     });
   };
 
-  const renderQuestionEditor = (q: ClarificationQuestion, isRevisiting = false) => {
+  const activeMode: ClarificationMode = project.clarification_mode === "quick" ? "quick" : "guided";
+  const safeGuidedIndex = filteredPending.length > 0 ? Math.min(guidedIndex, filteredPending.length - 1) : 0;
+  const readyBatchCount = filteredPending.filter(
+    (q) => Boolean(selectedOptions[q.id] || (customAnswers[q.id] || "").trim())
+  ).length;
+
+  const renderQuestionCard = (
+    q: ClarificationQuestion,
+    idxLabel: string,
+    isRevisiting = false
+  ) => {
     const chosen = selectedOptions[q.id] || "";
     const custom = customAnswers[q.id] || "";
     const isBusy = Boolean(submittingIds[q.id]);
-    const topic = classifyTopic(q);
+    const cat = classifyQuestionCategory(q);
+    const tier = getPriorityTier(q);
+    const tierMeta = getPriorityTierMeta(tier);
     const customOpen = Boolean(showCustomField[q.id] || custom.trim() || !q.options?.length);
-
-    const topicLabelMap: Record<DecisionTopic, string> = {
-      People: t("clarTopicPeople"),
-      "Daily work": t("clarTopicDaily"),
-      Money: t("clarTopicMoney"),
-      "Safety and privacy": t("clarTopicSafety"),
-      Timeline: t("clarTopicTimeline"),
-    };
-    const topicLabel = topicLabelMap[topic] || topic;
+    const linkedReq = q.requirement_id ? reqLookup.get(q.requirement_id) : undefined;
 
     return (
       <div key={q.id} className="card">
@@ -498,18 +464,17 @@ export function ClarificationCentrePage() {
             justifyContent: "space-between",
             gap: 8,
             flexWrap: "wrap",
-            marginBottom: 8,
+            marginBottom: 10,
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <span className="badge badge-neutral">{topicLabel}</span>
-            {(technicalView || project.my_role === "developer") && (
-              <>
-                <PriorityBadge priority={q.priority} />
-                {q.slot_name && <span className="badge badge-client_selected mono">slot: {q.slot_name}</span>}
-              </>
+            <span className="badge badge-neutral mono">{idxLabel}</span>
+            <span className={`badge ${tierMeta.badgeClass}`}>{tierMeta.label}</span>
+            <span className="badge badge-client_selected">{cat}</span>
+            {showTechMeta && q.slot_name && (
+              <span className="badge badge-neutral mono">slot: {q.slot_name}</span>
             )}
-            {isRevisiting && <span className="badge badge-client_selected">Updating Answer</span>}
+            {isRevisiting && <span className="badge badge-client_selected">Editing Saved Answer</span>}
           </div>
           {isRevisiting && (
             <button
@@ -523,13 +488,14 @@ export function ClarificationCentrePage() {
           )}
         </div>
 
-        <h3 style={{ margin: "0 0 8px", fontSize: "1.08rem", fontWeight: 700 }}>
+        <h3 style={{ margin: "0 0 8px", fontSize: "1.1rem", fontWeight: 700 }}>
           {q.question_text}
         </h3>
+
         {q.reason && (
-          <p
+          <div
             style={{
-              margin: "0 0 14px",
+              margin: "0 0 12px",
               fontSize: "0.9rem",
               padding: "8px 12px",
               borderRadius: 8,
@@ -537,26 +503,38 @@ export function ClarificationCentrePage() {
               color: "var(--text-secondary)",
             }}
           >
-            <strong>{t("clarWhyWeAsk")}</strong> {q.reason}
-          </p>
+            <strong>Why the system is asking:</strong> {q.reason}
+          </div>
+        )}
+
+        {linkedReq && (
+          <div
+            style={{
+              marginBottom: 12,
+              fontSize: "0.82rem",
+              color: "var(--text-muted)",
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+            }}
+          >
+            <Link2 size={13} />
+            <span>
+              <strong>Related requirement:</strong>{" "}
+              {showTechMeta ? `${linkedReq.code} — ${linkedReq.title}` : linkedReq.title}
+            </span>
+          </div>
         )}
 
         {q.options && q.options.length > 0 && (
           <div style={{ marginBottom: 14 }}>
-            <div
-              style={{
-                fontSize: "0.8rem",
-                fontWeight: 600,
-                color: "var(--text-muted)",
-                marginBottom: 8,
-              }}
-            >
-              Suggested options (none pre-selected — pick one or choose Something else):
+            <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text-muted)", marginBottom: 8 }}>
+              Suggested answers (optional — select one or write your own):
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {q.options.map((opt) => {
                 const isSelected = chosen === opt;
-                const meta = getOptionMeta(opt, topic, q.question_text);
+                const meta = getOptionMeta(opt, cat, q.question_text);
                 return (
                   <button
                     key={opt}
@@ -573,31 +551,21 @@ export function ClarificationCentrePage() {
                       alignItems: "flex-start",
                       gap: 10,
                       textAlign: "left",
-                      minHeight: 48,
+                      minHeight: 46,
                       padding: "10px 14px",
                       borderRadius: 10,
-                      border: isSelected
-                        ? "2px solid var(--accent)"
-                        : "1px solid var(--border-strong)",
+                      border: isSelected ? "2px solid var(--accent)" : "1px solid var(--border-strong)",
                       background: isSelected ? "var(--accent-soft)" : "var(--bg-surface)",
                       color: "var(--text-primary)",
                       fontWeight: isSelected ? 600 : 500,
-                      fontSize: "0.95rem",
+                      fontSize: "0.94rem",
                       cursor: isBusy ? "not-allowed" : "pointer",
                     }}
                   >
                     <span style={{ color: "var(--accent)", marginTop: 2, flexShrink: 0 }}>{meta.icon}</span>
                     <span>
                       <span>{opt}</span>
-                      <span
-                        style={{
-                          display: "block",
-                          fontSize: "0.78rem",
-                          fontWeight: 400,
-                          color: "var(--text-muted)",
-                          marginTop: 2,
-                        }}
-                      >
+                      <span style={{ display: "block", fontSize: "0.78rem", color: "var(--text-muted)", marginTop: 2 }}>
                         {meta.example}
                       </span>
                     </span>
@@ -608,15 +576,13 @@ export function ClarificationCentrePage() {
               <button
                 type="button"
                 disabled={isBusy}
-                onClick={() =>
-                  setShowCustomField((prev) => ({ ...prev, [q.id]: !prev[q.id] }))
-                }
+                onClick={() => setShowCustomField((prev) => ({ ...prev, [q.id]: !prev[q.id] }))}
                 style={{
                   display: "flex",
                   alignItems: "center",
                   gap: 10,
                   textAlign: "left",
-                  minHeight: 46,
+                  minHeight: 44,
                   padding: "10px 14px",
                   borderRadius: 10,
                   border: customOpen ? "2px solid var(--accent)" : "1px dashed var(--border-strong)",
@@ -628,7 +594,7 @@ export function ClarificationCentrePage() {
                 }}
               >
                 <Edit3 size={15} style={{ color: "var(--accent)" }} />
-                <span>{t("clarSomethingElse")}</span>
+                <span>Custom answer</span>
               </button>
             </div>
           </div>
@@ -636,51 +602,61 @@ export function ClarificationCentrePage() {
 
         {customOpen && (
           <div className="field" style={{ marginBottom: 14 }}>
-            <label htmlFor={`ans-${q.id}`}>Your custom answer or details</label>
+            <label htmlFor={`ans-${q.id}`}>Your custom answer</label>
             <textarea
               id={`ans-${q.id}`}
               className="textarea"
               rows={2}
               disabled={isBusy}
-              placeholder="Write your decision or notes in plain words (autosaved automatically)..."
+              placeholder="Write your decision in plain words (autosaved automatically)..."
               value={custom}
-              onChange={(e) =>
-                setCustomAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
-              }
+              onChange={(e) => setCustomAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}
             />
           </div>
         )}
 
         <div style={{ display: "flex", gap: 8, justifyContent: "space-between", flexWrap: "wrap", alignItems: "center" }}>
-          <div style={{ display: "flex", gap: 8 }}>
-            {activeMode === "guided" && !isRevisiting && safeGuidedIndex > 0 && (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={isBusy}
-                onClick={() => setGuidedIndex((i) => Math.max(0, i - 1))}
-              >
-                <ChevronLeft size={14} />
-                <span>{t("wfBack")}</span>
-              </button>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {activeMode === "guided" && !isRevisiting && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={isBusy || safeGuidedIndex === 0}
+                  onClick={() => setGuidedIndex((i) => Math.max(0, i - 1))}
+                >
+                  <ChevronLeft size={14} />
+                  <span>Previous Question</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={isBusy || safeGuidedIndex >= filteredPending.length - 1}
+                  onClick={() => setGuidedIndex((i) => Math.min(filteredPending.length - 1, i + 1))}
+                >
+                  <span>Next Question</span>
+                  <ChevronRight size={14} />
+                </button>
+              </>
             )}
             <button
               type="button"
               className="btn btn-secondary btn-sm"
               disabled={isBusy}
               onClick={() => void handleAnswer(q, "defer")}
-              title="Keep this listed as open in your Project Brief without blocking progress"
+              title="Defer this question as Not sure yet (remains listed open)"
             >
-              {isBusy ? "..." : t("clarNotSureYet")}
+              {isBusy ? "..." : "Defer Question (Not sure yet)"}
             </button>
           </div>
+
           <button
             type="button"
             className="btn btn-primary btn-sm"
             disabled={isBusy || (!chosen && !custom.trim())}
             onClick={() => void handleAnswer(q, "answer")}
           >
-            <span>{isBusy ? "..." : isRevisiting ? t("clarSaveUpdated") : t("clarNextSave")}</span>
+            <span>{isBusy ? "..." : isRevisiting ? "Save Updated Answer" : "Save and Continue"}</span>
             <ChevronRight size={14} />
           </button>
         </div>
@@ -688,144 +664,177 @@ export function ClarificationCentrePage() {
     );
   };
 
-  const essentialPending = pending.filter((q) => q.priority === "critical");
-  const optionalPendingCount = pending.length - essentialPending.length;
-  const firstEssentialText = essentialPending[0]?.question_text || "";
-
   return (
     <div>
+      {/* 1. Compact Header */}
       <div className="page-header">
         <div>
-          <h1 className="page-title">{project.title} — {t("step4Short")}</h1>
+          <h1 className="page-title">{project.title}</h1>
+          <p className="page-subtitle">
+            Step 4 of 5 · Clarify Questions ({project.domain})
+          </p>
         </div>
-
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <Link to={`/app/projects/${project.id}/analysis`} className="btn btn-secondary btn-sm">
             <ChevronLeft size={14} />
-            <span>{t("wfBack")}</span>
+            <span>Return to Review Analysis</span>
           </Link>
-          {unresolvedPendingCount > 0 && (
-            <>
-              {optionalPendingCount > 0 && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  disabled={deferringAll}
-                  onClick={() => void handleDeferOptional()}
-                >
-                  <Clock size={14} />
-                  <span>Defer Optional ({optionalPendingCount})</span>
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={deferringAll}
-                onClick={() => void handleDeferRemaining()}
-              >
-                <Clock size={14} />
-                <span>
-                  {deferringAll
-                    ? "Deferring..."
-                    : `Defer All Pending (${unresolvedPendingCount})`}
-                </span>
-              </button>
-            </>
+          {optionalCount > 0 && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={deferringAll}
+              onClick={() => void handleDeferOptional()}
+            >
+              <Clock size={14} />
+              <span>Defer Optional ({optionalCount})</span>
+            </button>
           )}
         </div>
       </div>
 
-      <GuidedWorkflow
-        currentStage={4}
-        project={project}
-        hideStatusBar
-      />
+      <GuidedWorkflow currentStage={4} project={project} hideStatusBar />
 
-      {/* Clarification Status Counters */}
-      <div className="three-col-grid" style={{ marginBottom: 16 }}>
+      {/* 2. Compact Clarification Summary + Expandable Analysis Details */}
+      <div className="card card-compact" style={{ marginBottom: 16 }}>
         <div
-          className="card card-compact"
-          style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+            gap: 10,
+            marginBottom: 12,
+          }}
         >
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: "0.875rem", fontWeight: 600 }}>
-            <CheckCircle2 size={16} color="#047857" />
-            {t("clarAnsweredLabel")}
-          </span>
-          <span className="mono badge badge-confirmed">{answered.length}</span>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", borderRadius: 8, background: "var(--bg-page)", border: "1px solid var(--border-subtle)" }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.86rem", fontWeight: 600 }}>
+              <CheckCircle2 size={15} color="#047857" /> Answered
+            </span>
+            <span className="mono badge badge-confirmed">{answered.length}</span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", borderRadius: 8, background: "var(--bg-page)", border: "1px solid var(--border-subtle)" }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.86rem", fontWeight: 600 }}>
+              <HelpCircle size={15} color="#B45309" /> Pending
+            </span>
+            <span className="mono badge badge-missing">{unresolvedPendingCount}</span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", borderRadius: 8, background: "var(--bg-page)", border: "1px solid var(--border-subtle)" }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.86rem", fontWeight: 600 }}>
+              <Clock size={15} color="#475569" /> Deferred
+            </span>
+            <span className="mono badge badge-unresolved">{deferred.length}</span>
+          </div>
         </div>
-        <div
-          className="card card-compact"
-          style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}
-        >
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: "0.875rem", fontWeight: 600 }}>
-            <HelpCircle size={16} color="#B45309" />
-            {t("clarUnansweredLabel")}
-          </span>
-          <span className="mono badge badge-missing">{unresolvedPendingCount}</span>
-        </div>
-        <div
-          className="card card-compact"
-          style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}
-        >
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: "0.875rem", fontWeight: 600 }}>
-            <Clock size={16} color="#475569" />
-            {t("clarDeferredLabel")}
-          </span>
-          <span className="mono badge badge-unresolved">{deferred.length}</span>
-        </div>
-      </div>
 
-      {(technicalView || project.my_role === "developer") && (
-        <div className="card card-compact" style={{ marginBottom: 20 }}>
-          <IntelligenceScorePanel
-            extractionConfidence={project.extraction_confidence}
-            requirementCompleteness={project.requirement_completeness}
-            conflictSeverity={project.conflict_severity}
-            conflictCount={project.conflict_count}
-            riskCount={project.risk_count}
-            riskSeverity={project.risk_severity}
-            clarificationProgress={project.clarification_progress}
-            deliverableApprovalProgress={project.deliverable_approval_progress}
-            certaintyScore={project.certainty_score}
-            certaintyExplanation={project.certainty_explanation}
-            metricsBreakdown={project.metrics_breakdown}
-            pendingQuestionsCount={unresolvedPendingCount}
-            deferredQuestionsCount={deferred.length}
-            answeredQuestionsCount={answered.length}
-          />
-        </div>
-      )}
-
-      {error && (
-        <div className="alert alert-error" role="alert">
-          {error}
-        </div>
-      )}
-      {feedback && (
-        <div className="alert alert-success" role="status">
-          {feedback}
-        </div>
-      )}
-
-      <h2 style={{ fontSize: "1.05rem", fontWeight: 700, marginBottom: 12 }}>
-        {t("clarUnansweredHeading")} ({pending.length})
-      </h2>
-
-      {/* Simple View Switcher */}
-      <div className="card card-compact" style={{ marginBottom: 16, background: "var(--bg-subtle)" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-          <div>
-            <div style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text-primary)" }}>
-              {essentialPending.length > 0
-                ? `${essentialPending.length} Essential question(s) for planning · ${optionalPendingCount} Optional`
-                : `No essential blockers remain (${optionalPendingCount} optional open)`}
+        {/* Overall Scope Certainty Bar */}
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <div style={{ flex: 1, minWidth: 200 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.82rem", fontWeight: 600, marginBottom: 4 }}>
+              <span>Overall Scope Certainty</span>
+              <span className="mono">{project.certainty_score}%</span>
             </div>
-            <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
-              Unanswered questions are never converted into confirmed scope—they remain tracked as open decisions.
+            <div style={{ height: 8, borderRadius: 9999, background: "var(--border-subtle)", overflow: "hidden" }}>
+              <div
+                style={{
+                  height: "100%",
+                  width: `${Math.min(100, Math.max(4, project.certainty_score))}%`,
+                  background: "var(--accent)",
+                  transition: "width 0.25s ease",
+                }}
+              />
             </div>
           </div>
 
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setShowAnalysisDetails((v) => !v)}
+          >
+            {showAnalysisDetails ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            <span>Analysis Details</span>
+          </button>
+        </div>
+
+        {showAnalysisDetails && (
+          <div style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--border-subtle)" }}>
+            <IntelligenceScorePanel
+              extractionConfidence={project.extraction_confidence}
+              requirementCompleteness={project.requirement_completeness}
+              conflictSeverity={project.conflict_severity}
+              conflictCount={project.conflict_count}
+              riskCount={project.risk_count}
+              riskSeverity={project.risk_severity}
+              clarificationProgress={project.clarification_progress}
+              deliverableApprovalProgress={project.deliverable_approval_progress}
+              certaintyScore={project.certainty_score}
+              certaintyExplanation={project.certainty_explanation}
+              metricsBreakdown={project.metrics_breakdown}
+              pendingQuestionsCount={unresolvedPendingCount}
+              deferredQuestionsCount={deferred.length}
+              answeredQuestionsCount={answered.length}
+            />
+          </div>
+        )}
+      </div>
+
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
+      {feedback && <div className="alert alert-success" role="status">{feedback}</div>}
+
+      {/* 3 & 4. Priority Tiers, Dynamic Categories & Mode Toggle */}
+      <div className="card card-compact" style={{ marginBottom: 16, display: "grid", gap: 10 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--text-muted)", marginRight: 4 }}>
+              PRIORITY:
+            </span>
+            <button
+              type="button"
+              className={`btn btn-sm ${priorityFilter === "all" ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => {
+                setPriorityFilter("all");
+                setGuidedIndex(0);
+              }}
+            >
+              All ({allPending.length})
+            </button>
+            {essentialCount > 0 && (
+              <button
+                type="button"
+                className={`btn btn-sm ${priorityFilter === "essential" ? "btn-primary" : "btn-secondary"}`}
+                onClick={() => {
+                  setPriorityFilter("essential");
+                  setGuidedIndex(0);
+                }}
+              >
+                Essential ({essentialCount})
+              </button>
+            )}
+            {importantCount > 0 && (
+              <button
+                type="button"
+                className={`btn btn-sm ${priorityFilter === "important" ? "btn-primary" : "btn-secondary"}`}
+                onClick={() => {
+                  setPriorityFilter("important");
+                  setGuidedIndex(0);
+                }}
+              >
+                Important ({importantCount})
+              </button>
+            )}
+            {optionalCount > 0 && (
+              <button
+                type="button"
+                className={`btn btn-sm ${priorityFilter === "optional" ? "btn-primary" : "btn-secondary"}`}
+                onClick={() => {
+                  setPriorityFilter("optional");
+                  setGuidedIndex(0);
+                }}
+              >
+                Optional ({optionalCount})
+              </button>
+            )}
+          </div>
+
+          <div style={{ display: "flex", gap: 6 }}>
             <button
               type="button"
               className={`btn btn-sm ${activeMode === "guided" ? "btn-primary" : "btn-secondary"}`}
@@ -833,7 +842,7 @@ export function ClarificationCentrePage() {
               onClick={() => void handleModeChange("guided")}
             >
               <HelpCircle size={13} />
-              <span>{t("clarModeOneByOne")}</span>
+              <span>One Question at a Time</span>
             </button>
             <button
               type="button"
@@ -842,60 +851,83 @@ export function ClarificationCentrePage() {
               onClick={() => void handleModeChange("quick")}
             >
               <Zap size={13} />
-              <span>{t("clarModeBatch")}</span>
+              <span>All Questions (Batch)</span>
             </button>
+          </div>
+        </div>
+
+        {presentCategories.length > 1 && (
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--text-muted)", marginRight: 4 }}>
+              TOPIC:
+            </span>
             <button
               type="button"
-              className={`btn btn-sm ${activeMode === "autonomous" ? "btn-primary" : "btn-secondary"}`}
-              disabled={switchingMode}
-              onClick={() => void handleModeChange("autonomous")}
+              className={`btn btn-sm ${categoryFilter === "all" ? "btn-primary" : "btn-secondary"}`}
+              style={{ minHeight: 30, padding: "2px 10px", fontSize: "0.78rem" }}
+              onClick={() => {
+                setCategoryFilter("all");
+                setGuidedIndex(0);
+              }}
             >
-              <Sparkles size={13} />
-              <span>{t("clarModeEssential")}</span>
+              All Topics
             </button>
+            {presentCategories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                className={`btn btn-sm ${categoryFilter === cat ? "btn-primary" : "btn-secondary"}`}
+                style={{ minHeight: 30, padding: "2px 10px", fontSize: "0.78rem" }}
+                onClick={() => {
+                  setCategoryFilter(cat);
+                  setGuidedIndex(0);
+                }}
+              >
+                {cat}
+              </button>
+            ))}
           </div>
-        </div>
+        )}
       </div>
 
-      {/* Autonomous Draft-First Preview Banner */}
-      {activeMode === "autonomous" && project.brief && (
-        <div className="card card-compact" style={{ marginBottom: 16, borderLeft: "4px solid var(--accent)", background: "var(--accent-soft)" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 6 }}>
-            <strong style={{ fontSize: "0.92rem", color: "var(--text-primary)" }}>
-              Draft-First Scope &amp; Alternatives Summary (Auto-Prepared)
-            </strong>
-            <span className="badge badge-suggested">
-              Non-blocking decisions remain Unresolved until confirmed
-            </span>
-          </div>
-          <p style={{ margin: "0 0 8px", fontSize: "0.84rem", color: "var(--text-secondary)" }}>
-            {project.brief.executive_summary}
-          </p>
-          {project.alternatives && project.alternatives.length > 0 && (
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              {project.alternatives.map((alt) => (
-                <span key={alt.id} className={`badge ${alt.selected ? "badge-client_selected" : "badge-neutral"}`}>
-                  {alt.title}
-                </span>
-              ))}
-              <Link to={`/app/projects/${project.id}/analysis`} className="btn btn-secondary btn-sm">
-                Compare Alternatives &amp; Wireframes
-              </Link>
+      {/* 5 & 6. Individual Question vs Separate Batch View */}
+      <div style={{ marginBottom: 24 }}>
+        {filteredPending.length === 0 ? (
+          <div className="card">
+            <div style={{ display: "flex", alignItems: "center", gap: 10, color: "#047857" }}>
+              <CheckCircle2 size={20} />
+              <strong>
+                {allPending.length === 0
+                  ? `All questions reviewed (${answered.length} answered, ${deferred.length} deferred / open).`
+                  : "No pending questions match the selected filter."}
+              </strong>
             </div>
-          )}
-        </div>
-      )}
-
-      {/* Main Questions Workspace */}
-      <div style={{ marginBottom: 28 }}>
-        <div>
-          {setCompleteBanner && pending.length > 0 && (
+            {allPending.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ marginTop: 10 }}
+                onClick={() => {
+                  setPriorityFilter("all");
+                  setCategoryFilter("all");
+                }}
+              >
+                Show All Pending Questions ({allPending.length})
+              </button>
+            )}
+          </div>
+        ) : activeMode === "guided" ? (
+          renderQuestionCard(
+            filteredPending[safeGuidedIndex],
+            `Question ${safeGuidedIndex + 1} of ${filteredPending.length}`,
+            false
+          )
+        ) : (
+          <div>
             <div
               className="card card-compact"
               style={{
                 marginBottom: 14,
-                background: "var(--accent-soft)",
-                borderLeft: "4px solid var(--accent)",
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
@@ -903,134 +935,55 @@ export function ClarificationCentrePage() {
                 gap: 10,
               }}
             >
-              <div>
-                <strong>
-                  Topic Set {setCompleteBanner.setNumber} completed — {setCompleteBanner.addedCount} decisions now in your brief!
-                </strong>
-                <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
-                  Continue with the next set or save and pick up right where you left off later.
-                </div>
-              </div>
-              <div style={{ display: "flex", gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => setSetCompleteBanner(null)}
-                >
-                  Continue
-                </button>
-                <Link to={`/app/projects/${project.id}/brief`} className="btn btn-secondary btn-sm">
-                  Save &amp; View Brief
-                </Link>
-              </div>
-            </div>
-          )}
-
-      {pending.length === 0 ? (
-        <div className="card" style={{ marginBottom: 24 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, color: "#047857" }}>
-            <CheckCircle2 size={20} />
-            <strong>
-              No pending questions remain ({answered.length} answered, {deferred.length} open / Not sure yet).
-            </strong>
-          </div>
-          {deferred.length > 0 && (
-            <p style={{ margin: "8px 0 0", fontSize: "0.875rem", color: "var(--text-secondary)" }}>
-              Open (&ldquo;Not sure yet&rdquo;) items remain transparently listed in your brief until answered.
-            </p>
-          )}
-        </div>
-      ) : activeMode === "guided" ? (
-        <div>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
-            <span className="badge badge-client_selected">
-              {t("clarSetWord")} {currentSetIndex + 1} {t("ofWord")} {totalSets} · {t("clarQuestionWord")} {safeGuidedIndex + 1} {t("ofWord")} {pending.length} · ~{estimatedMinutesLeft} {t("clarMinLeft")}
-            </span>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={safeGuidedIndex === 0}
-                onClick={() => setGuidedIndex((i) => Math.max(0, i - 1))}
-              >
-                <ChevronLeft size={14} />
-                <span>{t("wfBack")}</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={safeGuidedIndex >= pending.length - 1}
-                onClick={() => setGuidedIndex((i) => Math.min(pending.length - 1, i + 1))}
-              >
-                <span>{t("clarSkipForward")}</span>
-                <ChevronRight size={14} />
-              </button>
-            </div>
-          </div>
-          {renderQuestionEditor(pending[safeGuidedIndex], false)}
-        </div>
-      ) : activeMode === "quick" ? (
-        <div>
-          <div className="card card-compact" style={{ marginBottom: 12, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-            <span style={{ fontSize: "0.86rem", color: "var(--text-secondary)" }}>
-              Set {currentSetIndex + 1} of {totalSets} · Select options or notes below and submit in one batch.
-            </span>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={batchSubmitting || readyBatchCount === 0}
-              onClick={() => void handleBatchSubmit()}
-            >
-              <Zap size={14} />
-              <span>
-                {batchSubmitting
-                  ? "Saving Batch..."
-                  : `Submit All Selected Answers (${readyBatchCount})`}
+              <span style={{ fontSize: "0.88rem", color: "var(--text-secondary)" }}>
+                Batch Mode: answer multiple grouped questions and save together.
               </span>
-            </button>
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            {pending.map((q) => renderQuestionEditor(q, false))}
-          </div>
-        </div>
-      ) : (
-        <div>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
-            <span style={{ fontSize: "0.85rem", color: "var(--text-secondary)" }}>
-              Showing <strong>{visibleAutonomousQuestions.length}</strong> essential decision(s).{" "}
-              {autonomousHiddenCount > 0 && !showAllInAutonomous && (
-                <span>{autonomousHiddenCount} lower-priority item(s) kept as optional.</span>
-              )}
-            </span>
-            {autonomousHiddenCount > 0 && (
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setShowAllInAutonomous((v) => !v)}
+                className="btn btn-primary btn-sm"
+                disabled={batchSubmitting || readyBatchCount === 0}
+                onClick={() => void handleBatchSubmit()}
               >
-                {showAllInAutonomous
-                  ? "Show Essential Blockers Only"
-                  : `Show All ${pending.length} Questions`}
+                <Zap size={14} />
+                <span>
+                  {batchSubmitting
+                    ? "Saving Batch..."
+                    : `Save Selected Answers (${readyBatchCount})`}
+                </span>
               </button>
-            )}
+            </div>
+            {presentCategories
+              .filter((c) => categoryFilter === "all" || c === categoryFilter)
+              .map((cat) => {
+                const groupQs = filteredPending.filter((q) => classifyQuestionCategory(q) === cat);
+                if (groupQs.length === 0) return null;
+                return (
+                  <div key={cat} style={{ marginBottom: 18 }}>
+                    <h3 style={{ margin: "0 0 8px", fontSize: "0.98rem", fontWeight: 700, color: "var(--accent)" }}>
+                      {cat} ({groupQs.length})
+                    </h3>
+                    <div style={{ display: "grid", gap: 12 }}>
+                      {groupQs.map((q, idx) =>
+                        renderQuestionCard(q, `${cat} #${idx + 1}`, false)
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            {visibleAutonomousQuestions.map((q) => renderQuestionEditor(q, false))}
-          </div>
-        </div>
-      )}
-        </div>
+        )}
       </div>
 
+      {/* Answered & Deferred Questions History */}
       {(answered.length > 0 || deferred.length > 0) && (
         <div>
-          <h2 style={{ fontSize: "1.05rem", fontWeight: 700, marginBottom: 12 }}>
+          <h2 style={{ fontSize: "1.02rem", fontWeight: 700, marginBottom: 10 }}>
             {t("clarRecordedTitle")} ({answered.length + deferred.length})
           </h2>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            {[...answered, ...deferred].map((q) => {
+          <div style={{ display: "grid", gap: 10 }}>
+            {[...answered, ...deferred].map((q, idx) => {
               if (revisitingIds[q.id]) {
-                return renderQuestionEditor(q, true);
+                return renderQuestionCard(q, `Edit #${idx + 1}`, true);
               }
               const meta = QUESTION_STATUS_LABEL[q.status] || {
                 label: q.status,
@@ -1038,17 +991,8 @@ export function ClarificationCentrePage() {
               };
               return (
                 <div key={q.id} className="card card-compact" style={{ background: "var(--bg-page)" }}>
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "flex-start",
-                      gap: 10,
-                      flexWrap: "wrap",
-                      marginBottom: 4,
-                    }}
-                  >
-                    <strong style={{ fontSize: "0.95rem", flex: 1, minWidth: 220 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+                    <strong style={{ fontSize: "0.94rem", flex: 1, minWidth: 220 }}>
                       {q.question_text}
                     </strong>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -1057,7 +1001,6 @@ export function ClarificationCentrePage() {
                         type="button"
                         className="btn btn-secondary btn-sm"
                         onClick={() => handleStartRevisit(q)}
-                        aria-label={`Revisit answer for ${q.question_text}`}
                       >
                         <Edit3 size={13} />
                         <span>{t("clarRevisit")}</span>
@@ -1065,12 +1008,12 @@ export function ClarificationCentrePage() {
                     </div>
                   </div>
                   {q.selected_option && (
-                    <div style={{ fontSize: "0.85rem", color: "#1E40AF", fontWeight: 500 }}>
-                      Client Selected: {q.selected_option}
+                    <div style={{ fontSize: "0.84rem", color: "#1E40AF", fontWeight: 500, marginTop: 4 }}>
+                      Selected: {q.selected_option}
                     </div>
                   )}
                   {q.answer_text && q.answer_text !== q.selected_option && (
-                    <div style={{ fontSize: "0.85rem", color: "var(--text-secondary)", marginTop: 2 }}>
+                    <div style={{ fontSize: "0.84rem", color: "var(--text-secondary)", marginTop: 2 }}>
                       Note: {q.answer_text}
                     </div>
                   )}
@@ -1081,6 +1024,7 @@ export function ClarificationCentrePage() {
         </div>
       )}
 
+      {/* 7. Bottom Navigation */}
       <div
         className="card card-compact"
         style={{
@@ -1094,10 +1038,10 @@ export function ClarificationCentrePage() {
       >
         <Link to={`/app/projects/${project.id}/analysis`} className="btn btn-secondary">
           <ChevronLeft size={16} />
-          <span>{t("wfBack")}: {t("step3Short")}</span>
+          <span>Return to Review Analysis</span>
         </Link>
         <Link to={`/app/projects/${project.id}/brief`} className="btn btn-primary">
-          <span>{t("wfContinue")}: {t("step6Short")}</span>
+          <span>Continue to Project Brief</span>
           <ChevronRight size={16} />
         </Link>
       </div>

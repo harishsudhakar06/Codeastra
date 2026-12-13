@@ -1,100 +1,505 @@
-import { ArrowRight, Eye } from "lucide-react";
-import React, { useMemo } from "react";
+import { ArrowRight, ChevronDown, ChevronUp, Eye, GitBranch, Layers, UserCheck } from "lucide-react";
+import React, { useMemo, useState } from "react";
 import { useI18n } from "../context/LanguageContext";
 import { useProjectWorkspace } from "../context/ProjectContext";
 import type { ProjectDetail, Requirement } from "../types";
 
-type SketchKind =
-  | "login"
-  | "booking"
-  | "billing"
-  | "inventory"
-  | "records"
-  | "tracking"
-  | "reports"
-  | "alerts";
+type ModuleVisualKind =
+  | "registration_form"
+  | "dashboard_cards"
+  | "calendar_scheduler"
+  | "medical_records"
+  | "rx_lab_workflow"
+  | "billing_ledger"
+  | "inventory_table"
+  | "fleet_map"
+  | "production_wallboard"
+  | "catalog_cart"
+  | "portal_roster"
+  | "conceptual_note";
 
-interface ScreenSketchSpec {
-  kind: SketchKind;
-  title: string;
-  purpose: string;
-  linkedReqs: Requirement[];
-  device: "Desktop" | "Mobile & Desktop";
+interface ModuleTemplateRule {
+  id: string;
+  domainTags: string[]; // "healthcare", "logistics", "education", "manufacturing", "retail", "core"
+  moduleName: string;
+  explanation: string;
+  actor: string;
+  actions: string[];
+  inputs: string[];
+  outputs: string[];
+  visualKind: ModuleVisualKind;
+  regex: RegExp;
 }
 
-const SKETCH_MATCHERS: Array<{
-  kind: SketchKind;
-  title: string;
-  purpose: string;
-  device: "Desktop" | "Mobile & Desktop";
-  regex: RegExp;
-}> = [
+interface GeneratedSketchModule {
+  id: string;
+  moduleName: string;
+  explanation: string;
+  actor: string;
+  actions: string[];
+  inputs: string[];
+  outputs: string[];
+  visualKind: ModuleVisualKind;
+  linkedReqs: Requirement[];
+  dependencies: string[];
+  isConfirmed: boolean;
+  isConceptualOnly: boolean;
+}
+
+const MODULE_RULES: ModuleTemplateRule[] = [
+  // Healthcare & Hospitals
   {
-    kind: "login",
-    title: "Account Sign-In & Role Portal",
-    purpose: "Separates customer, staff, and administrator access securely based on role.",
-    device: "Desktop",
-    regex: /\b(login|sign in|signup|auth|password|role|rbac|account|sso)\b/i,
+    id: "hc-patient-reg",
+    domainTags: ["healthcare"],
+    moduleName: "Patient Registration & Profile Management",
+    explanation: "Onboards patients, captures demographics, consent, and insurance details before care.",
+    actor: "Patient / Front-Desk Receptionist",
+    actions: ["Register Patient", "Verify Contact/ID", "Update Allergies"],
+    inputs: ["Demographics", "Contact Details", "Insurance ID / Consent"],
+    outputs: ["Unique Patient Profile", "Check-In Pass"],
+    visualKind: "registration_form",
+    regex: /\b(patient registration|register patient|intake|onboarding|patient profile|patient portal|insurance card|check-in)\b/i,
   },
   {
-    kind: "booking",
-    title: "Booking & Appointment Calendar",
-    purpose: "Lets users pick available slots, confirm reservations, and see status.",
-    device: "Mobile & Desktop",
-    regex: /\b(book|booking|appointment|schedule|slot|reserve|reservation|visit)\b/i,
+    id: "hc-doctor-dash",
+    domainTags: ["healthcare"],
+    moduleName: "Doctor Consultation Dashboard",
+    explanation: "Displays daily outpatient queue, triage vitals, and quick consultation launch.",
+    actor: "Doctor / Clinician",
+    actions: ["View Queue", "Open Consultation", "Review Vitals"],
+    inputs: ["Daily Appointments", "Nurse Vitals", "Visit Reason"],
+    outputs: ["Consultation Notes", "Updated Queue Status"],
+    visualKind: "dashboard_cards",
+    regex: /\b(doctor|physician|clinician|consultation|opd|triage|telehealth|video visit)\b/i,
   },
   {
-    kind: "billing",
-    title: "Checkout, Invoicing & Payments",
-    purpose: "Shows itemized totals, invoice GST/tax details, and chosen payment workflow.",
-    device: "Mobile & Desktop",
-    regex: /\b(pay|payment|invoice|gst|billing|checkout|cart|order|price|pricing|fee|upi|stripe)\b/i,
+    id: "hc-appointments",
+    domainTags: ["healthcare"],
+    moduleName: "Appointment Scheduling",
+    explanation: "Lets patients or staff book, reschedule, and confirm clinic time slots without double-booking.",
+    actor: "Patient / Receptionist",
+    actions: ["Select Doctor & Slot", "Reschedule", "Send Reminder"],
+    inputs: ["Doctor Availability", "Preferred Time Slot"],
+    outputs: ["Confirmed Appointment", "SMS / Email Reminder"],
+    visualKind: "calendar_scheduler",
+    regex: /\b(appointment|book|booking|slot|schedule|visit date|reschedule)\b/i,
   },
   {
-    kind: "inventory",
-    title: "Stock, Catalog & Reorder Console",
-    purpose: "Tracks catalogue quantities, SKU stock counts, and low-stock thresholds.",
-    device: "Desktop",
-    regex: /\b(inventory|stock|sku|catalog|catalogue|product|warehouse|reorder|barcode)\b/i,
+    id: "hc-emr",
+    domainTags: ["healthcare"],
+    moduleName: "Electronic Medical Records (EMR)",
+    explanation: "Maintains encrypted longitudinal medical history, diagnoses, and visit summaries.",
+    actor: "Doctor / Medical Records Staff",
+    actions: ["View History", "Add Clinical Note", "Inspect Audit Log"],
+    inputs: ["Past Diagnoses", "Clinical Observations", "HIPAA Access Token"],
+    outputs: ["Versioned EHR Timeline", "Signed Visit Record"],
+    visualKind: "medical_records",
+    regex: /\b(emr|ehr|electronic medical record|medical record|patient history|diagnosis|hipaa|clinical note|patient record)\b/i,
   },
   {
-    kind: "records",
-    title: "Records & Profile Directory",
-    purpose: "Central searchable table for patient, student, patron, or customer records.",
-    device: "Desktop",
-    regex: /\b(record|ehr|patient|student|patron|prescription|lab|profile|grade|certificate|attendance)\b/i,
+    id: "hc-rx",
+    domainTags: ["healthcare"],
+    moduleName: "Digital Prescriptions",
+    explanation: "Generates structured medication orders with dosage, duration, and interaction checks.",
+    actor: "Doctor",
+    actions: ["Prescribe Medicine", "Set Dosage & Days", "Send to Pharmacy"],
+    inputs: ["Drug Selection", "Dosage Frequency", "Allergy Check"],
+    outputs: ["Digital Prescription PDF", "Pharmacy Dispense Order"],
+    visualKind: "rx_lab_workflow",
+    regex: /\b(prescription|prescribe|dosage|rx|medication order|e-prescription)\b/i,
   },
   {
-    kind: "tracking",
-    title: "Live Delivery & Milestone Tracker",
-    purpose: "Shows step-by-step shipment, dispatch, or pickup progress updates.",
-    device: "Mobile & Desktop",
-    regex: /\b(track|tracking|delivery|shipment|dispatch|gps|route|driver|fulfillment|pickup)\b/i,
+    id: "hc-lab",
+    domainTags: ["healthcare"],
+    moduleName: "Laboratory Management",
+    explanation: "Tracks diagnostic test orders, specimen status, and verified lab report uploads.",
+    actor: "Lab Technician / Doctor",
+    actions: ["Log Sample", "Enter Test Result", "Publish Lab PDF"],
+    inputs: ["Lab Test Request", "Sample Barcode", "Instrument Findings"],
+    outputs: ["Diagnostic Report", "Doctor Result Alert"],
+    visualKind: "rx_lab_workflow",
+    regex: /\b(lab|laboratory|diagnostic|blood test|pathology|radiology|lab report|test result)\b/i,
   },
   {
-    kind: "reports",
-    title: "Analytics, Export & Audit Summary",
-    purpose: "Provides downloadable PDF/CSV summaries and operational metrics.",
-    device: "Desktop",
-    regex: /\b(report|analytics|export|pdf|csv|audit|dashboard|metric|oee)\b/i,
+    id: "hc-pharmacy",
+    domainTags: ["healthcare"],
+    moduleName: "Pharmacy & Medicine Dispensing",
+    explanation: "Matches active prescriptions against medicine stock, batch expiry, and dispensing queue.",
+    actor: "Pharmacist",
+    actions: ["Verify Rx", "Deduct Batch Stock", "Mark Dispensed"],
+    inputs: ["Prescription Order", "Batch Expiry & Stock"],
+    outputs: ["Dispensed Medicine Receipt", "Low-Stock Restock Alert"],
+    visualKind: "inventory_table",
+    regex: /\b(pharmacy|pharmacist|dispense|medicine stock|drug inventory|batch expiry)\b/i,
   },
   {
-    kind: "alerts",
-    title: "Real-Time Alerts & Notifications",
-    purpose: "Triggers instant email, SMS, or dashboard alerts when thresholds or delays happen.",
-    device: "Mobile & Desktop",
-    regex: /\b(alert|notify|notification|sms|email|reminder|threshold|escalation|downtime)\b/i,
+    id: "hc-billing",
+    domainTags: ["healthcare"],
+    moduleName: "Hospital Billing & Payments",
+    explanation: "Consolidates consultation, lab, and pharmacy charges into itemized patient invoices.",
+    actor: "Billing Clerk / Patient",
+    actions: ["Generate Bill", "Apply Tax / Claim", "Record Payment"],
+    inputs: ["Consultation Fee", "Lab & Pharmacy Charges", "Payment Mode"],
+    outputs: ["Itemized Patient Receipt", "Daily Settlement Ledger"],
+    visualKind: "billing_ledger",
+    regex: /\b(billing|invoice|pay|payment|receipt|insurance claim|fee|checkout|stripe|razorpay|cash)\b/i,
+  },
+  {
+    id: "hc-admin-branch",
+    domainTags: ["healthcare"],
+    moduleName: "Hospital Administration & Multi-Branch Control",
+    explanation: "Governs staff roles, branch-level occupancy, duty rosters, and clinic audit oversight.",
+    actor: "Hospital Administrator",
+    actions: ["Manage Staff Roles", "Compare Branches", "Export Compliance Audit"],
+    inputs: ["Branch Locations", "Role Permissions", "Occupancy Metrics"],
+    outputs: ["Branch KPI Summary", "Staff Access Policy"],
+    visualKind: "dashboard_cards",
+    regex: /\b(multi-branch|multiple clinic|multiple branch|branch|hospital admin|administrator|ward|bed|staff roster|rbac)\b/i,
+  },
+
+  // Logistics & Fleet Management
+  {
+    id: "log-fleet",
+    domainTags: ["logistics"],
+    moduleName: "Fleet & Vehicle Tracking",
+    explanation: "Monitors active vehicle locations, driver assignments, and vehicle health status.",
+    actor: "Fleet Dispatcher / Operations Manager",
+    actions: ["Track GPS Pin", "Assign Driver", "Inspect Vehicle Status"],
+    inputs: ["GPS Telemetry", "Vehicle ID & Capacity", "Driver Shift"],
+    outputs: ["Live Fleet Map State", "Idle / Delay Alert"],
+    visualKind: "fleet_map",
+    regex: /\b(fleet|vehicle|truck|driver|gps|location|telemetry|tracking)\b/i,
+  },
+  {
+    id: "log-delivery",
+    domainTags: ["logistics"],
+    moduleName: "Delivery & Shipment Management",
+    explanation: "Tracks shipments from pickup confirmation through proof of delivery (POD) or exceptions.",
+    actor: "Courier / Customer / Dispatcher",
+    actions: ["Update Milestone", "Capture POD Signature", "Handle Failed Delivery"],
+    inputs: ["Waybill / Consignment ID", "Recipient Details", "Delivery Photo/OTP"],
+    outputs: ["Live Tracking Link", "Proof of Delivery Record"],
+    visualKind: "fleet_map",
+    regex: /\b(delivery|shipment|parcel|consignment|dispatch|pickup|proof of delivery|pod|failed delivery)\b/i,
+  },
+  {
+    id: "log-route",
+    domainTags: ["logistics"],
+    moduleName: "Route Planning & Dispatch",
+    explanation: "Organizes stops by zone and delivery window to minimize transit delays.",
+    actor: "Dispatch Coordinator",
+    actions: ["Sequence Stops", "Assign Trip Manifest", "Re-route Delays"],
+    inputs: ["Destination Addresses", "Time Windows", "Load Weight"],
+    outputs: ["Optimized Stop Manifest", "Estimated Arrival Time"],
+    visualKind: "calendar_scheduler",
+    regex: /\b(route|routing|dispatch plan|stop sequence|eta|transit window|trip)\b/i,
+  },
+  {
+    id: "log-warehouse",
+    domainTags: ["logistics"],
+    moduleName: "Warehouse & Stock Operations",
+    explanation: "Manages inbound dock receipts, bin locations, barcode scans, and outbound packing.",
+    actor: "Warehouse Operator",
+    actions: ["Scan Inbound Pallet", "Pick & Pack Order", "Flag Damaged Stock"],
+    inputs: ["Barcode Scan", "SKU Bin Location", "Packing List"],
+    outputs: ["Updated Inventory Count", "Outbound Dispatch Label"],
+    visualKind: "inventory_table",
+    regex: /\b(warehouse|hub|dock|pallet|barcode|bin|inbound|outbound|packing|stock)\b/i,
+  },
+
+  // Education & College Events
+  {
+    id: "edu-portal",
+    domainTags: ["education"],
+    moduleName: "Student & Participant Portal",
+    explanation: "Gives students a personal view for registered sessions, materials, and schedules.",
+    actor: "Student / Participant",
+    actions: ["Sign Up / Enroll", "View Schedule", "Download Materials"],
+    inputs: ["Student ID / Email", "Selected Course or Event"],
+    outputs: ["Personalized Pass / Schedule", "Participation History"],
+    visualKind: "portal_roster",
+    regex: /\b(student portal|participant|student|learner|enroll|registration|pass|ticket|college)\b/i,
+  },
+  {
+    id: "edu-course-event",
+    domainTags: ["education"],
+    moduleName: "Course & Event Management",
+    explanation: "Lets coordinators publish events or course modules, capacities, venues, and announcements.",
+    actor: "Faculty / Event Coordinator",
+    actions: ["Create Session", "Set Capacity & Venue", "Publish Update"],
+    inputs: ["Event / Course Details", "Speaker / Faculty", "Room Capacity"],
+    outputs: ["Public Event / Course Catalogue", "Roster List"],
+    visualKind: "calendar_scheduler",
+    regex: /\b(event|fest|workshop|course|curriculum|module|timetable|syllabus|speaker|venue)\b/i,
+  },
+  {
+    id: "edu-attendance",
+    domainTags: ["education"],
+    moduleName: "Attendance & Check-In Tracking",
+    explanation: "Records session attendance or QR check-ins for eligibility and certificates.",
+    actor: "Coordinator / Faculty / Volunteer",
+    actions: ["Scan QR / Mark Present", "Review Absences", "Export Sheet"],
+    inputs: ["Check-In QR / Student ID", "Session Slot"],
+    outputs: ["Attendance Ledger", "Certificate Eligibility Flag"],
+    visualKind: "inventory_table",
+    regex: /\b(attendance|check-in|qr code|present|absent|volunteer|certificate)\b/i,
+  },
+  {
+    id: "edu-exam",
+    domainTags: ["education"],
+    moduleName: "Assessment, Grading & Results",
+    explanation: "Administers timed quizzes or judging rubrics and computes verified scores.",
+    actor: "Faculty / Evaluator / Judge",
+    actions: ["Publish Quiz / Rubric", "Grade Submissions", "Release Scorecards"],
+    inputs: ["Question Bank / Criteria", "Student Submissions"],
+    outputs: ["Graded Scorecard", "Cohort Rank / Analytics"],
+    visualKind: "dashboard_cards",
+    regex: /\b(exam|examination|quiz|test|assessment|grade|grading|score|mark|result|judging)\b/i,
+  },
+
+  // Manufacturing & Industrial
+  {
+    id: "mfg-production",
+    domainTags: ["manufacturing"],
+    moduleName: "Production Line Monitoring & Alerts",
+    explanation: "Displays live shift throughput, machine cycle status, and anomaly alerts.",
+    actor: "Plant Supervisor / Line Operator",
+    actions: ["Monitor Thresholds", "Acknowledge Alert", "Log Shift Output"],
+    inputs: ["Machine Sensors / Cycle Count", "Shift Schedule"],
+    outputs: ["Line Status Wallboard", "Downtime Incident Alert"],
+    visualKind: "production_wallboard",
+    regex: /\b(production|monitor|wallboard|shift|line|oee|throughput|downtime|alert|sensor|telemetry)\b/i,
+  },
+  {
+    id: "mfg-inventory",
+    domainTags: ["manufacturing"],
+    moduleName: "Raw Material & Work-in-Progress Inventory",
+    explanation: "Tracks bill-of-materials batches, reorder points, and finished goods storage.",
+    actor: "Inventory Storekeeper / Planner",
+    actions: ["Issue Raw Material", "Track Lot Number", "Trigger Reorder"],
+    inputs: ["BOM Batch Quantity", "Supplier Lot ID"],
+    outputs: ["Material Stock Ledger", "Low-Stock Purchase Request"],
+    visualKind: "inventory_table",
+    regex: /\b(material|raw material|inventory|bom|stock|lot|batch|work order|warehouse)\b/i,
+  },
+  {
+    id: "mfg-qc",
+    domainTags: ["manufacturing"],
+    moduleName: "Quality Control & Inspection",
+    explanation: "Captures pass/fail tolerance measurements and isolates defective batches before dispatch.",
+    actor: "Quality Inspector",
+    actions: ["Run Inspection Checklist", "Record Defect Code", "Quarantine Batch"],
+    inputs: ["Sample Measurement", "Tolerance Spec"],
+    outputs: ["QC Pass Certificate", "Non-Conformance Report"],
+    visualKind: "rx_lab_workflow",
+    regex: /\b(quality|qc|inspect|inspection|defect|tolerance|audit|reject)\b/i,
+  },
+  {
+    id: "mfg-machine",
+    domainTags: ["manufacturing"],
+    moduleName: "Machine & Preventive Maintenance",
+    explanation: "Schedules routine equipment calibration and logs repair tickets when faults occur.",
+    actor: "Maintenance Engineer",
+    actions: ["Schedule PM", "Open Breakdown Ticket", "Log Spare Parts"],
+    inputs: ["Machine Operating Hours", "Fault Code"],
+    outputs: ["Maintenance Schedule", "MTTR Repair Log"],
+    visualKind: "calendar_scheduler",
+    regex: /\b(machine|equipment|maintenance|breakdown|calibration|repair|spare)\b/i,
+  },
+
+  // Retail & E-Commerce
+  {
+    id: "ret-catalogue",
+    domainTags: ["retail"],
+    moduleName: "Product Catalogue & Search",
+    explanation: "Displays searchable products, pricing tiers, variants, and real-time availability.",
+    actor: "Shopper / Merchandiser",
+    actions: ["Search & Filter", "Compare Variants", "Edit SKU Details"],
+    inputs: ["Product SKU, Photos & Price", "Category Filters"],
+    outputs: ["Filterable Storefront Grid", "Product Detail View"],
+    visualKind: "catalog_cart",
+    regex: /\b(catalog|catalogue|product|browse|search|item|sku|storefront|merchandise)\b/i,
+  },
+  {
+    id: "ret-cart",
+    domainTags: ["retail"],
+    moduleName: "Shopping Cart & Quantity Rules",
+    explanation: "Aggregates selected items, bulk discounts, taxes, and delivery address selection.",
+    actor: "Customer / Buyer",
+    actions: ["Add to Cart", "Adjust Quantities", "Apply Promo / GST"],
+    inputs: ["Selected SKUs", "Quantity & Address"],
+    outputs: ["Validated Order Summary", "Tax & Total Calculation"],
+    visualKind: "catalog_cart",
+    regex: /\b(cart|bag|basket|wishlist|promo|discount|bulk pricing|wholesale)\b/i,
+  },
+  {
+    id: "ret-checkout",
+    domainTags: ["retail"],
+    moduleName: "Checkout & Payment Rules",
+    explanation: "Handles payment selection or cash-on-delivery confirmation with itemized invoice output.",
+    actor: "Customer",
+    actions: ["Choose Payment / COD", "Confirm Order", "Download Invoice"],
+    inputs: ["Order Total", "Chosen Payment Method"],
+    outputs: ["Confirmed Order Number", "Customer Invoice"],
+    visualKind: "billing_ledger",
+    regex: /\b(checkout|pay|payment|stripe|razorpay|upi|cash only|cash on delivery|invoice|cod)\b/i,
+  },
+  {
+    id: "ret-orders",
+    domainTags: ["retail"],
+    moduleName: "Order & Fulfillment Management",
+    explanation: "Manages order queues, packing status transitions, returns, and stock deductions.",
+    actor: "Store Admin / Fulfillment Staff",
+    actions: ["Confirm Order", "Mark Dispatched", "Process Refund"],
+    inputs: ["Incoming Paid Orders", "Warehouse Stock"],
+    outputs: ["Status Updates", "Updated Stock Levels"],
+    visualKind: "inventory_table",
+    regex: /\b(order|fulfill|fulfillment|refund|return|stock deduct|track order)\b/i,
   },
 ];
 
-function SketchWireframeSvg({ kind, title }: { kind: SketchKind; title: string }) {
+function detectDomainKey(domainName: string): string {
+  const low = (domainName || "").toLowerCase();
+  if (/(health|hospital|clinic|medical|telehealth|pharma)/.test(low)) return "healthcare";
+  if (/(logistic|fleet|transport|shipping|courier|delivery|supply)/.test(low)) return "logistics";
+  if (/(edu|school|college|campus|event|learning|university)/.test(low)) return "education";
+  if (/(manufact|factory|plant|industrial|production)/.test(low)) return "manufacturing";
+  if (/(retail|commerce|store|shop|wholesale|bookstore|marketplace)/.test(low)) return "retail";
+  return "custom";
+}
+
+function deriveDynamicModules(project: ProjectDetail): {
+  modules: GeneratedSketchModule[];
+  flowSteps: string[];
+} {
+  const domKey = detectDomainKey(project.domain);
+  const allReqs = (project.requirements || []).filter((r) => (r.approval_status || "") !== "rejected");
+  const primaryReqs = allReqs.filter(
+    (r) =>
+      r.requirement_type !== "schedule_constraint" &&
+      r.requirement_type !== "budget_constraint" &&
+      r.status !== "suggested"
+  );
+  const candidateReqs = primaryReqs.length > 0 ? primaryReqs : allReqs;
+
+  const matchedModules: GeneratedSketchModule[] = [];
+  const usedReqIds = new Set<string>();
+
+  // 1. Domain-specific modules matched strictly against real project requirements (+ title keywords if needed)
+  const scopedRules = MODULE_RULES.filter(
+    (rule) => rule.domainTags.includes(domKey) || (domKey === "custom" && rule.regex.test(`${project.title} ${candidateReqs.map((r) => r.title).join(" ")}`))
+  );
+
+  const projLinks = project.links || [];
+  const collectDependencies = (reqs: Requirement[]): string[] => {
+    const reqIds = new Set(reqs.map((r) => r.id));
+    const depNotes: string[] = [];
+    for (const lk of projLinks) {
+      if (reqIds.has(lk.source_id) && lk.target_label && !reqIds.has(lk.target_id)) {
+        depNotes.push(`Depends on / linked to ${lk.target_label}`);
+      } else if (reqIds.has(lk.target_id) && lk.source_label && !reqIds.has(lk.source_id)) {
+        depNotes.push(`Impacts ${lk.source_label}`);
+      }
+    }
+    return depNotes.slice(0, 2);
+  };
+
+  for (const rule of scopedRules) {
+    const hits = candidateReqs.filter((r) => rule.regex.test(`${r.title} ${r.description}`));
+    if (hits.length === 0) continue;
+    hits.forEach((h) => usedReqIds.add(h.id));
+    const hasConfirmed = hits.some((h) => ["confirmed", "client_selected"].includes(h.status));
+    const hasOnlyOpenOrMissing = hits.every((h) => ["missing", "ambiguous", "unresolved", "inferred"].includes(h.status));
+    matchedModules.push({
+      id: rule.id,
+      moduleName: rule.moduleName,
+      explanation: rule.explanation,
+      actor: hits.find((h) => h.stakeholder_role)?.stakeholder_role || rule.actor,
+      actions: rule.actions,
+      inputs: rule.inputs,
+      outputs: rule.outputs,
+      visualKind: rule.visualKind,
+      linkedReqs: hits.slice(0, 4),
+      dependencies: collectDependencies(hits),
+      isConfirmed: hasConfirmed,
+      isConceptualOnly: hasOnlyOpenOrMissing,
+    });
+  }
+
+  // 2. For Custom / User-defined projects OR unmatched explicit functional capabilities, build dynamic module cards directly from those requirements!
+  const remainingExplicit = candidateReqs.filter(
+    (r) => !usedReqIds.has(r.id) && r.source === "client_explicit" && r.requirement_type !== "objective"
+  );
+
+  for (const req of remainingExplicit.slice(0, Math.max(0, 6 - matchedModules.length))) {
+    const text = `${req.title} ${req.description}`;
+    let kind: ModuleVisualKind = "portal_roster";
+    if (/\b(form|register|submit|apply|onboard|intake)\b/i.test(text)) kind = "registration_form";
+    else if (/\b(dashboard|analytics|summary|chart|metric|monitor)\b/i.test(text)) kind = "dashboard_cards";
+    else if (/\b(pay|invoice|bill|cost|price|fee)\b/i.test(text)) kind = "billing_ledger";
+    else if (/\b(schedule|calendar|book|slot|date)\b/i.test(text)) kind = "calendar_scheduler";
+    else if (/\b(track|map|location|route|dispatch)\b/i.test(text)) kind = "fleet_map";
+    else if (/\b(stock|inventory|list|table|catalog)\b/i.test(text)) kind = "inventory_table";
+
+    const cleanName = req.title.replace(/^(Confirmed|Missing Specification|Constraint|Unresolved Decision):\s*/i, "").trim();
+    const actor = req.stakeholder_role || "Primary User & Admin";
+    const isConf = ["confirmed", "client_selected"].includes(req.status);
+    matchedModules.push({
+      id: `req-mod-${req.id}`,
+      moduleName: cleanName,
+      explanation: req.description.slice(0, 140),
+      actor,
+      actions: ["Create / Input", "Review & Validate", "Save & Track"],
+      inputs: [`${actor} submission`, "Domain validation rules"],
+      outputs: ["Saved System Record", "Status Confirmation"],
+      visualKind: kind,
+      linkedReqs: [req],
+      dependencies: collectDependencies([req]),
+      isConfirmed: isConf,
+      isConceptualOnly: !isConf,
+    });
+  }
+
+  // 3. Also surface explicit Deliverable modules if nothing matched yet (never inventing unrelated domain modules!)
+  if (matchedModules.length === 0 && candidateReqs.length > 0) {
+    const r0 = candidateReqs[0];
+    matchedModules.push({
+      id: "conceptual-clarification-needed",
+      moduleName: `${project.title} — Core Workflow Concept`,
+      explanation:
+        "Requirements need a bit more detail to sketch concrete screens. Showing a conceptual workflow placeholder until missing specs are clarified.",
+      actor: r0.stakeholder_role || "Target System Users",
+      actions: ["Clarify User Roles", "Specify Core Actions", "Confirm Data Outputs"],
+      inputs: ["High-level client objective"],
+      outputs: ["Refined Feature Modules (Pending Clarification)"],
+      visualKind: "conceptual_note",
+      linkedReqs: candidateReqs.slice(0, 3),
+      dependencies: [],
+      isConfirmed: false,
+      isConceptualOnly: true,
+    });
+  }
+
+  // User flow grounded directly in matched modules
+  const flowSteps = matchedModules.slice(0, 4).map((m) => `${m.moduleName.split("&")[0].trim()}`);
+
+  return { modules: matchedModules.slice(0, 6), flowSteps };
+}
+
+function ModuleWireframeSvg({ mod }: { mod: GeneratedSketchModule }) {
+  const shortTitle = mod.moduleName.slice(0, 34);
+  const a1 = (mod.actions[0] || "Action 1").slice(0, 16);
+  const a2 = (mod.actions[1] || "Action 2").slice(0, 16);
+  const in0 = (mod.inputs[0] || "Input").slice(0, 18);
+  const out0 = (mod.outputs[0] || "Output").slice(0, 18);
+
   return (
     <svg
-      viewBox="0 0 280 150"
+      viewBox="0 0 300 148"
       width="100%"
-      height="138"
+      height="136"
       role="img"
-      aria-label={`${title} layout illustration (not final design)`}
+      aria-label={`${mod.moduleName} wireframe illustration (not final design)`}
       style={{
         borderRadius: 8,
         border: "1px solid var(--border-subtle)",
@@ -102,197 +507,135 @@ function SketchWireframeSvg({ kind, title }: { kind: SketchKind; title: string }
         display: "block",
       }}
     >
-      {/* Window chrome */}
-      <rect x="0" y="0" width="280" height="20" fill="#14532d" />
+      <rect x="0" y="0" width="300" height="20" fill={mod.isConceptualOnly ? "#92400e" : "#14532d"} />
       <circle cx="12" cy="10" r="3" fill="#86efac" />
       <circle cx="22" cy="10" r="3" fill="#bbf7d0" />
-      <circle cx="32" cy="10" r="3" fill="#dcfce7" />
-      <text x="46" y="13" fontSize="8" fill="#ffffff" fontFamily="sans-serif">
-        {title.slice(0, 32)}
+      <text x="34" y="13" fontSize="8" fill="#ffffff" fontWeight="bold" fontFamily="sans-serif">
+        {shortTitle}
       </text>
 
-      {kind === "login" && (
+      {mod.visualKind === "registration_form" && (
         <g>
-          <rect x="75" y="34" width="130" height="100" rx="6" fill="#ffffff" stroke="#d1d5db" />
-          <rect x="92" y="48" width="96" height="14" rx="3" fill="#f0fdf4" stroke="#86efac" />
-          <rect x="92" y="68" width="96" height="14" rx="3" fill="#f0fdf4" stroke="#86efac" />
-          <rect x="92" y="92" width="96" height="18" rx="4" fill="#15803d" />
-          <text x="140" y="104" fontSize="8" fill="#ffffff" textAnchor="middle" fontFamily="sans-serif">
-            Sign In
+          <rect x="14" y="28" width="176" height="108" rx="6" fill="#ffffff" stroke="#d1d5db" />
+          <text x="24" y="42" fontSize="7.5" fill="#111827" fontWeight="bold" fontFamily="sans-serif">
+            {in0}
+          </text>
+          <rect x="24" y="48" width="154" height="14" rx="3" fill="#f0fdf4" stroke="#86efac" />
+          <rect x="24" y="68" width="154" height="14" rx="3" fill="#f0fdf4" stroke="#86efac" />
+          <rect x="24" y="88" width="90" height="14" rx="3" fill="#f9fafb" stroke="#d1d5db" />
+          <rect x="24" y="110" width="84" height="18" rx="4" fill="#15803d" />
+          <text x="66" y="122" fontSize="7.5" fill="#ffffff" textAnchor="middle" fontFamily="sans-serif">
+            {a1}
+          </text>
+          <rect x="198" y="28" width="88" height="108" rx="6" fill="#f0fdf4" stroke="#bbf7d0" />
+          <text x="208" y="44" fontSize="7.5" fill="#15803d" fontWeight="bold" fontFamily="sans-serif">
+            Produces
+          </text>
+          <text x="208" y="60" fontSize="7.5" fill="#1f2937" fontFamily="sans-serif">
+            {out0}
           </text>
         </g>
       )}
 
-      {kind === "booking" && (
+      {mod.visualKind === "calendar_scheduler" && (
         <g>
-          <rect x="14" y="32" width="150" height="104" rx="6" fill="#ffffff" stroke="#d1d5db" />
-          <rect x="24" y="44" width="40" height="24" rx="4" fill="#f0fdf4" stroke="#15803d" />
-          <rect x="70" y="44" width="40" height="24" rx="4" fill="#f3f4f6" />
-          <rect x="116" y="44" width="40" height="24" rx="4" fill="#f3f4f6" />
-          <rect x="24" y="76" width="132" height="46" rx="4" fill="#f9fafb" stroke="#e5e7eb" />
-          <rect x="174" y="32" width="92" height="104" rx="6" fill="#f0fdf4" stroke="#bbf7d0" />
-          <rect x="184" y="102" width="72" height="20" rx="4" fill="#15803d" />
-          <text x="220" y="115" fontSize="8" fill="#ffffff" textAnchor="middle" fontFamily="sans-serif">
-            Confirm Slot
+          <rect x="14" y="28" width="170" height="108" rx="6" fill="#ffffff" stroke="#d1d5db" />
+          <rect x="24" y="40" width="44" height="22" rx="4" fill="#15803d" />
+          <rect x="74" y="40" width="44" height="22" rx="4" fill="#f0fdf4" stroke="#86efac" />
+          <rect x="124" y="40" width="44" height="22" rx="4" fill="#f3f4f6" />
+          <rect x="24" y="70" width="144" height="54" rx="4" fill="#f9fafb" stroke="#e5e7eb" />
+          <text x="32" y="86" fontSize="7.5" fill="#374151" fontFamily="sans-serif">
+            {in0}
+          </text>
+          <rect x="192" y="28" width="94" height="108" rx="6" fill="#f0fdf4" stroke="#86efac" />
+          <rect x="202" y="106" width="74" height="20" rx="4" fill="#15803d" />
+          <text x="239" y="119" fontSize="7.5" fill="#ffffff" textAnchor="middle" fontFamily="sans-serif">
+            {a1}
+          </text>
+          <text x="202" y="46" fontSize="7.5" fill="#111827" fontWeight="bold" fontFamily="sans-serif">
+            {out0}
           </text>
         </g>
       )}
 
-      {kind === "billing" && (
+      {mod.visualKind === "billing_ledger" && (
         <g>
-          <rect x="14" y="32" width="160" height="104" rx="6" fill="#ffffff" stroke="#d1d5db" />
-          <line x1="24" y1="54" x2="164" y2="54" stroke="#e5e7eb" />
-          <line x1="24" y1="74" x2="164" y2="74" stroke="#e5e7eb" />
-          <line x1="24" y1="94" x2="164" y2="94" stroke="#e5e7eb" />
-          <rect x="24" y="104" width="90" height="18" rx="4" fill="#f0fdf4" stroke="#86efac" />
-          <rect x="182" y="32" width="84" height="104" rx="6" fill="#f0fdf4" stroke="#15803d" />
-          <rect x="192" y="98" width="64" height="22" rx="4" fill="#15803d" />
-          <text x="224" y="112" fontSize="8" fill="#ffffff" textAnchor="middle" fontFamily="sans-serif">
-            Generate Invoice
+          <rect x="14" y="28" width="174" height="108" rx="6" fill="#ffffff" stroke="#d1d5db" />
+          <text x="24" y="44" fontSize="7.5" fill="#111827" fontWeight="bold" fontFamily="sans-serif">
+            Line Items ({in0})
+          </text>
+          <line x1="24" y1="54" x2="178" y2="54" stroke="#e5e7eb" />
+          <line x1="24" y1="74" x2="178" y2="74" stroke="#e5e7eb" />
+          <line x1="24" y1="94" x2="178" y2="94" stroke="#e5e7eb" />
+          <rect x="24" y="104" width="96" height="20" rx="4" fill="#f0fdf4" stroke="#86efac" />
+          <rect x="196" y="28" width="90" height="108" rx="6" fill="#f0fdf4" stroke="#15803d" />
+          <rect x="204" y="102" width="74" height="22" rx="4" fill="#15803d" />
+          <text x="241" y="116" fontSize="7.5" fill="#ffffff" textAnchor="middle" fontFamily="sans-serif">
+            {a1}
+          </text>
+          <text x="204" y="48" fontSize="7.5" fill="#14532d" fontWeight="bold" fontFamily="sans-serif">
+            {out0}
           </text>
         </g>
       )}
 
-      {kind === "inventory" && (
+      {(mod.visualKind === "medical_records" || mod.visualKind === "rx_lab_workflow") && (
         <g>
-          <rect x="14" y="32" width="80" height="42" rx="5" fill="#f0fdf4" stroke="#86efac" />
-          <rect x="100" y="32" width="80" height="42" rx="5" fill="#fffbeb" stroke="#fcd34d" />
-          <rect x="186" y="32" width="80" height="42" rx="5" fill="#ffffff" stroke="#d1d5db" />
-          <rect x="14" y="82" width="252" height="54" rx="5" fill="#ffffff" stroke="#d1d5db" />
-          <line x1="24" y1="100" x2="256" y2="100" stroke="#e5e7eb" />
-          <line x1="24" y1="118" x2="256" y2="118" stroke="#e5e7eb" />
-        </g>
-      )}
-
-      {kind === "records" && (
-        <g>
-          <rect x="14" y="30" width="180" height="18" rx="4" fill="#ffffff" stroke="#d1d5db" />
-          <rect x="200" y="30" width="66" height="18" rx="4" fill="#15803d" />
-          <rect x="14" y="56" width="252" height="80" rx="6" fill="#ffffff" stroke="#d1d5db" />
-          <rect x="24" y="66" width="36" height="28" rx="4" fill="#f0fdf4" stroke="#86efac" />
-          <rect x="70" y="68" width="180" height="8" rx="2" fill="#e5e7eb" />
-          <rect x="70" y="82" width="130" height="8" rx="2" fill="#e5e7eb" />
-          <line x1="24" y1="104" x2="256" y2="104" stroke="#e5e7eb" />
-        </g>
-      )}
-
-      {kind === "tracking" && (
-        <g>
-          <rect x="14" y="32" width="252" height="104" rx="6" fill="#ffffff" stroke="#d1d5db" />
-          <line x1="44" y1="74" x2="236" y2="74" stroke="#15803d" strokeWidth="3" />
-          <circle cx="44" cy="74" r="9" fill="#15803d" />
-          <circle cx="140" cy="74" r="9" fill="#15803d" />
-          <circle cx="236" cy="74" r="9" fill="#f0fdf4" stroke="#15803d" strokeWidth="2" />
-          <text x="44" y="96" fontSize="7" fill="#374151" textAnchor="middle" fontFamily="sans-serif">
-            Submitted
+          <rect x="14" y="28" width="84" height="108" rx="6" fill="#f0fdf4" stroke="#86efac" />
+          <circle cx="38" cy="52" r="14" fill="#15803d" opacity="0.2" stroke="#15803d" />
+          <rect x="22" y="76" width="68" height="8" rx="2" fill="#86efac" />
+          <rect x="22" y="92" width="56" height="8" rx="2" fill="#bbf7d0" />
+          <rect x="106" y="28" width="180" height="108" rx="6" fill="#ffffff" stroke="#d1d5db" />
+          <text x="116" y="44" fontSize="7.5" fill="#111827" fontWeight="bold" fontFamily="sans-serif">
+            {in0} → {out0}
           </text>
-          <text x="140" y="96" fontSize="7" fill="#374151" textAnchor="middle" fontFamily="sans-serif">
-            In Progress
+          <rect x="116" y="54" width="160" height="18" rx="4" fill="#f9fafb" stroke="#e5e7eb" />
+          <rect x="116" y="78" width="160" height="18" rx="4" fill="#f9fafb" stroke="#e5e7eb" />
+          <rect x="116" y="104" width="78" height="20" rx="4" fill="#15803d" />
+          <text x="155" y="117" fontSize="7.5" fill="#ffffff" textAnchor="middle" fontFamily="sans-serif">
+            {a1}
           </text>
-          <text x="236" y="96" fontSize="7" fill="#374151" textAnchor="middle" fontFamily="sans-serif">
-            Completed
+          <rect x="200" y="104" width="76" height="20" rx="4" fill="#f0fdf4" stroke="#15803d" />
+          <text x="238" y="117" fontSize="7.5" fill="#15803d" textAnchor="middle" fontFamily="sans-serif">
+            {a2}
           </text>
         </g>
       )}
 
-      {kind === "reports" && (
+      {(mod.visualKind === "fleet_map" || mod.visualKind === "production_wallboard") && (
         <g>
-          <rect x="14" y="32" width="252" height="104" rx="6" fill="#ffffff" stroke="#d1d5db" />
-          <rect x="34" y="88" width="24" height="34" rx="2" fill="#86efac" />
-          <rect x="72" y="68" width="24" height="54" rx="2" fill="#16a34a" />
-          <rect x="110" y="52" width="24" height="70" rx="2" fill="#15803d" />
-          <rect x="148" y="76" width="24" height="46" rx="2" fill="#166534" />
-          <rect x="194" y="48" width="58" height="20" rx="4" fill="#f0fdf4" stroke="#15803d" />
-          <text x="223" y="61" fontSize="7" fill="#15803d" textAnchor="middle" fontFamily="sans-serif">
-            Export PDF
+          <rect x="14" y="28" width="272" height="108" rx="6" fill="#ffffff" stroke="#d1d5db" />
+          <rect x="24" y="38" width="80" height="36" rx="4" fill="#f0fdf4" stroke="#15803d" />
+          <rect x="110" y="38" width="80" height="36" rx="4" fill="#fffbeb" stroke="#b45309" />
+          <rect x="196" y="38" width="80" height="36" rx="4" fill="#f0fdf4" stroke="#86efac" />
+          <line x1="34" y1="106" x2="266" y2="106" stroke="#15803d" strokeWidth="2.5" />
+          <circle cx="48" cy="106" r="7" fill="#15803d" />
+          <circle cx="150" cy="106" r="7" fill="#15803d" />
+          <circle cx="252" cy="106" r="7" fill="#f0fdf4" stroke="#15803d" strokeWidth="2" />
+          <text x="24" y="92" fontSize="7.5" fill="#374151" fontFamily="sans-serif">
+            {a1} · {out0}
           </text>
         </g>
       )}
 
-      {kind === "alerts" && (
+      {(mod.visualKind === "dashboard_cards" ||
+        mod.visualKind === "inventory_table" ||
+        mod.visualKind === "catalog_cart" ||
+        mod.visualKind === "portal_roster" ||
+        mod.visualKind === "conceptual_note") && (
         <g>
-          <rect x="18" y="34" width="244" height="28" rx="5" fill="#fffbeb" stroke="#f59e0b" />
-          <circle cx="32" cy="48" r="5" fill="#f59e0b" />
-          <rect x="44" y="43" width="140" height="8" rx="2" fill="#fde68a" />
-          <rect x="18" y="68" width="244" height="28" rx="5" fill="#f0fdf4" stroke="#15803d" />
-          <circle cx="32" cy="82" r="5" fill="#15803d" />
-          <rect x="44" y="77" width="160" height="8" rx="2" fill="#86efac" />
-          <rect x="18" y="102" width="244" height="28" rx="5" fill="#ffffff" stroke="#d1d5db" />
-          <circle cx="32" cy="116" r="5" fill="#6b7280" />
-          <rect x="44" y="111" width="120" height="8" rx="2" fill="#e5e7eb" />
-        </g>
-      )}
-    </svg>
-  );
-}
-
-function CommonLayoutTemplateSvg({ projectType, title }: { projectType: string; title: string }) {
-  const isDesign = /logo|brand|poster|design/i.test(projectType);
-  return (
-    <svg
-      viewBox="0 0 560 175"
-      width="100%"
-      height="156"
-      role="img"
-      aria-label={`Common template layout for ${title}`}
-      style={{
-        borderRadius: 10,
-        border: "1px solid var(--border-subtle)",
-        background: "var(--bg-page)",
-        display: "block",
-      }}
-    >
-      <rect x="0" y="0" width="560" height="24" fill="#14532d" />
-      <circle cx="14" cy="12" r="3.5" fill="#86efac" />
-      <circle cx="26" cy="12" r="3.5" fill="#bbf7d0" />
-      <text x="42" y="15.5" fontSize="9" fill="#ffffff" fontWeight="bold" fontFamily="sans-serif">
-        {isDesign ? "Brand & Logo Concept Board" : `${title.slice(0, 36)} — Common Layout Template`}
-      </text>
-      {isDesign ? (
-        <g>
-          <rect x="18" y="36" width="190" height="122" rx="8" fill="#ffffff" stroke="#15803d" />
-          <circle cx="113" cy="86" r="28" fill="#f0fdf4" stroke="#15803d" strokeWidth="2.5" />
-          <polygon points="113,66 130,98 96,98" fill="#15803d" />
-          <text x="113" y="138" fontSize="9" fill="#111827" fontWeight="bold" textAnchor="middle" fontFamily="sans-serif">
-            Primary Vector Mark
+          <rect x="14" y="28" width="84" height="36" rx="5" fill="#f0fdf4" stroke="#86efac" />
+          <rect x="106" y="28" width="84" height="36" rx="5" fill="#ffffff" stroke="#d1d5db" />
+          <rect x="198" y="28" width="88" height="36" rx="5" fill="#15803d" />
+          <text x="242" y="49" fontSize="7.5" fill="#ffffff" textAnchor="middle" fontFamily="sans-serif">
+            {a1}
           </text>
-          <rect x="224" y="36" width="150" height="56" rx="6" fill="#14532d" />
-          <text x="299" y="68" fontSize="9" fill="#ffffff" textAnchor="middle" fontFamily="sans-serif">
-            Dark Surface Variant
+          <rect x="14" y="72" width="272" height="64" rx="6" fill="#ffffff" stroke="#d1d5db" />
+          <text x="24" y="88" fontSize="7.5" fill="#111827" fontWeight="bold" fontFamily="sans-serif">
+            {in0} → {out0}
           </text>
-          <rect x="224" y="102" width="150" height="56" rx="6" fill="#f0fdf4" stroke="#86efac" />
-          <text x="299" y="134" fontSize="9" fill="#15803d" textAnchor="middle" fontFamily="sans-serif">
-            Icon &amp; Mobile Badge
-          </text>
-          <rect x="388" y="36" width="154" height="122" rx="8" fill="#ffffff" stroke="#d1d5db" />
-          <rect x="404" y="52" width="32" height="32" rx="6" fill="#15803d" />
-          <rect x="444" y="52" width="32" height="32" rx="6" fill="#166534" />
-          <rect x="484" y="52" width="32" height="32" rx="6" fill="#f0fdf4" stroke="#d1d5db" />
-          <rect x="404" y="96" width="120" height="10" rx="3" fill="#e5e7eb" />
-          <rect x="404" y="114" width="90" height="10" rx="3" fill="#e5e7eb" />
-        </g>
-      ) : (
-        <g>
-          {/* Sidebar */}
-          <rect x="10" y="32" width="104" height="132" rx="6" fill="#14532d" />
-          <rect x="20" y="46" width="84" height="14" rx="4" fill="#166534" />
-          <rect x="20" y="68" width="76" height="10" rx="3" fill="#22c55e" opacity="0.45" />
-          <rect x="20" y="86" width="68" height="10" rx="3" fill="#ffffff" opacity="0.2" />
-          <rect x="20" y="104" width="72" height="10" rx="3" fill="#ffffff" opacity="0.2" />
-          {/* Main workspace */}
-          <rect x="124" y="32" width="424" height="38" rx="6" fill="#f0fdf4" stroke="#bbf7d0" />
-          <rect x="136" y="44" width="140" height="12" rx="3" fill="#15803d" />
-          <rect x="446" y="40" width="88" height="22" rx="4" fill="#15803d" />
-          <rect x="124" y="78" width="134" height="86" rx="6" fill="#ffffff" stroke="#d1d5db" />
-          <rect x="268" y="78" width="134" height="86" rx="6" fill="#ffffff" stroke="#d1d5db" />
-          <rect x="412" y="78" width="136" height="86" rx="6" fill="#ffffff" stroke="#d1d5db" />
-          <rect x="136" y="92" width="78" height="10" rx="3" fill="#86efac" />
-          <rect x="136" y="110" width="106" height="8" rx="2" fill="#e5e7eb" />
-          <rect x="136" y="124" width="90" height="8" rx="2" fill="#e5e7eb" />
-          <rect x="280" y="92" width="84" height="10" rx="3" fill="#86efac" />
-          <rect x="280" y="110" width="104" height="8" rx="2" fill="#e5e7eb" />
-          <rect x="424" y="92" width="74" height="10" rx="3" fill="#fcd34d" />
-          <rect x="424" y="110" width="104" height="8" rx="2" fill="#e5e7eb" />
+          <line x1="24" y1="98" x2="276" y2="98" stroke="#e5e7eb" />
+          <line x1="24" y1="116" x2="276" y2="116" stroke="#e5e7eb" />
         </g>
       )}
     </svg>
@@ -301,159 +644,196 @@ function CommonLayoutTemplateSvg({ projectType, title }: { projectType: string; 
 
 export function SystemVisualsPanel({ project }: { project: ProjectDetail }) {
   const { t } = useI18n();
-  const { technicalView } = useProjectWorkspace();
-  const { sketches, flowSteps } = useMemo(() => {
-    const activeReqs = (project.requirements || []).filter(
-      (r) => (r.approval_status || "") !== "rejected" && r.status !== "suggested"
-    );
-    const matched: ScreenSketchSpec[] = [];
-    for (const matcher of SKETCH_MATCHERS) {
-      const hits = activeReqs.filter((r) =>
-        matcher.regex.test(`${r.title} ${r.description}`)
-      );
-      if (hits.length > 0) {
-        matched.push({
-          kind: matcher.kind,
-          title: matcher.title,
-          purpose: matcher.purpose,
-          linkedReqs: hits.slice(0, 3),
-          device: matcher.device,
-        });
-      }
-    }
+  const { technicalView, isDeveloperAuthorized } = useProjectWorkspace();
+  const showTechDetails = isDeveloperAuthorized && (technicalView || project.my_role === "developer");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
-    const fallbackSpecs: Array<ScreenSketchSpec> = [
-      { kind: "login", title: "Account Sign-In & Role Portal", purpose: "Separates customer, staff, and administrator access securely based on role.", linkedReqs: activeReqs.slice(0, 2), device: "Desktop" },
-      { kind: "records", title: "Core Records & Management View", purpose: "Central searchable table for managing primary items and statuses.", linkedReqs: activeReqs.slice(0, 2), device: "Desktop" },
-      { kind: "tracking", title: "Live Workflow & Progress Tracker", purpose: "Shows step-by-step progress updates from submission to completion.", linkedReqs: activeReqs.slice(0, 2), device: "Mobile & Desktop" },
-      { kind: "reports", title: "Summary & PDF Export Console", purpose: "Provides downloadable summaries and status overview.", linkedReqs: activeReqs.slice(0, 2), device: "Desktop" },
-    ];
-    for (const fb of fallbackSpecs) {
-      if (matched.length >= 4) break;
-      if (!matched.some((m) => m.kind === fb.kind)) {
-        matched.push(fb);
-      }
-    }
+  const { modules, flowSteps } = useMemo(() => deriveDynamicModules(project), [project]);
 
-    const cappedSketches = matched.slice(0, 4);
-
-    const steps = ["Client submits request"];
-    if (cappedSketches.some((m) => m.kind === "login")) steps.push("Role sign-in");
-    if (cappedSketches.some((m) => m.kind === "records" || m.kind === "booking" || m.kind === "inventory")) {
-      steps.push("Core workflow action");
-    }
-    if (cappedSketches.some((m) => m.kind === "tracking" || m.kind === "alerts")) {
-      steps.push("Status update & alerts");
-    }
-    if (cappedSketches.some((m) => m.kind === "billing" || m.kind === "reports")) {
-      steps.push("Payment / report output");
-    }
-    if (steps.length === 1) {
-      steps.push("Staff review", "Confirmed record & export");
-    }
-
-    return { sketches: cappedSketches, flowSteps: steps };
-  }, [project.requirements]);
-
-  const projectTypeStr = String((project.detected_context as Record<string, unknown> | undefined)?.project_type || project.domain || "");
-
-  if (sketches.length === 0) {
+  if (modules.length === 0) {
     return null;
   }
 
   return (
     <section className="card" style={{ marginBottom: 20 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 8,
+          marginBottom: 12,
+        }}
+      >
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <Eye size={18} style={{ color: "var(--accent)" }} />
           <div>
             <h2 className="card-title" style={{ margin: 0 }}>
-              {t("visTitle")}
+              {t("visTitle")} — {project.title}
             </h2>
             <p style={{ margin: "2px 0 0", fontSize: "0.82rem", color: "var(--text-secondary)" }}>
-              {t("visSubtitle")}
+              {project.domain} · Dynamically generated from your project&apos;s extracted requirements ({modules.length} module{modules.length === 1 ? "" : "s"})
             </p>
           </div>
         </div>
         <span className="badge badge-suggested">{t("visNotFinal")}</span>
       </div>
 
-      {/* User-flow diagram */}
+      {/* Requirement-derived User Flow */}
+      {flowSteps.length > 0 && (
+        <div
+          role="region"
+          aria-label={`Requirement-based flow: ${flowSteps.join(" then ")}`}
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 8,
+            padding: "10px 14px",
+            borderRadius: 10,
+            background: "var(--accent-soft)",
+            border: "1px solid var(--border-subtle)",
+            marginBottom: 14,
+          }}
+        >
+          <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--accent)" }}>
+            {t("visFlowHeading")}:
+          </span>
+          {flowSteps.map((st, idx) => (
+            <React.Fragment key={`${st}-${idx}`}>
+              <span
+                style={{
+                  padding: "4px 10px",
+                  borderRadius: 6,
+                  background: "var(--bg-surface)",
+                  border: "1px solid var(--border-strong)",
+                  fontSize: "0.82rem",
+                  fontWeight: 600,
+                }}
+              >
+                {idx + 1}. {st}
+              </span>
+              {idx < flowSteps.length - 1 && (
+                <ArrowRight size={14} style={{ color: "var(--accent)" }} />
+              )}
+            </React.Fragment>
+          ))}
+        </div>
+      )}
+
+      {/* Dynamic Requirement-Traceable Module Sketches */}
       <div
-        role="region"
-        aria-label={`Suggested user flow: ${flowSteps.join(" then ")}`}
         style={{
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: 8,
-          padding: "10px 14px",
-          borderRadius: 10,
-          background: "var(--accent-soft)",
-          border: "1px solid var(--border-subtle)",
-          marginBottom: 14,
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))",
+          gap: 14,
         }}
       >
-        <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--accent)" }}>
-          {t("visFlowHeading")}:
-        </span>
-        {flowSteps.map((st, idx) => (
-          <React.Fragment key={st}>
-            <span
+        {modules.map((mod) => {
+          const isExpanded = expandedId === mod.id;
+          return (
+            <div
+              key={mod.id}
+              className="card card-compact"
               style={{
-                padding: "4px 10px",
-                borderRadius: 6,
-                background: "var(--bg-surface)",
-                border: "1px solid var(--border-strong)",
-                fontSize: "0.82rem",
-                fontWeight: 600,
+                background: "var(--bg-page)",
+                borderLeft: `4px solid ${mod.isConfirmed ? "var(--success)" : "#B45309"}`,
+                display: "grid",
+                gap: 8,
               }}
             >
-              {idx + 1}. {st}
-            </span>
-            {idx < flowSteps.length - 1 && <ArrowRight size={14} style={{ color: "var(--accent)" }} />}
-          </React.Fragment>
-        ))}
-      </div>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  gap: 8,
+                  flexWrap: "wrap",
+                }}
+              >
+                <div>
+                  <strong style={{ fontSize: "0.95rem", display: "block" }}>
+                    {mod.moduleName}
+                  </strong>
+                  <span style={{ fontSize: "0.76rem", color: "var(--text-muted)", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <UserCheck size={12} /> {mod.actor}
+                  </span>
+                </div>
+                <span
+                  className={`badge ${
+                    mod.isConfirmed
+                      ? "badge-confirmed"
+                      : mod.isConceptualOnly
+                      ? "badge-ambiguous"
+                      : "badge-suggested"
+                  }`}
+                  style={{ fontSize: "0.7rem" }}
+                >
+                  {mod.isConfirmed
+                    ? "Confirmed Scope"
+                    : mod.isConceptualOnly
+                    ? "Conceptual Illustration"
+                    : "Needs Confirmation"}
+                </span>
+              </div>
 
-      {/* Basic Common Template Preview */}
-      <div
-        className="card card-compact"
-        style={{ marginBottom: 14, background: "var(--bg-page)", border: "1px solid var(--border-subtle)" }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
-          <strong style={{ fontSize: "0.9rem" }}>Basic Common System Template</strong>
-          <span className="badge badge-neutral">{projectTypeStr || "Web Application"}</span>
-        </div>
-        <CommonLayoutTemplateSvg projectType={projectTypeStr} title={project.title} />
-      </div>
+              <ModuleWireframeSvg mod={mod} />
 
-      {/* Up to 4 Requirement-Derived Sketches */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", gap: 12 }}>
-        {sketches.map((sk) => (
-          <div
-            key={sk.kind}
-            className="card card-compact"
-            style={{ background: "var(--bg-page)", display: "grid", gap: 8 }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 6, alignItems: "center" }}>
-              <strong style={{ fontSize: "0.9rem" }}>{sk.title}</strong>
-              <span className="badge badge-neutral" style={{ fontSize: "0.7rem" }}>
-                {sk.device}
-              </span>
+              <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
+                {mod.explanation}
+              </div>
+
+              <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                <strong>Traceable to:</strong>{" "}
+                {mod.linkedReqs
+                  .map((r) => (showTechDetails ? `${r.code} (${r.title})` : r.title))
+                  .join("; ")}
+              </div>
+
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ justifySelf: "start" }}
+                onClick={() => setExpandedId((prev) => (prev === mod.id ? null : mod.id))}
+              >
+                {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                <span>{isExpanded ? "Hide Module Specs" : "Inspect Inputs, Actions & Dependencies"}</span>
+              </button>
+
+              {isExpanded && (
+                <div
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: 8,
+                    background: "var(--bg-card)",
+                    border: "1px solid var(--border-subtle)",
+                    fontSize: "0.8rem",
+                    display: "grid",
+                    gap: 6,
+                  }}
+                >
+                  <div>
+                    <Layers size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                    <strong>Key Actions:</strong> {mod.actions.join(" · ")}
+                  </div>
+                  <div>
+                    <strong>Inputs:</strong> {mod.inputs.join(", ")}
+                  </div>
+                  <div>
+                    <strong>Outputs:</strong> {mod.outputs.join(", ")}
+                  </div>
+                  {mod.dependencies.length > 0 && (
+                    <div style={{ color: "var(--accent)" }}>
+                      <GitBranch size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                      <strong>Dependencies:</strong> {mod.dependencies.join(" | ")}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
-            <SketchWireframeSvg kind={sk.kind} title={sk.title} />
-            <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
-              <strong>What this is for:</strong> {sk.purpose}
-            </div>
-            <div style={{ fontSize: "0.76rem", color: "var(--text-muted)" }}>
-              <strong>Based on:</strong>{" "}
-              {sk.linkedReqs
-                .map((r) => (technicalView || project.my_role === "developer" ? `${r.code} (${r.title})` : r.title))
-                .join("; ")}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </section>
   );

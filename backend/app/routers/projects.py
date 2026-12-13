@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import ForbiddenError
 from app.core.rate_limit import rate_limit
 from app.core.security import get_current_user
 from app.database import get_db
@@ -40,7 +41,7 @@ def list_projects(
         db, current_user, include_deleted=include_deleted, limit=limit, offset=offset
     )
     response.headers["X-Total-Count"] = str(total)
-    return [ProjectService.to_summary(p) for p in projects]
+    return [ProjectService.to_summary(p, current_user) for p in projects]
 
 
 @router.post("", response_model=ProjectSummaryResponse, status_code=status.HTTP_201_CREATED)
@@ -50,7 +51,7 @@ def create_project(
     db: Session = Depends(get_db),
 ) -> ProjectSummaryResponse:
     project = ProjectService.create_project(db, current_user, payload)
-    return ProjectService.to_summary(project)
+    return ProjectService.to_summary(project, current_user)
 
 
 @router.get("/{project_id}", response_model=ProjectDetailResponse)
@@ -60,8 +61,11 @@ def get_project_detail(
     db: Session = Depends(get_db),
 ) -> ProjectDetailResponse:
     project = ProjectService.get_project_with_access(db, project_id, current_user)
-    summary = ProjectService.to_summary(project)
+    is_dev = ProjectService.is_developer_user(current_user, project)
+    summary = ProjectService.to_summary(project, current_user)
     budget_assessment = BudgetFeasibilityEngine.assess_project(db, project)
+    if not is_dev:
+        budget_assessment["parameters_used"] = {}
     return ProjectDetailResponse(
         **summary.model_dump(),
         requests=project.requests,
@@ -72,7 +76,7 @@ def get_project_detail(
         brief=project.brief,
         activities=project.activities,
         links=project.links,
-        requirement_versions=project.requirement_versions,
+        requirement_versions=project.requirement_versions if is_dev else [],
         impact_flags=project.impact_flags,
         budget_assessment=BudgetAssessmentResponse(**budget_assessment),
     )
@@ -85,7 +89,32 @@ def get_project_budget_assessment(
     db: Session = Depends(get_db),
 ) -> BudgetAssessmentResponse:
     project = ProjectService.get_project_with_access(db, project_id, current_user)
-    return BudgetAssessmentResponse(**BudgetFeasibilityEngine.assess_project(db, project))
+    data = BudgetFeasibilityEngine.assess_project(db, project)
+    if not ProjectService.is_developer_user(current_user, project):
+        data["parameters_used"] = {}
+    return BudgetAssessmentResponse(**data)
+
+
+@router.get("/{project_id}/technical-workspace")
+def get_technical_workspace(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    if not ProjectService.is_developer_user(current_user, project):
+        raise ForbiddenError("Technical workspace access is restricted to authorized developers.")
+    summary = ProjectService.to_summary(project, current_user)
+    budget_eval = BudgetFeasibilityEngine.assess_project(db, project)
+    return {
+        "project": summary.model_dump(),
+        "requirements_count": len(project.requirements or []),
+        "metrics_breakdown": summary.metrics_breakdown,
+        "budget_parameters": budget_eval.get("parameters_used", {}),
+        "dependency_links_count": len(project.links or []),
+        "impact_flags_open": sum(1 for f in (project.impact_flags or []) if f.status == "open"),
+        "requirement_versions_count": len(project.requirement_versions or []),
+    }
 
 
 @router.patch("/{project_id}", response_model=ProjectSummaryResponse)
@@ -191,6 +220,8 @@ def get_project_history(
     db: Session = Depends(get_db),
 ) -> list[ActivityLogResponse]:
     project = ProjectService.get_project_with_access(db, project_id, current_user)
+    if view == "developer" and not ProjectService.is_developer_user(current_user, project):
+        raise ForbiddenError("Developer role or project developer invitation is required for developer history.")
     items = ProjectService.list_history(project, view_mode=view)
     response.headers["X-Total-Count"] = str(len(items))
     sliced = items[offset : offset + limit]

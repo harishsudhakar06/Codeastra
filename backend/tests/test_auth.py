@@ -34,10 +34,12 @@ def test_register_login_logout_and_role_protection(client: TestClient) -> None:
     assert me_res.status_code == 200
     assert me_res.json()["role"] == "client"
 
-    # Shared-with-me endpoint returns only projects this user was invited to (none initially)
-    shared_dash = client.get("/api/v1/dashboard/team", headers=headers)
-    assert shared_dash.status_code == 200
-    assert shared_dash.json()["total_projects"] == 0
+    # Client dashboard returns 200 (0 projects initially), while Developer Workspace /team strictly returns 403 for customers
+    client_dash = client.get("/api/v1/dashboard/client", headers=headers)
+    assert client_dash.status_code == 200
+    assert client_dash.json()["total_projects"] == 0
+    blocked_dev_dash = client.get("/api/v1/dashboard/team", headers=headers)
+    assert blocked_dev_dash.status_code == 403
 
     # Logout revokes session
     logout_res = client.post("/api/v1/auth/logout", headers=headers)
@@ -80,16 +82,23 @@ def test_forgot_and_reset_password_flow(client: TestClient) -> None:
     )
     assert bad_login.status_code == 401
 
-    # New password succeeds and accesses shared-with-me dashboard
+    # New password succeeds and accesses customer dashboard while developer workspace stays blocked (403)
     good_login = client.post(
         "/api/v1/auth/login",
         json={"email": "resetuser@acme.io", "password": "NewPassword99"},
     )
     assert good_login.status_code == 200
     user_token = good_login.json()["access_token"]
-    shared_dash = client.get(
-        "/api/v1/dashboard/team",
+    client_dash = client.get(
+        "/api/v1/dashboard/client",
         headers={"Authorization": f"Bearer {user_token}"},
     )
-    assert shared_dash.status_code == 200
-    assert shared_dash.json()["total_projects"] == 0
+    assert client_dash.status_code == 200
+    assert client_dash.json()["total_projects"] == 0
+    assert (
+        client.get(
+            "/api/v1/dashboard/team",
+            headers={"Authorization": f"Bearer {user_token}"},
+        ).status_code
+        == 403
+    )

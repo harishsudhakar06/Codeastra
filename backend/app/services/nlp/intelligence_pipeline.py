@@ -1524,7 +1524,84 @@ class PrototypeEngine:
             ][:3]
             return (matched, True) if matched else ([fallback], False)
 
-        is_medical_dom = any(k in low_domain for k in ("health", "hospital", "clinic", "medical"))
+        is_medical_dom = any(k in low_domain for k in ("health", "hospital", "clinic", "medical", "telehealth"))
+        if is_medical_dom:
+            med_modules = []
+            hc_specs = [
+                ("patient-reg", "Patient Registration & Intake", ("patient registration", "register", "intake", "insurance"), "Patient"),
+                ("appointments", "Appointment Scheduling", ("appointment", "book", "schedule", "slot"), "Patient / Receptionist"),
+                ("emr", "Electronic Medical Records & Prescriptions", ("emr", "ehr", "medical record", "prescription", "diagnosis"), "Doctor"),
+                ("lab-pharmacy", "Laboratory & Pharmacy Workflow", ("lab", "pharmacy", "test", "medicine"), "Lab Tech / Pharmacist"),
+                ("billing", "Hospital Billing & Payments", ("billing", "invoice", "payment", "fee"), "Billing Clerk"),
+            ]
+            for sid, stitle, hints, actor in hc_specs:
+                matched_r = [r for r in requirements if r.status != "suggested" and any(h in f"{r.title} {r.description}".lower() for h in hints)]
+                if matched_r:
+                    has_conf = any(r.status in {"confirmed", "client_selected"} for r in matched_r)
+                    med_modules.append(
+                        {
+                            "zone": actor,
+                            "title": stitle,
+                            "badge_type": "confirmed_requirement" if has_conf else "requires_confirmation",
+                            "requires_confirmation": not has_conf,
+                            "items": [f"{r.title}" for r in matched_r[:3]],
+                        }
+                    )
+            if not med_modules:
+                med_modules.append(
+                    {
+                        "zone": "Conceptual Healthcare Scope",
+                        "title": f"{project_title} — Core Clinical Portal",
+                        "badge_type": "requires_confirmation",
+                        "requires_confirmation": True,
+                        "items": ["Clarify specific hospital modules (appointments, EMR, lab, pharmacy, billing)"],
+                    }
+                )
+            return [
+                {
+                    "id": "proto-healthcare-dynamic",
+                    "title": f"{project_title} — Clinical & Hospital Modules",
+                    "concept_type": "Role-Based Clinical Wireframe (Illustrative Only)",
+                    "summary": f"Requirement-traceable layout for {project_title} ({domain}) scoped strictly to mentioned hospital workflows.",
+                    "status": "proposed",
+                    "notes": "",
+                    "blocks": med_modules[:5],
+                }
+            ]
+
+        if any(k in low_domain for k in ("logistic", "fleet", "transport", "shipping", "delivery", "supply")):
+            log_blocks = []
+            for stitle, hints, actor in [
+                ("Fleet & GPS Tracking", ("fleet", "vehicle", "truck", "gps", "driver"), "Dispatcher"),
+                ("Shipment & Delivery Management", ("delivery", "shipment", "parcel", "pod", "pickup"), "Courier / Customer"),
+                ("Route Planning & Dispatch", ("route", "dispatch", "eta", "schedule"), "Coordinator"),
+                ("Warehouse & Stock Operations", ("warehouse", "barcode", "inventory", "stock", "bin"), "Warehouse Staff"),
+            ]:
+                matched_r = [r for r in requirements if r.status != "suggested" and any(h in f"{r.title} {r.description}".lower() for h in hints)]
+                if matched_r:
+                    has_conf = any(r.status in {"confirmed", "client_selected"} for r in matched_r)
+                    log_blocks.append(
+                        {
+                            "zone": actor,
+                            "title": stitle,
+                            "badge_type": "confirmed_requirement" if has_conf else "requires_confirmation",
+                            "requires_confirmation": not has_conf,
+                            "items": [r.title for r in matched_r[:3]],
+                        }
+                    )
+            if log_blocks:
+                return [
+                    {
+                        "id": "proto-logistics-dynamic",
+                        "title": f"{project_title} — Logistics & Fleet Operations",
+                        "concept_type": "Operations & Tracking Concept (Illustrative Only)",
+                        "summary": f"Traceable logistics screens for {project_title} across fleet, routes, and shipments.",
+                        "status": "proposed",
+                        "notes": "",
+                        "blocks": log_blocks[:5],
+                    }
+                ]
+
         if not is_medical_dom and any(k in low_domain for k in ("bookstore", "e-commerce", "marketplace")):
             buy_items, buy_conf = _req_items(("buy", "book", "order", "purchase", "cart"), "Online book purchasing flow")
             return [

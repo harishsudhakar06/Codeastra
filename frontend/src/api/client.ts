@@ -145,6 +145,11 @@ export const api = {
       method: "POST",
     }),
 
+  demoDeveloperLogin: () =>
+    request<AuthTokenResponse>("/auth/demo-login-developer", {
+      method: "POST",
+    }),
+
   demoReset: () =>
     request<{ message: string; deleted_projects: number }>("/auth/demo-reset", {
       method: "POST",

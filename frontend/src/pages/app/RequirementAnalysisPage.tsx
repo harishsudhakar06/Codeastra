@@ -126,7 +126,7 @@ export function RequirementAnalysisPage() {
   const { projectId: routeId } = useParams();
   const [searchParams] = useSearchParams();
   const { t, translateDomain, translateSystemText, translateCategory } = useI18n();
-  const { activeProjectId, projects, refreshWorkspace, syncProjectSummary, technicalView } = useProjectWorkspace();
+  const { activeProjectId, projects, refreshWorkspace, syncProjectSummary, technicalView, isDeveloperAuthorized } = useProjectWorkspace();
   const projectId = routeId || activeProjectId || projects[0]?.id || "";
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
@@ -163,6 +163,7 @@ export function RequirementAnalysisPage() {
   const [depSuccess, setDepSuccess] = useState("");
   const [lastUndo, setLastUndo] = useState<{ label: string; run: () => Promise<void> } | null>(null);
   const [undoBusy, setUndoBusy] = useState(false);
+  const [reqTypeFilter, setReqTypeFilter] = useState<"all" | "functional" | "non_functional">("all");
 
   useEffect(() => {
     if (searchParams.get("impact")) {
@@ -172,10 +173,10 @@ export function RequirementAnalysisPage() {
   }, [searchParams]);
 
   useEffect(() => {
-    if (!technicalView) {
-      setAnalysisStep((prev) => (prev === 4 && project?.my_role !== "developer" ? 1 : prev));
+    if (!isDeveloperAuthorized) {
+      setAnalysisStep((prev) => (prev === 4 ? 1 : prev));
     }
-  }, [technicalView, project?.my_role]);
+  }, [isDeveloperAuthorized]);
 
   const formatCustomerTitle = (rawTitle: string) =>
     translateSystemText(
@@ -707,9 +708,18 @@ export function RequirementAnalysisPage() {
 
   const findings: Finding[] = project.findings || [];
   const isOwner = (project.my_role || "owner") === "owner";
-  const looksRightReqs = project.requirements.filter((r) => isLooksRightReq(r));
-  const needsAnswerReqs = project.requirements.filter((r) => isNeedsAnswerReq(r));
-  const suggestionReqs = project.requirements.filter((r) => isSuggestionReq(r));
+  const matchesTypeFilter = (r: Requirement) => {
+    if (reqTypeFilter === "functional") {
+      return ["functional", "user_role", "integration"].includes(r.category);
+    }
+    if (reqTypeFilter === "non_functional") {
+      return ["non_functional", "security_compliance"].includes(r.category);
+    }
+    return true;
+  };
+  const looksRightReqs = project.requirements.filter((r) => isLooksRightReq(r) && matchesTypeFilter(r));
+  const needsAnswerReqs = project.requirements.filter((r) => isNeedsAnswerReq(r) && matchesTypeFilter(r));
+  const suggestionReqs = project.requirements.filter((r) => isSuggestionReq(r) && matchesTypeFilter(r));
   const looksRightUnconfirmedIds = looksRightReqs
     .filter((r) => r.status !== "confirmed" && r.status !== "client_selected")
     .map((r) => r.id);
@@ -962,7 +972,7 @@ export function RequirementAnalysisPage() {
               <span>{undoBusy ? "Undoing..." : "Undo"}</span>
             </button>
           )}
-          {(technicalView || !isOwner) && (
+          {(isDeveloperAuthorized && (technicalView || !isOwner)) && (
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -1021,7 +1031,7 @@ export function RequirementAnalysisPage() {
             >
               {t("anaTab3")}
             </button>
-            {(technicalView || !isOwner) && (
+            {(isDeveloperAuthorized && (technicalView || project.my_role === "developer")) && (
               <button
                 type="button"
                 className={`btn btn-sm ${analysisStep === 4 ? "btn-primary" : "btn-secondary"}`}
@@ -1033,10 +1043,10 @@ export function RequirementAnalysisPage() {
             )}
           </div>
           <span style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
-            {t("anaReviewStep")} {analysisStep} {t("ofWord")} {(technicalView || !isOwner) ? 4 : 3}
+            {t("anaReviewStep")} {analysisStep} {t("ofWord")} {(isDeveloperAuthorized && (technicalView || project.my_role === "developer")) ? 4 : 3}
           </span>
         </div>
-        {(technicalView || !isOwner) && (
+        {(isDeveloperAuthorized && (technicalView || project.my_role === "developer")) && (
           <div style={{ marginTop: 8, fontSize: "0.78rem", color: "var(--accent)", fontWeight: 600 }}>
             {t("anaTechBanner")}
           </div>
@@ -1065,8 +1075,27 @@ export function RequirementAnalysisPage() {
             }}
           >
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              <span className="badge badge-confirmed">Functional: {funcCount}</span>
-              <span className="badge badge-client_selected">Non-Functional: {nfrReqs.length}</span>
+              <button
+                type="button"
+                className={`btn btn-sm ${reqTypeFilter === "all" ? "btn-primary" : "btn-secondary"}`}
+                onClick={() => setReqTypeFilter("all")}
+              >
+                All ({project.requirements.length})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${reqTypeFilter === "functional" ? "btn-primary" : "btn-secondary"}`}
+                onClick={() => setReqTypeFilter((prev) => (prev === "functional" ? "all" : "functional"))}
+              >
+                Functional Requirements ({funcCount})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${reqTypeFilter === "non_functional" ? "btn-primary" : "btn-secondary"}`}
+                onClick={() => setReqTypeFilter((prev) => (prev === "non_functional" ? "all" : "non_functional"))}
+              >
+                Non-Functional Requirements ({nfrReqs.length})
+              </button>
             </div>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: "0.78rem" }}>
               <span className={`badge ${hasPerf ? "badge-confirmed" : "badge-neutral"}`}>Performance</span>

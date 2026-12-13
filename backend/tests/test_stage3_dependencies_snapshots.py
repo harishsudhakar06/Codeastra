@@ -226,8 +226,9 @@ def test_dependency_graph_cycle_rejection_impact_paths_and_no_shared_word_false_
         headers=headers,
         json={"clarification_mode": "quick"},
     )
+    assert client.get(f"/api/v1/projects/{proj_id}/history?view=developer", headers=headers).status_code == 403
     cust_hist = client.get(f"/api/v1/projects/{proj_id}/history?view=customer", headers=headers).json()
-    dev_hist = client.get(f"/api/v1/projects/{proj_id}/history?view=developer", headers=headers).json()
+    dev_hist = client.get(f"/api/v1/projects/{proj_id}/history?view=developer", headers=dev_headers).json()
     cust_types = {h["action_type"] for h in cust_hist}
     dev_types = {h["action_type"] for h in dev_hist}
     assert "clarification_mode_changed" not in cust_types
