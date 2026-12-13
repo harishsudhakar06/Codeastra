@@ -259,25 +259,23 @@ export function ProjectRequestInputPage() {
         budget_range: formatBudgetForSave(budgetCurrency, budgetRange),
         replace_existing: replaceExisting,
       });
-      await api.updateClarificationMode(projectId, {
-        clarification_mode: preferredMode,
-      });
-      await refreshWorkspace();
+      if (preferredMode !== (project?.clarification_mode || "guided")) {
+        void api.updateClarificationMode(projectId, {
+          clarification_mode: preferredMode,
+        }).catch(() => {});
+      }
+      if (res.extracted_count > 0 && navigateToStep3) {
+        void refreshWorkspace({ silent: true });
+        navigate(`/app/projects/${projectId}/analysis`);
+        return;
+      }
+      void refreshWorkspace({ silent: true });
       const updated = await api.getProjectDetail(projectId);
       setProject(updated);
       setPreviewReport(null);
       const valid = res.extracted_count > 0 && updated.requirements.length > 0;
       setResult(res);
       setAssessmentReady(valid);
-      if (valid && navigateToStep3) {
-        try {
-          await api.updateWorkflowStage(projectId, 3);
-        } catch {
-          // Proceed cleanly if Step 3 is already unlocked
-        }
-        navigate(`/app/projects/${projectId}/analysis`);
-        return;
-      }
     } catch (err) {
       setAssessmentReady(false);
       setError(err instanceof Error ? err.message : "Analysis failed. Please try again.");
@@ -323,13 +321,11 @@ export function ProjectRequestInputPage() {
   );
   const effectiveAssessmentReady = assessmentReady && !isEditedUnanalyzed && !analyzing;
 
-  const handleReviewAssessment = async () => {
+  const handleReviewAssessment = () => {
     if (!effectiveAssessmentReady || loading) return;
-    try {
-      await api.updateWorkflowStage(projectId, 3);
-      await refreshWorkspace();
-    } catch {
-      // Navigate cleanly if stage 3 is already unlocked
+    if ((project?.workflow_stage ?? 1) < 3) {
+      void api.updateWorkflowStage(projectId, 3).catch(() => {});
+      void refreshWorkspace({ silent: true });
     }
     navigate(`/app/projects/${projectId}/analysis`);
   };

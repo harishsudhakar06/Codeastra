@@ -330,6 +330,25 @@ export function RequirementAnalysisPage() {
     });
   }, [project?.findings, classificationFilter, search]);
 
+  const reqToModule = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const grp of project?.requirement_groups?.groups || []) {
+      for (const rid of grp.requirement_ids) {
+        map.set(rid, grp.module_name);
+      }
+    }
+    return map;
+  }, [project?.requirement_groups]);
+
+  const linkCountByReq = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const l of project?.links || []) {
+      if (l.source_type === "requirement") map.set(l.source_id, (map.get(l.source_id) || 0) + 1);
+      if (l.target_type === "requirement") map.set(l.target_id, (map.get(l.target_id) || 0) + 1);
+    }
+    return map;
+  }, [project?.links]);
+
   if (!projectId) {
     return (
       <EmptyState
@@ -735,24 +754,6 @@ export function RequirementAnalysisPage() {
   );
 
   const reqGroups = project.requirement_groups;
-  const reqToModule = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const grp of reqGroups?.groups || []) {
-      for (const rid of grp.requirement_ids) {
-        map.set(rid, grp.module_name);
-      }
-    }
-    return map;
-  }, [reqGroups]);
-
-  const linkCountByReq = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const l of links) {
-      if (l.source_type === "requirement") map.set(l.source_id, (map.get(l.source_id) || 0) + 1);
-      if (l.target_type === "requirement") map.set(l.target_id, (map.get(l.target_id) || 0) + 1);
-    }
-    return map;
-  }, [links]);
 
   const handleExpertDecision = async (
     recKey: string,
