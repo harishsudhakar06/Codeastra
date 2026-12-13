@@ -381,6 +381,7 @@ export function ProjectRequestInputPage() {
         <div
           className="card card-compact"
           style={{
+            maxWidth: 900,
             marginBottom: 14,
             background: "var(--accent-soft)",
             border: "1px solid var(--accent)",
@@ -582,7 +583,7 @@ export function ProjectRequestInputPage() {
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <button
                       type="button"
-                      className="btn btn-secondary"
+                      className="btn btn-primary"
                       disabled={analyzing || previewing}
                       onClick={() => {
                         if (rawText.trim().length < 15) {
@@ -594,40 +595,8 @@ export function ProjectRequestInputPage() {
                       }}
                     >
                       <span>{t("reqNextDetailsBtn")}</span>
+                      <ArrowRight size={16} />
                     </button>
-                    {effectiveAssessmentReady ? (
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={loading}
-                        onClick={() => void handleReviewAssessment()}
-                      >
-                        <span>Continue to Step 3: Review Analysis</span>
-                        <ArrowRight size={16} />
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={analyzing || previewing || loading}
-                        onClick={() => {
-                          if (rawText.trim().length < 15) {
-                            setError("Please write at least 15 characters describing what you need.");
-                            return;
-                          }
-                          if (project && project.requests.length > 0 && !previewReport) {
-                            setInputStep(2);
-                            void handlePreviewChanges();
-                            return;
-                          }
-                          void runSubmitAnalysis(true);
-                        }}
-                      >
-                        <Sparkles size={15} />
-                        <span>{analyzing ? analysisPhase || t("reqBtnAnalyzing") : "Analyze & Continue to Step 3"}</span>
-                        <ArrowRight size={15} />
-                      </button>
-                    )}
                   </div>
                 </div>
               </>
