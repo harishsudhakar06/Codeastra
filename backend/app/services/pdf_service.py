@@ -27,6 +27,7 @@ import uharfbuzz as hb
 from app.models.project import Project
 from app.services.budget_engine import BudgetFeasibilityEngine
 from app.services.nlp.intelligence_pipeline import IntelligencePipeline
+from app.services.readiness_engine import ReadinessIntelligenceEngine
 
 _FONTS_DIR = Path(__file__).resolve().parents[1] / "assets" / "fonts"
 _FONT_LATIN_REG = "CFNotoSans"
@@ -865,6 +866,64 @@ def generate_project_brief_pdf(project: Project, lang: str = "en") -> bytes:
             )
         )
         story.append(del_table)
+
+    # Project Readiness & Contextual Expert Review (kept transparently in brief PDF)
+    b_eval_top = BudgetFeasibilityEngine.assess_project(None, project)
+    readiness_top, _ = ReadinessIntelligenceEngine.assess_project_readiness(
+        db=None,  # safe offline check without expert directory DB query
+        project=project,
+        budget_assessment=b_eval_top,
+        expert_recommendations=[],
+    ) if False else ({}, {})
+    # Compute full readiness + expert recommendations safely even without live DB session
+    ctx_experts = []
+    if project.requirements:
+        ctx_dict = dict(project.detected_context or {})
+        saved_dec = dict(ctx_dict.get("_expert_decisions") or {})
+        med_hits = [r for r in project.requirements if any(k in f"{r.title} {r.description}".lower() for k in ("medical record", "emr", "ehr", "hipaa", "privacy", "emergency access", "consent"))]
+        if med_hits:
+            ctx_experts.append(("Healthcare Data Security Specialist", saved_dec.get("healthcare_data_security", "active"), "Handles medical records, clinical privacy, or emergency patient access."))
+        sec_hits = [r for r in project.requirements if r.status == "conflicting" or (r.category == "security_compliance" and r.status != "confirmed")]
+        if sec_hits and not med_hits:
+            ctx_experts.append(("Application Security & Access Control Specialist", saved_dec.get("application_security_review", "active"), "Unresolved access or security/compliance specifications require review."))
+
+    # Always derive readiness cleanly from project state
+    reqs_all = list(project.requirements or [])
+    conf_cnt = sum(1 for r in reqs_all if r.status in {"confirmed", "client_selected"})
+    confl_cnt = sum(1 for r in reqs_all if r.status == "conflicting")
+    crit_q_cnt = sum(1 for q in (project.clarifications or []) if q.status == "pending" and q.priority == "critical")
+    if confl_cnt > 0 or crit_q_cnt > 0 or conf_cnt == 0 or b_eval_top["feasibility_status"] == "Unrealistic":
+        pdf_readiness = "Not ready due to critical unresolved issues"
+    elif any(q.status == "pending" for q in (project.clarifications or [])) or b_eval_top["feasibility_status"] == "Underestimated":
+        pdf_readiness = "Needs further clarification"
+    elif any(q.status in {"deferred", "dismissed"} for q in (project.clarifications or [])) or any(r.status == "inferred" for r in reqs_all):
+        pdf_readiness = "Ready with outstanding decisions"
+    else:
+        pdf_readiness = "Ready for development planning"
+
+    story.append(Spacer(1, 10))
+    story.append(
+        ShapedParagraph(
+            [("15. Project Readiness & Recommended Expert Review", True)],
+            font_size=12.0,
+            leading=16.0,
+            text_color=brand_green,
+            space_before=8,
+            space_after=4,
+        )
+    )
+    expert_lines = "\n".join(
+        f"• {exp_name} ({exp_status}): {exp_reason}" for exp_name, exp_status, exp_reason in ctx_experts
+    ) if ctx_experts else "• No urgent specialist escalation triggered for the confirmed requirements."
+    story.append(
+        ShapedParagraph(
+            f"Project Readiness Status: {pdf_readiness}\n{expert_lines}",
+            font_size=9.5,
+            leading=14.0,
+            text_color=brand_navy,
+            space_after=6,
+        )
+    )
 
     doc.build(story)
     return buffer.getvalue()

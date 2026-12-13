@@ -582,6 +582,19 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  decideExpertRecommendation: (
+    projectId: string,
+    recKey: string,
+    decision: "active" | "acknowledged" | "deferred" | "dismissed"
+  ) =>
+    request<import("../types").ExpertRecommendation[]>(
+      `/projects/${projectId}/expert-recommendations/${encodeURIComponent(recKey)}/decision`,
+      {
+        method: "POST",
+        body: JSON.stringify({ decision }),
+      }
+    ),
+
   listBriefRevisions: (projectId: string) =>
     request<ProjectBriefRevision[]>(`/projects/${projectId}/brief/revisions`),
 

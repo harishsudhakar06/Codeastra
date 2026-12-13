@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.config import get_settings
 from app.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
@@ -1317,6 +1318,8 @@ class ProjectService:
             merged_req_ctx["custom_domain"] = prior_ctx["custom_domain"]
         if prior_ctx.get("project_type"):
             merged_req_ctx["project_type"] = prior_ctx["project_type"]
+        if prior_ctx.get("_expert_decisions"):
+            merged_req_ctx["_expert_decisions"] = dict(prior_ctx["_expert_decisions"])
         project.detected_context = merged_req_ctx
         if getattr(result, "auto_filled_slots", None):
             existing_slots = dict(getattr(project, "slot_answers", None) or {})
@@ -3876,3 +3879,32 @@ class ProjectService:
             }
             return [a for a in items if a.action_type not in internal_events]
         return items
+
+    @classmethod
+    def decide_expert_recommendation(
+        cls,
+        db: Session,
+        project: Project,
+        rec_key: str,
+        decision: str,
+        user: User,
+    ) -> Project:
+        if getattr(project, "_my_role", "owner") != "owner":
+            raise ForbiddenError("Only the project owner may accept, defer, or dismiss expert recommendations.")
+        ctx = dict(project.detected_context or {})
+        decisions = dict(ctx.get("_expert_decisions") or {})
+        decisions[rec_key] = decision
+        ctx["_expert_decisions"] = decisions
+        project.detected_context = ctx
+        flag_modified(project, "detected_context")
+        cls._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type="expert_decision_updated",
+            summary=f"Marked specialist recommendation '{rec_key}' as {decision}.",
+            details={"rec_key": rec_key, "decision": decision},
+        )
+        db.commit()
+        db.refresh(project)
+        return project

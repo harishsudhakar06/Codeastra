@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.models.user import User
 from app.services.budget_engine import BudgetFeasibilityEngine
 from app.services.project_service import ProjectService
+from app.services.readiness_engine import ReadinessIntelligenceEngine
 
 
 class ProjectContextEngine:
@@ -39,6 +40,13 @@ class ProjectContextEngine:
         latest_req = project.requests[0] if project.requests else None
 
         budget_assessment = BudgetFeasibilityEngine.assess_project(db, project)
+        expert_recs = ReadinessIntelligenceEngine.build_expert_recommendations(db, project)
+        readiness, dev_plan = ReadinessIntelligenceEngine.assess_project_readiness(
+            db,
+            project,
+            budget_assessment=budget_assessment,
+            expert_recommendations=expert_recs,
+        )
         return {
             "project_id": project.id,
             "title": project.title,
@@ -50,6 +58,9 @@ class ProjectContextEngine:
             "target_timeline": latest_req.target_timeline if latest_req else "",
             "budget_range": latest_req.budget_range if latest_req else "",
             "budget_assessment": budget_assessment,
+            "readiness_assessment": readiness,
+            "expert_recommendations": expert_recs,
+            "developer_plan": dev_plan,
             "total_requirements": len(reqs),
             "confirmed_count": len(confirmed),
             "missing": missing,

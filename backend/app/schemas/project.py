@@ -577,6 +577,111 @@ class BudgetEstimationConfigUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
 
 
+class ReadinessCheckOut(BaseModel):
+    dimension: str
+    status: Literal["pass", "warn", "fail"]
+    detail: str
+
+
+class ProjectReadinessResponse(BaseModel):
+    readiness_state: Literal[
+        "Ready for development planning",
+        "Ready with outstanding decisions",
+        "Needs further clarification",
+        "Not ready due to critical unresolved issues",
+    ]
+    summary: str
+    blocking_reasons: list[str] = []
+    warnings: list[str] = []
+    recommended_actions: list[str] = []
+    checks: list[ReadinessCheckOut] = []
+
+
+class ExpertContactSummaryOut(BaseModel):
+    id: str
+    full_name: str
+    domain: str
+    specialization: str = ""
+    location: str = ""
+    experience_years: int = 0
+    availability: str = ""
+    phone_number: str = ""
+    is_verified: bool = True
+
+
+class ExpertRecommendationOut(BaseModel):
+    key: str
+    expertise: str
+    reason: str
+    areas_for_review: list[str] = []
+    related_requirement_codes: list[str] = []
+    related_question_ids: list[str] = []
+    importance: Literal["important", "optional"] = "optional"
+    suggested_next_action: str = ""
+    decision_status: Literal["active", "acknowledged", "deferred", "dismissed"] = "active"
+    disclaimer: str
+    verified_contacts: list[ExpertContactSummaryOut] = []
+    no_verified_contact_note: str = ""
+
+
+class ExpertDecisionRequest(BaseModel):
+    decision: Literal["active", "acknowledged", "deferred", "dismissed"]
+
+
+class DeveloperRolePlanOut(BaseModel):
+    role: str
+    count: int = 1
+    skills: list[str] = []
+    why: str = ""
+
+
+class DeveloperPlanOut(BaseModel):
+    complexity_level: str = "Medium"
+    recommended_roles: list[DeveloperRolePlanOut] = []
+    architecture_options: list[str] = []
+    technical_dependencies_count: int = 0
+    key_integrations: list[str] = []
+    security_considerations: list[str] = []
+    indicative_note: str = ""
+
+
+class RequirementModuleGroupOut(BaseModel):
+    module_name: str
+    requirement_ids: list[str] = []
+    requirement_count: int = 0
+    confirmed_count: int = 0
+    needs_attention_count: int = 0
+    conflicting_count: int = 0
+    missing_count: int = 0
+    ambiguous_count: int = 0
+    inferred_count: int = 0
+    suggested_count: int = 0
+    dependency_count: int = 0
+    review_summary: str = ""
+    unresolved_issues: list[str] = []
+
+
+class RequirementGroupsResponse(BaseModel):
+    total_requirements: int = 0
+    confirmed_count: int = 0
+    ambiguous_count: int = 0
+    missing_count: int = 0
+    conflicting_count: int = 0
+    inferred_count: int = 0
+    suggested_count: int = 0
+    unresolved_count: int = 0
+    functional_group_count: int = 0
+    critical_attention_count: int = 0
+    needs_confirmation_count: int = 0
+    clearly_understood_count: int = 0
+    attention_items_count: int = 0
+    review_summary_text: str = ""
+    level_1_critical_ids: list[str] = []
+    level_2_needs_confirmation_ids: list[str] = []
+    level_3_clear_ids: list[str] = []
+    groups: list[RequirementModuleGroupOut] = []
+
+
 class ProjectDetailResponse(ProjectSummaryResponse):
     requests: list[ProjectRequestResponse] = []
     requirements: list[RequirementResponse] = []
@@ -589,6 +694,10 @@ class ProjectDetailResponse(ProjectSummaryResponse):
     requirement_versions: list["RequirementVersionResponse"] = []
     impact_flags: list["ImpactFlagResponse"] = []
     budget_assessment: BudgetAssessmentResponse | None = None
+    readiness_assessment: ProjectReadinessResponse | None = None
+    expert_recommendations: list[ExpertRecommendationOut] = []
+    developer_recommendations: DeveloperPlanOut | None = None
+    requirement_groups: RequirementGroupsResponse | None = None
 
 
 class AnalysisRunResponse(BaseModel):

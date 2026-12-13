@@ -233,7 +233,17 @@ class AssistantService:
 
         elif detected.intent == "expert_help":
             experts = ExpertMatcher.find_matching_experts(db, pack.domain, message)
-            specs = ", ".join(pack.expert_specializations[:3]) or "Solutions Architect & Domain Specialist"
+            ctx_recs = (snap or {}).get("expert_recommendations") or []
+            active_recs = [r for r in ctx_recs if r.get("decision_status") != "dismissed"]
+            specs = ", ".join(r["expertise"] for r in active_recs) or (
+                ", ".join(pack.expert_specializations[:3]) or "Solutions Architect & Domain Specialist"
+            )
+            reason_lines = ""
+            if active_recs:
+                reason_lines = "\n\n**Why recommended for your project:**\n" + "\n".join(
+                    f"• **{r['expertise']}** ({r['importance']}): {r['reason']}"
+                    for r in active_recs[:2]
+                )
             if experts:
                 expert_matches_out = [
                     {
@@ -251,7 +261,8 @@ class AssistantService:
                     for e in experts
                 ]
                 reply = (
-                    f"For **{pack.domain}**, recommended specialist expertise includes **{specs}**.\n\n"
+                    f"For **{pack.domain}**, recommended specialist expertise includes **{specs}**."
+                    f"{reason_lines}\n\n"
                     f"Here are **{len(experts)} verified, consenting expert(s)** matching your needs:"
                 )
             else:
@@ -259,12 +270,13 @@ class AssistantService:
                     "No verified, consenting expert contact is currently listed in the directory for this specialty."
                 )
                 reply = (
-                    f"For **{pack.domain}**, look for expertise in: **{specs}**.\n\n"
-                    f"{no_expert_note} An administrator can add verified, consenting professionals inside Profile & Settings."
+                    f"For **{pack.domain}**, look for expertise in: **{specs}**."
+                    f"{reason_lines}\n\n"
+                    f"{no_expert_note} Note: Recommendations are saved inside Review Analysis, Clarify Questions, and your Project Brief."
                 )
             followups = [
                 f"What security rules apply to {pack.domain}?",
-                "How many developers do I need?",
+                "Is my project ready for development planning?",
             ]
 
         elif detected.intent in {"concept_glossary", "domain_inquiry"}:
@@ -385,12 +397,22 @@ class AssistantService:
         snap: dict, pack: DomainKnowledgePackSchema, technical_view: bool
     ) -> tuple[str, list[dict]]:
         pid = snap["project_id"]
+        readiness = snap.get("readiness_assessment") or {}
+        r_state = readiness.get("readiness_state") or "Unknown"
         parts = [
             f"**{snap['title']}** ({snap['domain']}) — Certainty: **{snap['certainty_score']}%**",
+            f"• **Project Readiness:** {r_state}",
             f"• Confirmed scope: **{snap['confirmed_count']}** (Non-functional: {snap['nfr_count']})",
             f"• Missing specs: **{len(snap['missing'])}** | Ambiguous: **{len(snap['ambiguous'])}** | Conflicts: **{len(snap['conflicting'])}**",
             f"• Open clarification questions: **{len(snap['pending_questions'])}** | Deliverables: **{snap['deliverables_count']}**",
         ]
+        if readiness.get("blocking_reasons"):
+            parts.append(f"• **Blocking Issue:** {readiness['blocking_reasons'][0]}")
+        elif readiness.get("warnings"):
+            parts.append(f"• **Attention Note:** {readiness['warnings'][0]}")
+        recs = [r for r in (snap.get("expert_recommendations") or []) if r.get("decision_status") != "dismissed"]
+        if recs:
+            parts.append(f"• **Recommended Specialist:** {recs[0]['expertise']} ({recs[0]['importance']})")
         if snap["open_impacts"]:
             parts.append(f"• Dependency change impacts flagged: **{len(snap['open_impacts'])}**")
 

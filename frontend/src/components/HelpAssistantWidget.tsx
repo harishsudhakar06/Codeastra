@@ -87,37 +87,26 @@ export function HelpAssistantWidget({
   const [error, setError] = useState("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  // Restore session conversation cleanly per user
+  // Remove any previously persisted session chat on mount/account switch so reopening starts clean
   useEffect(() => {
     try {
-      const saved = sessionStorage.getItem(storageKey);
-      if (saved) {
-        const parsed = JSON.parse(saved) as {
-          messages?: ChatMessageItem[];
-          contextState?: Record<string, unknown>;
-        };
-        if (Array.isArray(parsed.messages) && parsed.messages.length > 0) {
-          setMessages(parsed.messages);
-        }
-        if (parsed.contextState && typeof parsed.contextState === "object") {
-          setContextState(parsed.contextState);
-        }
-      }
+      sessionStorage.removeItem(storageKey);
     } catch {
-      // Ignore corrupt session storage
+      // Ignore storage restrictions
     }
+    setOpen(false);
+    setMessages([welcomeMessage]);
+    setContextState({});
+    setInput("");
+    setError("");
   }, [storageKey]);
 
+  // Refresh the fresh welcome message if user hasn't sent any messages yet
   useEffect(() => {
-    try {
-      sessionStorage.setItem(
-        storageKey,
-        JSON.stringify({ messages: messages.slice(-30), contextState })
-      );
-    } catch {
-      // Ignore quota errors
-    }
-  }, [messages, contextState, storageKey]);
+    setMessages((prev) =>
+      prev.length <= 1 && prev[0]?.id === "welcome" ? [welcomeMessage] : prev
+    );
+  }, [welcomeMessage]);
 
   useEffect(() => {
     if (!open) return;
@@ -183,11 +172,25 @@ export function HelpAssistantWidget({
     }
   };
 
-  const handleReset = () => {
+  const clearTemporaryChat = () => {
     setContextState({});
     setMessages([welcomeMessage]);
+    setInput("");
     setError("");
-    sessionStorage.removeItem(storageKey);
+    try {
+      sessionStorage.removeItem(storageKey);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleClose = () => {
+    clearTemporaryChat();
+    setOpen(false);
+  };
+
+  const handleReset = () => {
+    clearTemporaryChat();
   };
 
   return (
@@ -227,18 +230,19 @@ export function HelpAssistantWidget({
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
-                style={{ color: "#e2e8f0", minHeight: 32, padding: "4px 8px" }}
+                style={{ color: "#e2e8f0", minHeight: 32, padding: "4px 8px", fontSize: "0.72rem", display: "inline-flex", alignItems: "center", gap: 4 }}
                 onClick={handleReset}
-                title="Start new conversation"
-                aria-label="Reset conversation"
+                title="Start New Conversation"
+                aria-label="New conversation"
               >
-                <RotateCcw size={14} />
+                <RotateCcw size={13} />
+                <span>New</span>
               </button>
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
                 style={{ color: "#ffffff", minHeight: 32, padding: "4px 8px" }}
-                onClick={() => setOpen(false)}
+                onClick={handleClose}
                 aria-label="Close Help Assistant"
               >
                 <X size={16} />
@@ -351,7 +355,6 @@ export function HelpAssistantWidget({
                           style={{ minHeight: 28, padding: "4px 8px", fontSize: "0.75rem" }}
                           onClick={() => {
                             navigate(act.to);
-                            if (window.innerWidth <= 640) setOpen(false);
                           }}
                         >
                           <span>{act.label}</span>
@@ -425,7 +428,14 @@ export function HelpAssistantWidget({
       <button
         type="button"
         className="assistant-fab"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          if (open) {
+            handleClose();
+          } else {
+            clearTemporaryChat();
+            setOpen(true);
+          }
+        }}
         aria-label={open ? "Close ClarityFlow Help Assistant" : "Open ClarityFlow Help Assistant"}
         aria-expanded={open}
         title="ClarityFlow Help Assistant"

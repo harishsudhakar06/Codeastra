@@ -10,20 +10,26 @@ from app.schemas.project import (
     ActivityLogResponse,
     AnalysisRunResponse,
     BudgetAssessmentResponse,
+    DeveloperPlanOut,
     DomainCorrectionRequest,
+    ExpertDecisionRequest,
+    ExpertRecommendationOut,
     InviteCreateRequest,
     InviteResponse,
     ProjectCreate,
     ProjectDetailResponse,
     ProjectMemberResponse,
+    ProjectReadinessResponse,
     ProjectRequestCreate,
     ProjectSummaryResponse,
     ProjectUpdate,
     RequestPreviewResponse,
+    RequirementGroupsResponse,
     WorkflowUpdateRequest,
 )
 from app.services.budget_engine import BudgetFeasibilityEngine
 from app.services.project_service import ProjectService
+from app.services.readiness_engine import ReadinessIntelligenceEngine
 
 router = APIRouter(prefix="/projects", tags=["Projects"])
 
@@ -64,8 +70,21 @@ def get_project_detail(
     is_dev = ProjectService.is_developer_user(current_user, project)
     summary = ProjectService.to_summary(project, current_user)
     budget_assessment = BudgetFeasibilityEngine.assess_project(db, project)
+    expert_recs = ReadinessIntelligenceEngine.build_expert_recommendations(db, project)
+    readiness, dev_plan = ReadinessIntelligenceEngine.assess_project_readiness(
+        db,
+        project,
+        budget_assessment=budget_assessment,
+        expert_recommendations=expert_recs,
+    )
+    req_groups = ReadinessIntelligenceEngine.group_requirements_by_module(project)
     if not is_dev:
         budget_assessment["parameters_used"] = {}
+        dev_plan = {
+            **dev_plan,
+            "architecture_options": [],
+            "security_considerations": [],
+        }
     return ProjectDetailResponse(
         **summary.model_dump(),
         requests=project.requests,
@@ -79,7 +98,30 @@ def get_project_detail(
         requirement_versions=project.requirement_versions if is_dev else [],
         impact_flags=project.impact_flags,
         budget_assessment=BudgetAssessmentResponse(**budget_assessment),
+        readiness_assessment=ProjectReadinessResponse(**readiness),
+        expert_recommendations=[ExpertRecommendationOut(**r) for r in expert_recs],
+        developer_recommendations=DeveloperPlanOut(**dev_plan),
+        requirement_groups=RequirementGroupsResponse(**req_groups),
     )
+
+
+@router.post(
+    "/{project_id}/expert-recommendations/{rec_key}/decision",
+    response_model=list[ExpertRecommendationOut],
+)
+def decide_expert_recommendation(
+    project_id: str,
+    rec_key: str,
+    payload: ExpertDecisionRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ExpertRecommendationOut]:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    updated = ProjectService.decide_expert_recommendation(
+        db, project, rec_key, payload.decision, current_user
+    )
+    expert_recs = ReadinessIntelligenceEngine.build_expert_recommendations(db, updated)
+    return [ExpertRecommendationOut(**r) for r in expert_recs]
 
 
 @router.get("/{project_id}/budget-assessment", response_model=BudgetAssessmentResponse)

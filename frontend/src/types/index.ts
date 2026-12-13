@@ -573,6 +573,100 @@ export interface BudgetEstimationConfig {
   notes: string;
 }
 
+export interface ReadinessCheck {
+  dimension: string;
+  status: "pass" | "warn" | "fail" | string;
+  detail: string;
+}
+
+export interface ProjectReadiness {
+  readiness_state:
+    | "Ready for development planning"
+    | "Ready with outstanding decisions"
+    | "Needs further clarification"
+    | "Not ready due to critical unresolved issues"
+    | string;
+  summary: string;
+  blocking_reasons: string[];
+  warnings: string[];
+  recommended_actions: string[];
+  checks: ReadinessCheck[];
+}
+
+export interface ExpertContactSummary {
+  id: string;
+  full_name: string;
+  domain: string;
+  specialization: string;
+  location: string;
+  experience_years: number;
+  availability: string;
+  phone_number: string;
+  is_verified: boolean;
+}
+
+export interface ExpertRecommendation {
+  key: string;
+  expertise: string;
+  reason: string;
+  areas_for_review: string[];
+  related_requirement_codes: string[];
+  related_question_ids: string[];
+  importance: "important" | "optional" | string;
+  suggested_next_action: string;
+  decision_status: "active" | "acknowledged" | "deferred" | "dismissed" | string;
+  disclaimer: string;
+  verified_contacts: ExpertContactSummary[];
+  no_verified_contact_note: string;
+}
+
+export interface DeveloperPlan {
+  complexity_level: string;
+  recommended_roles: Array<{ role: string; count: number; skills: string[]; why: string }>;
+  architecture_options: string[];
+  technical_dependencies_count: number;
+  key_integrations: string[];
+  security_considerations: string[];
+  indicative_note: string;
+}
+
+export interface RequirementModuleGroup {
+  module_name: string;
+  requirement_ids: string[];
+  requirement_count: number;
+  confirmed_count: number;
+  needs_attention_count: number;
+  conflicting_count: number;
+  missing_count: number;
+  ambiguous_count: number;
+  inferred_count: number;
+  suggested_count: number;
+  dependency_count: number;
+  review_summary: string;
+  unresolved_issues: string[];
+}
+
+export interface RequirementGroupsData {
+  total_requirements: number;
+  confirmed_count: number;
+  ambiguous_count: number;
+  missing_count: number;
+  conflicting_count: number;
+  inferred_count: number;
+  suggested_count: number;
+  unresolved_count: number;
+  functional_group_count: number;
+  critical_attention_count: number;
+  needs_confirmation_count: number;
+  clearly_understood_count: number;
+  attention_items_count: number;
+  review_summary_text: string;
+  level_1_critical_ids: string[];
+  level_2_needs_confirmation_ids: string[];
+  level_3_clear_ids: string[];
+  groups: RequirementModuleGroup[];
+}
+
 export interface ProjectDetail extends ProjectSummary {
   requests: ProjectRequestDoc[];
   requirements: Requirement[];
@@ -585,6 +679,10 @@ export interface ProjectDetail extends ProjectSummary {
   requirement_versions?: RequirementVersion[];
   impact_flags?: ImpactFlag[];
   budget_assessment?: BudgetAssessment | null;
+  readiness_assessment?: ProjectReadiness | null;
+  expert_recommendations?: ExpertRecommendation[];
+  developer_recommendations?: DeveloperPlan | null;
+  requirement_groups?: RequirementGroupsData | null;
 }
 
 export interface RequestDiffItem {

@@ -1,10 +1,11 @@
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, Download, Edit3, Eye, GitCompareArrows, HelpCircle, Layers, LayoutGrid, ListChecks, Plus, ShieldCheck, Sparkles, Trash2, Undo2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, Download, Edit3, Eye, GitCompareArrows, HelpCircle, Layers, LayoutGrid, ListChecks, Plus, ShieldCheck, Sparkles, Trash2, Undo2, X } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ApiError, api } from "../../api/client";
 import { BudgetAssessmentCard } from "../../components/BudgetAssessmentCard";
 import { IntelligenceScorePanel } from "../../components/CertaintyMeter";
 import { EmptyState } from "../../components/EmptyState";
+import { ExpertRecommendationCard, ReadinessAssessmentCard } from "../../components/ExpertRecommendationCard";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
 import { SystemVisualsPanel } from "../../components/SystemVisualsPanel";
 import {
@@ -164,6 +165,12 @@ export function RequirementAnalysisPage() {
   const [lastUndo, setLastUndo] = useState<{ label: string; run: () => Promise<void> } | null>(null);
   const [undoBusy, setUndoBusy] = useState(false);
   const [reqTypeFilter, setReqTypeFilter] = useState<"all" | "functional" | "non_functional">("all");
+  const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>({});
+  const [reviewLevel, setReviewLevel] = useState<"all" | "level1" | "level2" | "level3">("all");
+  const [moduleFilter, setModuleFilter] = useState<string>("all");
+  const [sortBy, setSortBy] = useState<"priority" | "dependencies" | "module" | "code">("priority");
+  const [confirmPreviewIds, setConfirmPreviewIds] = useState<string[] | null>(null);
+  const [expertBusy, setExpertBusy] = useState(false);
 
   useEffect(() => {
     if (searchParams.get("impact")) {
@@ -727,6 +734,66 @@ export function RequirementAnalysisPage() {
     (f) => f.classification === "confirmed" && f.review_status === "pending"
   );
 
+  const reqGroups = project.requirement_groups;
+  const reqToModule = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const grp of reqGroups?.groups || []) {
+      for (const rid of grp.requirement_ids) {
+        map.set(rid, grp.module_name);
+      }
+    }
+    return map;
+  }, [reqGroups]);
+
+  const linkCountByReq = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const l of links) {
+      if (l.source_type === "requirement") map.set(l.source_id, (map.get(l.source_id) || 0) + 1);
+      if (l.target_type === "requirement") map.set(l.target_id, (map.get(l.target_id) || 0) + 1);
+    }
+    return map;
+  }, [links]);
+
+  const handleExpertDecision = async (
+    recKey: string,
+    decision: "active" | "acknowledged" | "deferred" | "dismissed"
+  ) => {
+    if (!project || expertBusy) return;
+    setExpertBusy(true);
+    setError("");
+    try {
+      const updated = await api.decideExpertRecommendation(project.id, recKey, decision);
+      setProject((prev) => (prev ? { ...prev, expert_recommendations: updated } : prev));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save expert decision.");
+    } finally {
+      setExpertBusy(false);
+    }
+  };
+
+  const handleConfirmSelectedPreview = async (ids: string[]) => {
+    if (!isOwner || bulkBusy || ids.length === 0) return;
+    setBulkBusy(true);
+    setError("");
+    setBulkResult(null);
+    try {
+      const res = await api.bulkRequirementAction(project.id, {
+        action: "confirm_explicit",
+        requirement_ids: ids,
+      });
+      setBulkResult(res);
+      setConfirmPreviewIds(null);
+      setSelectedBulkIds([]);
+      setFindingsFeedback(res.message);
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to confirm selected items.");
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const handleConfirmAllLooksRight = async () => {
     if (!isOwner || confirmAllBusy) return;
     setConfirmAllBusy(true);
@@ -1122,6 +1189,65 @@ export function RequirementAnalysisPage() {
         technicalView={technicalView || !isOwner}
       />
 
+      <ReadinessAssessmentCard readiness={project.readiness_assessment} compact />
+
+      {(project.expert_recommendations || []).filter((r) => r.decision_status !== "dismissed").length > 0 && (
+        <div style={{ marginBottom: 16 }}>
+          {(project.expert_recommendations || [])
+            .filter((r) => r.decision_status !== "dismissed")
+            .map((rec) => (
+              <ExpertRecommendationCard
+                key={rec.key}
+                rec={rec}
+                compact
+                isOwner={isOwner}
+                technicalView={Boolean(isDeveloperAuthorized && (technicalView || !isOwner))}
+                busy={expertBusy}
+                onDecision={(key, d) => void handleExpertDecision(key, d)}
+              />
+            ))}
+        </div>
+      )}
+
+      {/* Intelligent Review Overview & Smart Plain-Language Summary */}
+      {reqGroups && reqGroups.total_requirements > 0 && (
+        <div className="card card-compact" style={{ marginBottom: 16 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12, marginBottom: 10 }}>
+            <div style={{ flex: 1, minWidth: 240 }}>
+              <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--accent)", textTransform: "uppercase" }}>
+                Intelligent Requirement Review
+              </div>
+              <p style={{ margin: "4px 0 0", fontSize: "0.92rem", color: "var(--text-primary)", fontWeight: 500, lineHeight: 1.5 }}>
+                {reqGroups.review_summary_text}
+              </p>
+            </div>
+            {reqGroups.attention_items_count > 0 && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  setAnalysisStep(1);
+                  setReviewLevel(reqGroups.critical_attention_count > 0 ? "level1" : "level2");
+                }}
+              >
+                <AlertTriangle size={14} />
+                <span>Review Important Items ({reqGroups.attention_items_count})</span>
+              </button>
+            )}
+          </div>
+
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: "0.78rem" }}>
+            <span className="badge badge-neutral">Total: {reqGroups.total_requirements}</span>
+            <span className="badge badge-confirmed">Confirmed: {reqGroups.confirmed_count}</span>
+            <span className="badge badge-ambiguous">Ambiguous: {reqGroups.ambiguous_count}</span>
+            <span className="badge badge-missing">Missing: {reqGroups.missing_count}</span>
+            <span className="badge badge-conflicting">Conflicting: {reqGroups.conflicting_count}</span>
+            <span className="badge badge-unresolved">Inferred: {reqGroups.inferred_count}</span>
+            <span className="badge badge-client_selected">Modules: {reqGroups.functional_group_count}</span>
+          </div>
+        </div>
+      )}
+
       {error && (
         <div
           className="alert alert-error"
@@ -1158,14 +1284,14 @@ export function RequirementAnalysisPage() {
         </div>
       )}
 
-      {/* Sub-step 1: What We Understood (Looks Right) */}
+      {/* Sub-step 1: Grouped & Three-Level Requirement Review Workspace */}
       {analysisStep === 1 && (
         <section className="card" style={{ marginBottom: 20 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12, marginBottom: 14 }}>
             <div>
-              <h2 style={{ margin: 0, fontSize: "1.2rem" }}>{t("anaStep1Title")}</h2>
-              <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: "var(--text-secondary)" }}>
-                {t("anaStep1Desc")}
+              <h2 style={{ margin: 0, fontSize: "1.2rem" }}>Grouped Requirement Review</h2>
+              <p style={{ margin: "4px 0 0", fontSize: "0.88rem", color: "var(--text-secondary)" }}>
+                Grouped dynamically into functional modules. Expand any group to inspect details or review flagged items first.
               </p>
             </div>
             {isOwner && (
@@ -1181,137 +1307,426 @@ export function RequirementAnalysisPage() {
             )}
           </div>
 
-          {looksRightReqs.length === 0 ? (
-            <div className="alert alert-info">
-              No plain requirements extracted yet — click <strong>Next</strong> to check missing details or edit your request.
+          {/* Three Review Level Selector + Search / Filter / Sort */}
+          <div style={{ display: "grid", gap: 10, marginBottom: 14, padding: 12, borderRadius: 10, background: "var(--bg-page)", border: "1px solid var(--border-subtle)" }}>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${reviewLevel === "all" ? "btn-primary" : "btn-secondary"}`}
+                onClick={() => setReviewLevel("all")}
+              >
+                All Modules ({reqGroups?.functional_group_count ?? 0})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${reviewLevel === "level1" ? "btn-primary" : "btn-secondary"}`}
+                onClick={() => setReviewLevel("level1")}
+              >
+                Level 1: Critical Attention ({reqGroups?.critical_attention_count ?? 0})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${reviewLevel === "level2" ? "btn-primary" : "btn-secondary"}`}
+                onClick={() => setReviewLevel("level2")}
+              >
+                Level 2: Needs Confirmation ({reqGroups?.needs_confirmation_count ?? 0})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${reviewLevel === "level3" ? "btn-primary" : "btn-secondary"}`}
+                onClick={() => setReviewLevel("level3")}
+              >
+                Level 3: Clearly Understood ({reqGroups?.clearly_understood_count ?? 0})
+              </button>
             </div>
-          ) : (
-            <div style={{ display: "grid", gap: 10 }}>
-              {(showAllStepItems ? looksRightReqs : looksRightReqs.slice(0, 5)).map((req) => (
-                <div
-                  key={req.id}
-                  className="card card-compact"
-                  style={{ borderLeft: "4px solid var(--success)", background: "var(--bg-page)" }}
+
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <input
+                type="search"
+                className="input"
+                style={{ flex: "1 1 220px", minHeight: 38, padding: "6px 10px" }}
+                placeholder="Search requirements by keyword, ID, or client quote..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                aria-label="Search requirements"
+              />
+              <select
+                className="select"
+                style={{ width: "auto", minHeight: 38 }}
+                value={moduleFilter}
+                onChange={(e) => setModuleFilter(e.target.value)}
+                aria-label="Filter by functional module"
+              >
+                <option value="all">All Modules</option>
+                {(reqGroups?.groups || []).map((g) => (
+                  <option key={g.module_name} value={g.module_name}>
+                    {g.module_name} ({g.requirement_count})
+                  </option>
+                ))}
+              </select>
+              <select
+                className="select"
+                style={{ width: "auto", minHeight: 38 }}
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as AnalysisFilterGroup)}
+                aria-label="Filter by classification"
+              >
+                <option value="all">All Classifications</option>
+                <option value="confirmed">Confirmed</option>
+                <option value="ambiguous">Ambiguous</option>
+                <option value="missing">Missing</option>
+                <option value="conflicting">Conflicting</option>
+                <option value="inferred">Inferred</option>
+                <option value="suggested">Suggestions</option>
+                <option value="unresolved">Pending / Unresolved</option>
+              </select>
+              <select
+                className="select"
+                style={{ width: "auto", minHeight: 38 }}
+                value={priorityFilter}
+                onChange={(e) => setPriorityFilter(e.target.value)}
+                aria-label="Filter by priority"
+              >
+                <option value="all">All Priorities</option>
+                <option value="critical">Critical</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+              <select
+                className="select"
+                style={{ width: "auto", minHeight: 38 }}
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as "priority" | "dependencies" | "module" | "code")}
+                aria-label="Sort requirements"
+              >
+                <option value="priority">Sort: Priority</option>
+                <option value="dependencies">Sort: Dependencies</option>
+                <option value="module">Sort: Module</option>
+                <option value="code">Sort: Code / Order</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Bulk Confirm Explicit Preview Dialog */}
+          {confirmPreviewIds && confirmPreviewIds.length > 0 && (
+            <div className="alert alert-info" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8, marginBottom: 14 }}>
+              <strong>Confirming {confirmPreviewIds.length} eligible requirement(s):</strong>
+              <ul style={{ margin: 0, paddingLeft: 18, fontSize: "0.84rem" }}>
+                {project.requirements
+                  .filter((r) => confirmPreviewIds.includes(r.id))
+                  .slice(0, 8)
+                  .map((r) => (
+                    <li key={r.id}>
+                      {(technicalView || !isOwner) ? `${r.code}: ` : ""}
+                      {r.title}
+                    </li>
+                  ))}
+                {confirmPreviewIds.length > 8 && <li>...and {confirmPreviewIds.length - 8} more</li>}
+              </ul>
+              <span style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
+                Conflicts, missing specs, duplicate flags, and inferred assumptions are automatically excluded from bulk confirmation.
+              </span>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={bulkBusy}
+                  onClick={() => void handleConfirmSelectedPreview(confirmPreviewIds)}
                 >
-                  {editingReqId === req.id ? (
-                    <div style={{ display: "grid", gap: 8 }}>
-                      <input className="input" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
-                      <textarea className="textarea" rows={2} value={editDesc} onChange={(e) => setEditDesc(e.target.value)} />
-                      <div style={{ display: "flex", gap: 8 }}>
-                        <button type="button" className="btn btn-primary btn-sm" disabled={savingEdit} onClick={() => void handleSaveReqEdit(req)}>
-                          {savingEdit ? "Saving..." : "Save"}
-                        </button>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditingReqId(null)}>
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
-                      <div style={{ flex: 1, minWidth: 220 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
-                          {(technicalView || !isOwner) ? (
-                            <>
-                              <span className="mono" style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--accent)" }}>
-                                {req.code}
-                              </span>
-                              <RequirementStatusBadge status={req.status} />
-                              <PriorityBadge priority={req.priority} />
-                              <span className="badge badge-neutral">
-                                {translateCategory(req.category)} · {Math.round((req.confidence || 0) * 100)}%
-                              </span>
-                              {req.stakeholder_role && (
-                                <span className="badge badge-neutral">Actor: {req.stakeholder_role}</span>
-                              )}
-                            </>
-                          ) : (
-                            <RequirementStatusBadge status={req.status} />
-                          )}
-                        </div>
-                        <strong style={{ display: "block", fontSize: "0.98rem", marginBottom: 2 }}>
-                          {(technicalView || !isOwner) ? translateSystemText(req.title) : formatCustomerTitle(req.title)}
-                        </strong>
-                        <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--text-secondary)" }}>
-                          {translateSystemText(req.description)}
-                        </p>
-                        {(technicalView || !isOwner) && (
-                          <div
-                            style={{
-                              marginTop: 8,
-                              padding: "8px 10px",
-                              borderRadius: 6,
-                              background: "var(--bg-surface)",
-                              border: "1px solid var(--border-subtle)",
-                              fontSize: "0.78rem",
-                              color: "var(--text-secondary)",
-                              display: "grid",
-                              gap: 3,
-                            }}
-                          >
-                            {req.source_statement && req.source_statement !== req.description && (
-                              <div>
-                                <strong>Source Quote:</strong> &ldquo;{req.source_statement}&rdquo;
-                              </div>
-                            )}
-                            {req.rationale && (
-                              <div>
-                                <strong>Rule / Rationale:</strong> {req.rationale}
-                              </div>
-                            )}
-                            <div>
-                              <strong>Linked Dependencies:</strong>{" "}
-                              {links.filter((l) => l.source_id === req.id || l.target_id === req.id).length} link(s)
-                              {" · "}
-                              <button
-                                type="button"
-                                className="btn btn-ghost btn-sm"
-                                style={{ padding: "0 4px", minHeight: 20, fontSize: "0.76rem", color: "var(--accent)" }}
-                                onClick={() => {
-                                  setAnalysisStep(4);
-                                  setActiveWorkspaceTab("dependencies");
-                                }}
-                              >
-                                Inspect Dependency Graph
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => startEditingReq(req)}>
-                          <Edit3 size={13} />
-                          <span>Edit</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => void handleStatusChange(req, "unresolved")}
-                          title="Move to Gaps for clarification"
-                        >
-                          <AlertTriangle size={13} />
-                          <span>{t("anaAddToGapsBtn")}</span>
-                        </button>
-                        <button type="button" className="btn btn-danger btn-sm" onClick={() => handleDelete(req)} title="Not what I meant">
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ))}
-              {looksRightReqs.length > 5 && (
-                <div>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setShowAllStepItems((v) => !v)}
-                  >
-                    {showAllStepItems ? "Show fewer items" : `Show all ${looksRightReqs.length} items`}
-                  </button>
-                </div>
-              )}
+                  {bulkBusy ? "Confirming..." : `Yes, Confirm ${confirmPreviewIds.length} Item(s)`}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setConfirmPreviewIds(null)}
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
           )}
+
+          {selectedBulkIds.length > 0 && isOwner && !confirmPreviewIds && (
+            <div className="card card-compact" style={{ marginBottom: 12, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, background: "var(--accent-soft)" }}>
+              <span style={{ fontSize: "0.86rem", fontWeight: 600 }}>
+                {selectedBulkIds.length} item(s) selected
+              </span>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    const eligible = project.requirements
+                      .filter(
+                        (r) =>
+                          selectedBulkIds.includes(r.id) &&
+                          !["conflicting", "missing", "inferred", "ambiguous", "suggested"].includes(r.status)
+                      )
+                      .map((r) => r.id);
+                    if (eligible.length === 0) {
+                      setError("Selected items are inferred, ambiguous, missing, conflicting, or suggested and must be reviewed individually.");
+                      return;
+                    }
+                    setConfirmPreviewIds(eligible);
+                  }}
+                >
+                  Preview & Confirm Selected
+                </button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSelectedBulkIds([])}>
+                  Clear Selection
+                </button>
+              </div>
+            </div>
+          )}
+
+          {(() => {
+            const PRIO_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+            const l1Set = new Set(reqGroups?.level_1_critical_ids || []);
+            const l2Set = new Set(reqGroups?.level_2_needs_confirmation_ids || []);
+            const l3Set = new Set(reqGroups?.level_3_clear_ids || []);
+            const qLow = search.trim().toLowerCase();
+
+            const filteredReqs = project.requirements
+              .filter((r) => {
+                if (!matchesTypeFilter(r)) return false;
+                if (reviewLevel === "level1" && !l1Set.has(r.id)) return false;
+                if (reviewLevel === "level2" && !l2Set.has(r.id)) return false;
+                if (reviewLevel === "level3" && !l3Set.has(r.id)) return false;
+                const mod = reqToModule.get(r.id) || "Core Business Workflows";
+                if (moduleFilter !== "all" && mod !== moduleFilter) return false;
+                if (statusFilter !== "all" && statusFilter !== "looks_right" && statusFilter !== "needs_answer" && statusFilter !== "suggestions") {
+                  if (r.status !== statusFilter) return false;
+                }
+                if (priorityFilter !== "all" && r.priority !== priorityFilter) return false;
+                if (qLow) {
+                  const hay = `${r.code} ${r.title} ${r.description} ${r.source_statement || ""} ${mod}`.toLowerCase();
+                  if (!hay.includes(qLow)) return false;
+                }
+                return true;
+              })
+              .sort((a, b) => {
+                if (sortBy === "dependencies") {
+                  return (linkCountByReq.get(b.id) || 0) - (linkCountByReq.get(a.id) || 0);
+                }
+                if (sortBy === "module") {
+                  return (reqToModule.get(a.id) || "").localeCompare(reqToModule.get(b.id) || "");
+                }
+                if (sortBy === "code") {
+                  return a.code.localeCompare(b.code);
+                }
+                return (PRIO_RANK[a.priority] ?? 9) - (PRIO_RANK[b.priority] ?? 9);
+              });
+
+            const activeGroups = (reqGroups?.groups || []).filter((g) =>
+              filteredReqs.some((r) => g.requirement_ids.includes(r.id))
+            );
+            const autoExpandAll = Boolean(qLow || reviewLevel !== "all" || moduleFilter !== "all" || statusFilter !== "all" || priorityFilter !== "all");
+
+            if (filteredReqs.length === 0) {
+              return (
+                <div className="alert alert-info">
+                  No requirements match the active filters. Clear search/filters to view all {project.requirements.length} requirement(s).
+                </div>
+              );
+            }
+
+            return (
+              <div style={{ display: "grid", gap: 10 }}>
+                {activeGroups.map((grp, gIdx) => {
+                  const groupReqs = filteredReqs.filter((r) => grp.requirement_ids.includes(r.id));
+                  const isOpen = autoExpandAll || Boolean(expandedModules[grp.module_name]) || (gIdx === 0 && Object.keys(expandedModules).length === 0 && activeGroups.length <= 2);
+                  const eligibleGroupIds = groupReqs
+                    .filter((r) => !["confirmed", "client_selected", "conflicting", "missing", "inferred", "ambiguous", "suggested"].includes(r.status))
+                    .map((r) => r.id);
+
+                  return (
+                    <div
+                      key={grp.module_name}
+                      style={{
+                        border: "1px solid var(--border-subtle)",
+                        borderRadius: 10,
+                        background: "var(--bg-card)",
+                        overflow: "hidden",
+                      }}
+                    >
+                      <div
+                        style={{
+                          padding: "12px 14px",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          flexWrap: "wrap",
+                          gap: 10,
+                          background: grp.needs_attention_count > 0 ? "var(--bg-page)" : "var(--bg-card)",
+                          cursor: "pointer",
+                        }}
+                        onClick={() =>
+                          setExpandedModules((prev) => ({
+                            ...prev,
+                            [grp.module_name]: !isOpen,
+                          }))
+                        }
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          {isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                          <strong style={{ fontSize: "0.98rem" }}>{grp.module_name}</strong>
+                          <span className="badge badge-neutral">
+                            {groupReqs.length} requirement{groupReqs.length === 1 ? "" : "s"}
+                          </span>
+                          <span className={`badge ${grp.needs_attention_count > 0 ? "badge-ambiguous" : "badge-confirmed"}`}>
+                            {grp.review_summary}
+                          </span>
+                          {grp.dependency_count > 0 && (
+                            <span className="badge badge-client_selected">
+                              {grp.dependency_count} link(s)
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ display: "flex", gap: 6, alignItems: "center" }} onClick={(e) => e.stopPropagation()}>
+                          {isOwner && eligibleGroupIds.length > 0 && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => setConfirmPreviewIds(eligibleGroupIds)}
+                            >
+                              Confirm Clear ({eligibleGroupIds.length})
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() =>
+                              setExpandedModules((prev) => ({
+                                ...prev,
+                                [grp.module_name]: !isOpen,
+                              }))
+                            }
+                          >
+                            {isOpen ? "Collapse" : "Inspect"}
+                          </button>
+                        </div>
+                      </div>
+
+                      {isOpen && (
+                        <div style={{ padding: "10px 14px", borderTop: "1px solid var(--border-subtle)", display: "grid", gap: 8 }}>
+                          {groupReqs.map((req) => (
+                            <div
+                              key={req.id}
+                              className="card card-compact"
+                              style={{
+                                borderLeft: `4px solid ${
+                                  req.status === "conflicting"
+                                    ? "var(--danger)"
+                                    : ["missing", "ambiguous", "unresolved", "inferred"].includes(req.status)
+                                    ? "var(--warning)"
+                                    : "var(--success)"
+                                }`,
+                                background: "var(--bg-page)",
+                              }}
+                            >
+                              {editingReqId === req.id ? (
+                                <div style={{ display: "grid", gap: 8 }}>
+                                  <input className="input" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+                                  <textarea className="textarea" rows={2} value={editDesc} onChange={(e) => setEditDesc(e.target.value)} />
+                                  <div style={{ display: "flex", gap: 8 }}>
+                                    <button type="button" className="btn btn-primary btn-sm" disabled={savingEdit} onClick={() => void handleSaveReqEdit(req)}>
+                                      {savingEdit ? "Saving..." : "Save"}
+                                    </button>
+                                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditingReqId(null)}>
+                                      Cancel
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+                                  <div style={{ display: "flex", gap: 10, alignItems: "flex-start", flex: 1, minWidth: 220 }}>
+                                    {isOwner && (
+                                      <input
+                                        type="checkbox"
+                                        aria-label={`Select ${req.title}`}
+                                        checked={selectedBulkIds.includes(req.id)}
+                                        onChange={() => toggleBulkId(req.id)}
+                                        style={{ marginTop: 4 }}
+                                      />
+                                    )}
+                                    <div style={{ flex: 1 }}>
+                                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+                                        {(technicalView || !isOwner) && (
+                                          <span className="mono" style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--accent)" }}>
+                                            {req.code}
+                                          </span>
+                                        )}
+                                        <RequirementStatusBadge status={req.status} />
+                                        {(technicalView || !isOwner) && (
+                                          <>
+                                            <PriorityBadge priority={req.priority} />
+                                            <span className="badge badge-neutral">
+                                              {translateCategory(req.category)} · {Math.round((req.confidence || 0) * 100)}%
+                                            </span>
+                                            {(linkCountByReq.get(req.id) || 0) > 0 && (
+                                              <span className="badge badge-client_selected">
+                                                {linkCountByReq.get(req.id)} dep(s)
+                                              </span>
+                                            )}
+                                          </>
+                                        )}
+                                      </div>
+                                      <strong style={{ display: "block", fontSize: "0.96rem", marginBottom: 2 }}>
+                                        {(technicalView || !isOwner) ? translateSystemText(req.title) : formatCustomerTitle(req.title)}
+                                      </strong>
+                                      <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--text-secondary)" }}>
+                                        {translateSystemText(req.description)}
+                                      </p>
+                                      {req.source_statement && req.source_statement !== req.description && (
+                                        <div style={{ marginTop: 6, fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                                          <strong>Client Source:</strong> &ldquo;{req.source_statement}&rdquo;
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                                    {isOwner && ["missing", "ambiguous", "unresolved", "inferred", "suggested"].includes(req.status) && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-primary btn-sm"
+                                        onClick={() => void handleStatusChange(req, "confirmed")}
+                                      >
+                                        <Check size={13} />
+                                        <span>Confirm</span>
+                                      </button>
+                                    )}
+                                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => startEditingReq(req)}>
+                                      <Edit3 size={13} />
+                                      <span>Edit</span>
+                                    </button>
+                                    {req.status === "confirmed" && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-secondary btn-sm"
+                                        onClick={() => void handleStatusChange(req, "unresolved")}
+                                        title="Move to Gaps for clarification"
+                                      >
+                                        <AlertTriangle size={13} />
+                                        <span>{t("anaAddToGapsBtn")}</span>
+                                      </button>
+                                    )}
+                                    <button type="button" className="btn btn-danger btn-sm" onClick={() => handleDelete(req)} title="Remove">
+                                      <Trash2 size={13} />
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
 
           <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 18, paddingTop: 14, borderTop: "1px solid var(--border-subtle)" }}>
             <Link to={`/app/projects/${project.id}/request`} className="btn btn-secondary">

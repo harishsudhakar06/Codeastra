@@ -20,6 +20,7 @@ import { ApiError, api } from "../../api/client";
 import { BudgetAssessmentCard } from "../../components/BudgetAssessmentCard";
 import { IntelligenceScorePanel } from "../../components/CertaintyMeter";
 import { EmptyState } from "../../components/EmptyState";
+import { ExpertRecommendationCard, ReadinessAssessmentCard } from "../../components/ExpertRecommendationCard";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
 import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
@@ -131,6 +132,7 @@ export function EditableProjectBriefPage() {
   const [showApprovalConfirm, setShowApprovalConfirm] = useState(false);
   const [ackUnresolved, setAckUnresolved] = useState(false);
   const [approvalNotes, setApprovalNotes] = useState("");
+  const [expertBusy, setExpertBusy] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [autosavedAt, setAutosavedAt] = useState<string | null>(null);
   const [resolvingSync, setResolvingSync] = useState(false);
@@ -452,6 +454,23 @@ export function EditableProjectBriefPage() {
     }
   };
 
+  const handleExpertDecision = async (
+    recKey: string,
+    decision: "active" | "acknowledged" | "deferred" | "dismissed"
+  ) => {
+    if (!project || expertBusy) return;
+    setExpertBusy(true);
+    setError("");
+    try {
+      const updatedRecs = await api.decideExpertRecommendation(project.id, recKey, decision);
+      setProject((prev) => (prev ? { ...prev, expert_recommendations: updatedRecs } : prev));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save expert decision.");
+    } finally {
+      setExpertBusy(false);
+    }
+  };
+
   const handleBackSave = async () => {
     if (isDirty) {
       await persistBrief();
@@ -704,6 +723,8 @@ export function EditableProjectBriefPage() {
       </div>
 
       {/* Real-Data Project Completion Overview */}
+      <ReadinessAssessmentCard readiness={project.readiness_assessment} compact />
+
       <div className="card" style={{ marginBottom: 18 }}>
         <h2 style={{ margin: "0 0 12px", fontSize: "1.05rem", fontWeight: 700 }}>
           Project Completion Overview (Live Saved Status)
@@ -992,6 +1013,66 @@ export function EditableProjectBriefPage() {
             assessment={project.budget_assessment}
             technicalView={isTechMode}
           />
+
+          {/* Recommended Expert Review Section (never lost when chatbot closes) */}
+          <div className="card">
+            <h2 style={{ margin: "0 0 10px", fontSize: "1.15rem", fontWeight: 700 }}>
+              Recommended Expert Review
+            </h2>
+            {(project.expert_recommendations || []).filter((e) => e.decision_status !== "dismissed").length === 0 ? (
+              <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--text-secondary)" }}>
+                No active specialist review escalations are open for this project.
+              </p>
+            ) : (
+              <div>
+                {(project.expert_recommendations || [])
+                  .filter((e) => e.decision_status !== "dismissed")
+                  .map((rec) => (
+                    <ExpertRecommendationCard
+                      key={rec.key}
+                      rec={rec}
+                      isOwner={isOwner}
+                      technicalView={isTechMode}
+                      busy={expertBusy}
+                      onDecision={(key, d) => void handleExpertDecision(key, d)}
+                    />
+                  ))}
+              </div>
+            )}
+          </div>
+
+          {project.developer_recommendations && (
+            <div className="card">
+              <h2 style={{ margin: "0 0 10px", fontSize: "1.15rem", fontWeight: 700 }}>
+                Indicative Team & Implementation Guidance
+              </h2>
+              <p style={{ margin: "0 0 10px", fontSize: "0.84rem", color: "var(--text-secondary)" }}>
+                {project.developer_recommendations.indicative_note}
+              </p>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8 }}>
+                {project.developer_recommendations.recommended_roles.map((role) => (
+                  <div key={role.role} style={{ padding: 10, borderRadius: 8, border: "1px solid var(--border-subtle)" }}>
+                    <strong style={{ fontSize: "0.88rem" }}>
+                      {role.count}x {role.role}
+                    </strong>
+                    <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)", marginTop: 3 }}>
+                      {role.why}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {isTechMode && project.developer_recommendations.architecture_options.length > 0 && (
+                <div style={{ marginTop: 12, fontSize: "0.84rem", color: "var(--text-secondary)" }}>
+                  <strong>Architecture Options ({project.developer_recommendations.complexity_level} complexity):</strong>
+                  <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                    {project.developer_recommendations.architecture_options.map((opt, idx) => (
+                      <li key={idx}>{opt}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="card">
             <h2 style={{ margin: "0 0 10px", fontSize: "1.15rem", fontWeight: 700 }}>

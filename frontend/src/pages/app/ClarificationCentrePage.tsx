@@ -22,6 +22,7 @@ import { Link, useParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { IntelligenceScorePanel } from "../../components/CertaintyMeter";
 import { EmptyState } from "../../components/EmptyState";
+import { ExpertRecommendationCard } from "../../components/ExpertRecommendationCard";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
 import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
@@ -149,6 +150,7 @@ export function ClarificationCentrePage() {
     return saved ? Math.max(0, parseInt(saved, 10) || 0) : 0;
   });
   const [showCustomField, setShowCustomField] = useState<Record<string, boolean>>({});
+  const [expertBusy, setExpertBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
@@ -234,7 +236,25 @@ export function ClarificationCentrePage() {
   if (!project) return null;
 
   const showTechMeta = isDeveloperAuthorized && (technicalView || project.my_role === "developer");
+  const isOwner = (project.my_role || "owner") === "owner";
   const reqLookup = new Map((project.requirements || []).map((r) => [r.id, r]));
+
+  const handleExpertDecision = async (
+    recKey: string,
+    decision: "active" | "acknowledged" | "deferred" | "dismissed"
+  ) => {
+    if (expertBusy) return;
+    setExpertBusy(true);
+    setError("");
+    try {
+      const updated = await api.decideExpertRecommendation(project.id, recKey, decision);
+      setProject((prev) => (prev ? { ...prev, expert_recommendations: updated } : prev));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save expert decision.");
+    } finally {
+      setExpertBusy(false);
+    }
+  };
 
   const TIER_ORDER: Record<PriorityTier, number> = { essential: 0, important: 1, optional: 2 };
   const allPending = project.clarifications
@@ -525,6 +545,26 @@ export function ClarificationCentrePage() {
             </span>
           </div>
         )}
+
+        {(project.expert_recommendations || [])
+          .filter(
+            (rec) =>
+              rec.decision_status !== "dismissed" &&
+              (rec.related_question_ids.includes(q.id) ||
+                (linkedReq && rec.related_requirement_codes.includes(linkedReq.code)))
+          )
+          .slice(0, 1)
+          .map((matchedRec) => (
+            <ExpertRecommendationCard
+              key={matchedRec.key}
+              rec={matchedRec}
+              compact
+              isOwner={isOwner}
+              technicalView={showTechMeta}
+              busy={expertBusy}
+              onDecision={(key, d) => void handleExpertDecision(key, d)}
+            />
+          ))}
 
         {q.options && q.options.length > 0 && (
           <div style={{ marginBottom: 14 }}>
