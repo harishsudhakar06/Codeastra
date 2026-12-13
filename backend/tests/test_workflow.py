@@ -191,15 +191,47 @@ def test_seed_demo_data_and_demo_login(client: TestClient, db_session) -> None:
 
     seed_demo_data(db_session)
 
-    login_res = client.post(
-        "/api/v1/auth/login",
-        json={"email": "client@clarityflow.demo", "password": "ClarityDemo123!"},
+    # Normal user creates a private project that must stay isolated from demo reset
+    reg_res = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "normal_isolated@example.com",
+            "full_name": "Normal User",
+            "password": "Password123!",
+            "organization": "Private Co",
+        },
     )
-    assert login_res.status_code == 200
+    assert reg_res.status_code == 201
+    norm_headers = {"Authorization": f"Bearer {reg_res.json()['access_token']}"}
+    assert (
+        client.post(
+            "/api/v1/projects",
+            headers=norm_headers,
+            json={"title": "Normal Private Project", "domain": "Retail and E-commerce"},
+        ).status_code
+        == 201
+    )
+
+    # Demo account starts completely clean with 0 pre-created projects
+    login_res = client.post("/api/v1/auth/demo-login")
+    assert login_res.status_code == 200, login_res.text
     token = login_res.json()["access_token"]
-    dash = client.get(
-        "/api/v1/dashboard/client",
-        headers={"Authorization": f"Bearer {token}"},
-    ).json()
-    assert dash["total_projects"] == 2
-    assert dash["projects_requiring_clarification"] >= 1
+    demo_headers = {"Authorization": f"Bearer {token}"}
+
+    dash_clean = client.get("/api/v1/dashboard/client", headers=demo_headers).json()
+    assert dash_clean["total_projects"] == 0
+
+    # Demo user creates a brand new project and analyzes a request using identical backend logic
+    created = client.post(
+        "/api/v1/projects",
+        headers=demo_headers,
+        json={"title": "Demo Clinic App", "domain": "Healthcare and Hospitals"},
+    )
+    assert created.status_code == 201
+    assert client.get("/api/v1/dashboard/client", headers=demo_headers).json()["total_projects"] == 1
+
+    # Demo reset returns demo workspace to clean 0-project state without touching normal users
+    rst = client.post("/api/v1/auth/demo-reset", headers=demo_headers)
+    assert rst.status_code == 200
+    assert client.get("/api/v1/dashboard/client", headers=demo_headers).json()["total_projects"] == 0
+    assert client.get("/api/v1/dashboard/client", headers=norm_headers).json()["total_projects"] == 1

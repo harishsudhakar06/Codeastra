@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import ForbiddenError
 from app.core.rate_limit import rate_limit
 from app.core.security import get_current_user, get_current_user_and_jti
 from app.database import get_db
@@ -15,7 +16,7 @@ from app.schemas.auth import (
     UserResponse,
 )
 from app.services.auth_service import AuthService
-from app.services.seed_service import seed_demo_data
+from app.services.seed_service import reset_demo_workspace, seed_demo_data
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -37,6 +38,20 @@ def demo_login(db: Session = Depends(get_db)) -> AuthTokenResponse:
     if not demo_user:
         return AuthService.login(db, LoginRequest(email="client@clarityflow.demo", password="ClarityDemo123!"))
     return AuthService._issue_session_token(db, demo_user)
+
+
+@router.post("/demo-reset")
+def demo_reset(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if (current_user.email or "").lower() != "client@clarityflow.demo":
+        raise ForbiddenError("Demo reset is restricted to the official demo account.")
+    counts = reset_demo_workspace(db, current_user)
+    return {
+        "message": "Demo workspace reset to a clean empty state (0 projects).",
+        **counts,
+    }
 
 
 @router.post("/logout")

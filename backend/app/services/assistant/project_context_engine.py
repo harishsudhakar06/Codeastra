@@ -3,6 +3,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from app.models.user import User
+from app.services.budget_engine import BudgetFeasibilityEngine
 from app.services.project_service import ProjectService
 
 
@@ -37,6 +38,7 @@ class ProjectContextEngine:
         ctx = dict(project.detected_context or {})
         latest_req = project.requests[0] if project.requests else None
 
+        budget_assessment = BudgetFeasibilityEngine.assess_project(db, project)
         return {
             "project_id": project.id,
             "title": project.title,
@@ -47,6 +49,7 @@ class ProjectContextEngine:
             "certainty_score": int(project.certainty_score or 0),
             "target_timeline": latest_req.target_timeline if latest_req else "",
             "budget_range": latest_req.budget_range if latest_req else "",
+            "budget_assessment": budget_assessment,
             "total_requirements": len(reqs),
             "confirmed_count": len(confirmed),
             "missing": missing,

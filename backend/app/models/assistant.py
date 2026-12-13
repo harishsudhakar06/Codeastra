@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.user import new_uuid, utcnow
@@ -58,6 +58,35 @@ class DomainKnowledgeEntry(Base):
     recommended_roles: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_by_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class BudgetEstimationProfile(Base):
+    """
+    Administrator-configurable domain estimation parameters used by BudgetFeasibilityEngine.
+    Canonical costs stored in USD equivalent and scaled to client currency transparently.
+    """
+
+    __tablename__ = "budget_estimation_profiles"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    domain: Mapped[str] = mapped_column(String(120), nullable=False, unique=True, index=True)
+    base_setup_cost_usd: Mapped[float] = mapped_column(Float, nullable=False, default=1200.0)
+    per_module_cost_usd: Mapped[float] = mapped_column(Float, nullable=False, default=340.0)
+    per_role_cost_usd: Mapped[float] = mapped_column(Float, nullable=False, default=220.0)
+    per_integration_cost_usd: Mapped[float] = mapped_column(Float, nullable=False, default=400.0)
+    security_compliance_multiplier: Mapped[float] = mapped_column(Float, nullable=False, default=1.10)
+    testing_overhead_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.15)
+    deployment_buffer_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.10)
+    multi_branch_multiplier: Mapped[float] = mapped_column(Float, nullable=False, default=1.15)
+    rush_timeline_multiplier: Mapped[float] = mapped_column(Float, nullable=False, default=1.20)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    updated_by_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

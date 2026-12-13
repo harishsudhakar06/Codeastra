@@ -92,6 +92,26 @@ class IntentEngine:
         ):
             return DetectedIntent("expert_help", 0.92)
 
+        # 4b. Budget Feasibility & Cost Assessment
+        if any(
+            k in low
+            for k in (
+                "budget",
+                "cost",
+                "price",
+                "realistic",
+                "underestimated",
+                "unrealistic",
+                "feasible",
+                "how much",
+                "reduce cost",
+                "too expensive",
+                "rupees",
+                "dollars",
+            )
+        ):
+            return DetectedIntent("budget_feasibility", 0.93)
+
         # 5. Project-specific context questions (missing specs, conflicts, dependencies, status, next step)
         if any(
             p in low

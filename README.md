@@ -43,25 +43,28 @@ ClarityFlow serves two primary user roles per project:
 ```text
 React 18 + Vite SPA (White & Green Theme + Dark Mode + EN / TA / HI / ES UI)
    │  ├── Public Landing (/), Auth (/login, /register, /invites/:token)
-   │  └── 5-Stage Guided Workspace + Deliverables + History + Notifications + Settings
+   │  └── 5-Stage Guided Workspace + Deliverables + History + Notifications + Settings + Local Chatbot
    ▼  (/api/v1/* over Same-Origin FastAPI)
 FastAPI Backend (`backend/app/main.py`)
-   ├── Auth & Per-Project ACL (`ProjectMember` / `Invite` / `UserSession`)
+   ├── Auth & Per-Project ACL (`ProjectMember` / `Invite` / `UserSession` / Clean Demo Sandbox + Reset)
    ├── Hybrid NLP Engine (`rule_engine.py`, YAML profiles, `embeddings_service.py`, optional LLM fallback)
    ├── Graph & Snapshot Engine (`graph_service.py`: DFS cycle check, impact traversal, version history)
+   ├── Budget Feasibility Engine (`budget_engine.py`: domain estimation configs, 5 feasibility classifications)
+   ├── Local Domain Knowledge Assistant (`assistant/`: multi-turn intent/context engine, 13 YAML packs, verified expert directory)
    └── ReportLab + uharfbuzz Shaped PDF Exporter (English, Tamil + ₹, Hindi, Spanish)
    ▼
-PostgreSQL 16 (Unified Docker Service on Render) — Migrations 0001 → 0007
+PostgreSQL 16 (Unified Docker Service on Render) — Migrations 0001 → 0009
 ```
 
 ---
 
-## 4. Core Data Model & Migrations (`0001` → `0007`)
+## 4. Core Data Model & Migrations (`0001` → `0009`)
 
 - **Users & Auth:** `users`, `user_sessions`, `password_reset_tokens`
 - **Project & Role Access (`0005`):** `projects` (including `version`, `deleted_at`, `next_req_seq`, `next_deliv_seq`, `slot_answers`), `project_members`, `invites`
 - **Scoping & Intelligence (`0001`–`0006`):** `project_requests`, `requirements`, `findings` (`0006`), `clarification_questions` (`slot_name`), `deliverables`, `project_briefs`, `project_brief_revisions`, `notifications`, `activity_logs`
 - **Graph & Snapshots (`0007`):** `requirement_links`, `requirement_versions`, `impact_flags`
+- **Assistant & Budget (`0008`–`0009`):** `expert_profiles`, `domain_knowledge_entries`, `budget_estimation_profiles`
 
 ---
 
@@ -76,6 +79,8 @@ PostgreSQL 16 (Unified Docker Service on Render) — Migrations 0001 → 0007
 | **Findings & Reqs** | `GET /projects/{id}/findings`, `PATCH /projects/{id}/findings/{fid}`, `POST /projects/{id}/findings/bulk-accept`, `GET/POST/PATCH/DELETE /projects/{id}/requirements`, `POST /projects/{id}/requirements/bulk-action` |
 | **Graph & Impact** | `GET/POST /projects/{id}/dependencies`, `PATCH/DELETE /projects/{id}/dependencies/{lid}`, `GET /projects/{id}/dependencies/impact`, `PATCH /projects/{id}/dependencies/impact/{fid}`, `GET /projects/{id}/dependencies/requirements/{rid}/preview`, `GET /projects/{id}/dependencies/versions` |
 | **Clarifications & Brief** | `POST /projects/{id}/clarifications/{qid}/answer`, `POST /projects/{id}/clarifications/batch-answer`, `GET/PATCH/POST /projects/{id}/deliverables*`, `GET/PATCH /projects/{id}/brief`, `POST /projects/{id}/brief/sync`, `GET /projects/{id}/brief/pdf?lang=en\|ta\|hi\|es` |
+| **Budget & Assistant** | `GET /projects/{id}/budget-assessment`, `GET/PUT /budget-config*`, `POST /assistant/chat`, `GET /assistant/suggestions`, `GET /assistant/domains`, `GET/POST /assistant/knowledge`, `GET/POST/PATCH/DELETE /assistant/experts*` |
+| **Demo Sandbox** | `POST /auth/demo-login` (clean 0-project start), `POST /auth/demo-reset` (restore 0-project sandbox state) |
 
 ---
 
@@ -100,12 +105,12 @@ PostgreSQL 16 (Unified Docker Service on Render) — Migrations 0001 → 0007
    ```
 
 ### 5-Minute Judge Verification Steps
-1. Open the app (`/`): switch theme (**Light / Dark**) or language (**EN / தமிழ் / हिन्दी / ES**), test **"Try a sample"**, then register a new account (`/register`).
-2. On the Dashboard, click **"Load a sample project"** (or create a project via business icon tiles in Step 1).
-3. In Step 2, enter a custom request (or use **Help me write**), submit once, and try resubmitting `"No online payment; cash on delivery"` to verify negation & conflict detection.
-4. In Step 3, inspect **"How your system could look"** (offline SVG screen sketches derived strictly from requirements), review **Looks right** (`Confirm all`), **Validation Findings** (Accept / Reject / Edit), and **Dependencies & Impact** (try linking a cycle to see DFS rejection, or edit a linked requirement to inspect impact paths).
-5. In Step 4, answer one set of 3 questions using **"Not sure yet"** and an option tile while watching **"Your brief is growing"** update live.
-6. In Step 5, download the Markdown or shaped PDF (`?lang=en|ta|hi|es`), toggle **Technical view** in the top bar, and inspect **Version History** (`customer` vs `developer` filtering).
+1. Open the app (`/`) or go to `/login` and click **Try Demo Account** (`client@clarityflow.demo`). An interactive 9-chapter walkthrough video opens over the blurred workspace with **Skip Introduction**, Play/Pause, timeline scrubbing, and voice narration toggle.
+2. Notice both Demo and Normal accounts share the exact same **5-stage sidebar** (`1. Create Project` through `5. Project Brief`) plus **Deliverables & Criteria**, **Version History**, the **Reset Demo** button, and the floating **ClarityFlow Assistant** (no pre-seeded projects in Demo).
+3. In Step 1 & Step 2, create a fresh project, enter a request (plus optional currency-aware budget e.g. `₹2,00,000` and timeline), or resubmit `"No online payment; cash on delivery"` to verify negation & contradiction detection.
+4. In Step 3, inspect **Budget Feasibility & Scope Cost Assessment** (`Realistic` / `Tight` / `Underestimated` / `Unrealistic` / `Insufficient Information`), **"How your system could look"** (offline SVG screen sketches), **Looks right** (`Confirm all`), **Needs your answer** (with Undo), and **Dependencies & Impact** (DFS cycle rejection & impact paths).
+5. In Step 4, answer topic sets of 3 questions using **"Not sure yet"** and option tiles while watching **"Your brief is growing"** update live.
+6. In Step 5, check Deliverables & Criteria impact banners, Version History, Budget Assessment inside Timeline & Budget, and export a shaped PDF (`?lang=en|ta|hi|es`).
 
 ---
 

@@ -2,6 +2,7 @@ import { AlertTriangle, ArrowLeft, ArrowRight, Check, Download, Edit3, Eye, GitC
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ApiError, api } from "../../api/client";
+import { BudgetAssessmentCard } from "../../components/BudgetAssessmentCard";
 import { IntelligenceScorePanel } from "../../components/CertaintyMeter";
 import { EmptyState } from "../../components/EmptyState";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
@@ -1077,6 +1078,11 @@ export function RequirementAnalysisPage() {
         );
       })()}
 
+      <BudgetAssessmentCard
+        assessment={project.budget_assessment}
+        technicalView={technicalView || !isOwner}
+      />
+
       {error && (
         <div
           className="alert alert-error"
@@ -1961,9 +1967,7 @@ export function RequirementAnalysisPage() {
         )}
         </div>
         <span className="badge badge-neutral">
-          {!isOwner
-            ? "Developer / Stakeholder View — Propose edits, links & criteria (Owner approves scope)"
-            : technicalView
+          {technicalView || !isOwner
             ? "Technical View ON (showing IDs, confidence & dependencies)"
             : "Customer View (plain language)"}
         </span>

@@ -520,6 +520,46 @@ export interface ImpactPreview {
   impacts: ImpactPreviewItem[];
 }
 
+export type BudgetFeasibilityStatus =
+  | "Realistic"
+  | "Tight"
+  | "Underestimated"
+  | "Unrealistic"
+  | "Insufficient Information";
+
+export interface BudgetAssessment {
+  client_budget_display: string;
+  currency: string;
+  estimated_min: number | null;
+  estimated_max: number | null;
+  estimated_range_display: string;
+  feasibility_status: BudgetFeasibilityStatus | string;
+  difference_summary: string;
+  cost_drivers: string[];
+  high_cost_items: string[];
+  cost_reduction_suggestions: string[];
+  timeline_budget_joint_assessment: string;
+  timeline_budget_explanation: string;
+  assumptions: string[];
+  disclaimer: string;
+  parameters_used: Record<string, unknown>;
+}
+
+export interface BudgetEstimationConfig {
+  id: string;
+  domain: string;
+  base_setup_cost_usd: number;
+  per_module_cost_usd: number;
+  per_role_cost_usd: number;
+  per_integration_cost_usd: number;
+  security_compliance_multiplier: number;
+  testing_overhead_pct: number;
+  deployment_buffer_pct: number;
+  multi_branch_multiplier: number;
+  rush_timeline_multiplier: number;
+  notes: string;
+}
+
 export interface ProjectDetail extends ProjectSummary {
   requests: ProjectRequestDoc[];
   requirements: Requirement[];
@@ -531,6 +571,7 @@ export interface ProjectDetail extends ProjectSummary {
   links?: RequirementLink[];
   requirement_versions?: RequirementVersion[];
   impact_flags?: ImpactFlag[];
+  budget_assessment?: BudgetAssessment | null;
 }
 
 export interface RequestDiffItem {

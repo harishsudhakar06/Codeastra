@@ -8,6 +8,7 @@ from app.models.user import User
 from app.schemas.project import (
     ActivityLogResponse,
     AnalysisRunResponse,
+    BudgetAssessmentResponse,
     DomainCorrectionRequest,
     InviteCreateRequest,
     InviteResponse,
@@ -20,6 +21,7 @@ from app.schemas.project import (
     RequestPreviewResponse,
     WorkflowUpdateRequest,
 )
+from app.services.budget_engine import BudgetFeasibilityEngine
 from app.services.project_service import ProjectService
 
 router = APIRouter(prefix="/projects", tags=["Projects"])
@@ -59,6 +61,7 @@ def get_project_detail(
 ) -> ProjectDetailResponse:
     project = ProjectService.get_project_with_access(db, project_id, current_user)
     summary = ProjectService.to_summary(project)
+    budget_assessment = BudgetFeasibilityEngine.assess_project(db, project)
     return ProjectDetailResponse(
         **summary.model_dump(),
         requests=project.requests,
@@ -71,7 +74,18 @@ def get_project_detail(
         links=project.links,
         requirement_versions=project.requirement_versions,
         impact_flags=project.impact_flags,
+        budget_assessment=BudgetAssessmentResponse(**budget_assessment),
     )
+
+
+@router.get("/{project_id}/budget-assessment", response_model=BudgetAssessmentResponse)
+def get_project_budget_assessment(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> BudgetAssessmentResponse:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    return BudgetAssessmentResponse(**BudgetFeasibilityEngine.assess_project(db, project))
 
 
 @router.patch("/{project_id}", response_model=ProjectSummaryResponse)

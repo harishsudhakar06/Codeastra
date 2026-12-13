@@ -1,4 +1,4 @@
-from app.models.assistant import DomainKnowledgeEntry, ExpertProfile
+from app.models.assistant import BudgetEstimationProfile, DomainKnowledgeEntry, ExpertProfile
 from app.models.project import (
     ActivityLog,
     ClarificationQuestion,
@@ -39,4 +39,5 @@ __all__ = [
     "ImpactFlag",
     "ExpertProfile",
     "DomainKnowledgeEntry",
+    "BudgetEstimationProfile",
 ]

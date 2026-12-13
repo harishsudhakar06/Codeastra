@@ -70,6 +70,7 @@ from app.schemas.project import (
     RequirementLinkUpdate,
     RequirementUpdate,
 )
+from app.services.budget_engine import BudgetFeasibilityEngine
 from app.services.graph_service import DependencyGraphService
 from app.services.nlp.change_monitor import ChangeMonitorService
 from app.services.nlp.intelligence_pipeline import IntelligencePipeline
@@ -3310,6 +3311,18 @@ class ProjectService:
             deliverables=project.deliverables,
             target_timeline=latest_req.target_timeline if latest_req else "",
             budget_range=latest_req.budget_range if latest_req else "",
+        )
+        budget_eval = BudgetFeasibilityEngine.assess_project(db, project)
+        sections["timeline_and_budget"] = (
+            f"{sections['timeline_and_budget']}\n\n"
+            f"Budget Feasibility Assessment: {budget_eval['feasibility_status']}\n"
+            f"- Client Budget: {budget_eval['client_budget_display']}\n"
+            f"- Estimated Scope Range: {budget_eval['estimated_range_display']}\n"
+            f"- Variance Analysis: {budget_eval['difference_summary']}\n"
+            f"- Joint Timeline Feasibility: {budget_eval['timeline_budget_explanation']}\n"
+            f"- Primary Cost Drivers: {'; '.join(budget_eval['cost_drivers'][:3]) or 'Standard core setup'}\n"
+            f"- Recommended Cost Controls: {'; '.join(budget_eval['cost_reduction_suggestions'][:2])}\n"
+            f"- Note: {budget_eval['disclaimer']}"
         )
         brief = project.brief
         if not brief:

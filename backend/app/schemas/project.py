@@ -512,6 +512,60 @@ class ProjectSummaryResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class BudgetAssessmentResponse(BaseModel):
+    client_budget_display: str
+    currency: str
+    estimated_min: float | None = None
+    estimated_max: float | None = None
+    estimated_range_display: str
+    feasibility_status: Literal[
+        "Realistic",
+        "Tight",
+        "Underestimated",
+        "Unrealistic",
+        "Insufficient Information",
+    ]
+    difference_summary: str
+    cost_drivers: list[str] = []
+    high_cost_items: list[str] = []
+    cost_reduction_suggestions: list[str] = []
+    timeline_budget_joint_assessment: str
+    timeline_budget_explanation: str
+    assumptions: list[str] = []
+    disclaimer: str
+    parameters_used: dict = {}
+
+
+class BudgetEstimationConfigOut(BaseModel):
+    id: str
+    domain: str
+    base_setup_cost_usd: float
+    per_module_cost_usd: float
+    per_role_cost_usd: float
+    per_integration_cost_usd: float
+    security_compliance_multiplier: float
+    testing_overhead_pct: float
+    deployment_buffer_pct: float
+    multi_branch_multiplier: float
+    rush_timeline_multiplier: float
+    notes: str
+
+    model_config = {"from_attributes": True}
+
+
+class BudgetEstimationConfigUpdate(BaseModel):
+    base_setup_cost_usd: float | None = Field(default=None, gt=0)
+    per_module_cost_usd: float | None = Field(default=None, gt=0)
+    per_role_cost_usd: float | None = Field(default=None, ge=0)
+    per_integration_cost_usd: float | None = Field(default=None, ge=0)
+    security_compliance_multiplier: float | None = Field(default=None, ge=1.0, le=3.0)
+    testing_overhead_pct: float | None = Field(default=None, ge=0.0, le=1.0)
+    deployment_buffer_pct: float | None = Field(default=None, ge=0.0, le=1.0)
+    multi_branch_multiplier: float | None = Field(default=None, ge=1.0, le=3.0)
+    rush_timeline_multiplier: float | None = Field(default=None, ge=1.0, le=3.0)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
 class ProjectDetailResponse(ProjectSummaryResponse):
     requests: list[ProjectRequestResponse] = []
     requirements: list[RequirementResponse] = []
@@ -523,6 +577,7 @@ class ProjectDetailResponse(ProjectSummaryResponse):
     links: list["RequirementLinkResponse"] = []
     requirement_versions: list["RequirementVersionResponse"] = []
     impact_flags: list["ImpactFlagResponse"] = []
+    budget_assessment: BudgetAssessmentResponse | None = None
 
 
 class AnalysisRunResponse(BaseModel):

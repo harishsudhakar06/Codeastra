@@ -3,7 +3,7 @@ import { api } from "../../api/client";
 import { PreferencesBar } from "../../components/PreferencesBar";
 import { useAuth } from "../../context/AuthContext";
 import { useI18n } from "../../context/LanguageContext";
-import type { ExpertAdminOut, ExpertProfileOut } from "../../types";
+import type { BudgetEstimationConfig, ExpertAdminOut, ExpertProfileOut } from "../../types";
 
 export function ProfileSettingsPage() {
   const { user, refreshUser } = useAuth();
@@ -43,11 +43,23 @@ export function ProfileSettingsPage() {
   const [expMsg, setExpMsg] = useState("");
   const [expErr, setExpErr] = useState("");
 
+  // Admin-configurable Budget Estimation Parameters
+  const [budgetConfigs, setBudgetConfigs] = useState<BudgetEstimationConfig[]>([]);
+  const [savingBudgetDom, setSavingBudgetDom] = useState<string | null>(null);
+  const [budgetMsg, setBudgetMsg] = useState("");
+  const [budgetErr, setBudgetErr] = useState("");
+
   useEffect(() => {
     api
       .listExperts({ include_unverified: isDirectoryAdmin })
       .then((list) => setExperts(list))
       .catch(() => {});
+    if (isDirectoryAdmin) {
+      api
+        .listBudgetConfigs()
+        .then(setBudgetConfigs)
+        .catch(() => {});
+    }
   }, [isDirectoryAdmin]);
 
   const handleCreateExpert = async (e: React.FormEvent) => {
@@ -382,6 +394,143 @@ export function ProfileSettingsPage() {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {isDirectoryAdmin && (
+        <div className="card" style={{ marginTop: 20 }}>
+          <h2 className="card-title" style={{ marginBottom: 6 }}>
+            Administrator Budget Estimation Parameters
+          </h2>
+          <p style={{ margin: "0 0 14px", fontSize: "0.86rem", color: "var(--text-secondary)" }}>
+            Configure domain cost baselines used by the Budget Feasibility Engine (internal USD units automatically converted to the project&apos;s selected currency).
+          </p>
+          {budgetErr && <div className="alert alert-error">{budgetErr}</div>}
+          {budgetMsg && <div className="alert alert-success">{budgetMsg}</div>}
+          <div style={{ display: "grid", gap: 10 }}>
+            {budgetConfigs.map((cfg) => (
+              <div
+                key={cfg.id}
+                className="card card-compact"
+                style={{ background: "var(--bg-page)", display: "grid", gap: 8 }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                  <strong>{cfg.domain}</strong>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={savingBudgetDom === cfg.domain}
+                    onClick={async () => {
+                      setSavingBudgetDom(cfg.domain);
+                      setBudgetErr("");
+                      setBudgetMsg("");
+                      try {
+                        const updated = await api.updateBudgetConfig(cfg.domain, {
+                          base_setup_cost_usd: cfg.base_setup_cost_usd,
+                          per_module_cost_usd: cfg.per_module_cost_usd,
+                          per_role_cost_usd: cfg.per_role_cost_usd,
+                          per_integration_cost_usd: cfg.per_integration_cost_usd,
+                          security_compliance_multiplier: cfg.security_compliance_multiplier,
+                        });
+                        setBudgetConfigs((prev) =>
+                          prev.map((item) => (item.domain === cfg.domain ? updated : item))
+                        );
+                        setBudgetMsg(`Saved estimation parameters for "${cfg.domain}".`);
+                      } catch (err) {
+                        setBudgetErr(err instanceof Error ? err.message : "Failed to save budget parameters.");
+                      } finally {
+                        setSavingBudgetDom(null);
+                      }
+                    }}
+                  >
+                    {savingBudgetDom === cfg.domain ? "Saving..." : "Save Parameters"}
+                  </button>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8 }}>
+                  <label style={{ fontSize: "0.78rem" }}>
+                    Base Cost ($)
+                    <input
+                      type="number"
+                      className="input"
+                      value={cfg.base_setup_cost_usd}
+                      onChange={(e) =>
+                        setBudgetConfigs((prev) =>
+                          prev.map((p) =>
+                            p.domain === cfg.domain ? { ...p, base_setup_cost_usd: Number(e.target.value) || 0 } : p
+                          )
+                        )
+                      }
+                    />
+                  </label>
+                  <label style={{ fontSize: "0.78rem" }}>
+                    Per Module ($)
+                    <input
+                      type="number"
+                      className="input"
+                      value={cfg.per_module_cost_usd}
+                      onChange={(e) =>
+                        setBudgetConfigs((prev) =>
+                          prev.map((p) =>
+                            p.domain === cfg.domain ? { ...p, per_module_cost_usd: Number(e.target.value) || 0 } : p
+                          )
+                        )
+                      }
+                    />
+                  </label>
+                  <label style={{ fontSize: "0.78rem" }}>
+                    Per Role ($)
+                    <input
+                      type="number"
+                      className="input"
+                      value={cfg.per_role_cost_usd}
+                      onChange={(e) =>
+                        setBudgetConfigs((prev) =>
+                          prev.map((p) =>
+                            p.domain === cfg.domain ? { ...p, per_role_cost_usd: Number(e.target.value) || 0 } : p
+                          )
+                        )
+                      }
+                    />
+                  </label>
+                  <label style={{ fontSize: "0.78rem" }}>
+                    Per Integration ($)
+                    <input
+                      type="number"
+                      className="input"
+                      value={cfg.per_integration_cost_usd}
+                      onChange={(e) =>
+                        setBudgetConfigs((prev) =>
+                          prev.map((p) =>
+                            p.domain === cfg.domain ? { ...p, per_integration_cost_usd: Number(e.target.value) || 0 } : p
+                          )
+                        )
+                      }
+                    />
+                  </label>
+                  <label style={{ fontSize: "0.78rem" }}>
+                    Security Mult.
+                    <input
+                      type="number"
+                      step="0.05"
+                      min="1"
+                      max="3"
+                      className="input"
+                      value={cfg.security_compliance_multiplier}
+                      onChange={(e) =>
+                        setBudgetConfigs((prev) =>
+                          prev.map((p) =>
+                            p.domain === cfg.domain
+                              ? { ...p, security_compliance_multiplier: Number(e.target.value) || 1 }
+                              : p
+                          )
+                        )
+                      }
+                    />
+                  </label>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>

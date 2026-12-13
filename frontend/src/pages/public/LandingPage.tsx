@@ -123,7 +123,7 @@ export function LandingPage() {
                     <strong>2. Honest gap detection:</strong> Missing policies, conflicts, and open questions are separated from confirmed scope.
                   </div>
                   <div className="card card-compact" style={{ padding: "10px 12px" }}>
-                    <strong>3. Ready-to-share brief:</strong> Export a clean PDF or invite developers with role-specific workflows.
+                    <strong>3. Ready-to-share brief:</strong> Review deliverables, history, budget feasibility, and export a clean PDF brief.
                   </div>
                 </div>
               </div>

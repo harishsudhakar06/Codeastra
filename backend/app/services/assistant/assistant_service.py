@@ -40,8 +40,8 @@ class AssistantService:
         dom = snap["domain"]
         suggestions = [
             f"What is missing in my {dom} project?",
+            "Is my budget realistic for this scope?",
             "How many developers do I need for this scope?",
-            f"What technology should I use for {snap['title']}?",
             f"Who can help me with {dom} security or compliance?",
         ]
         if active_stage == 2:
@@ -139,6 +139,37 @@ class AssistantService:
                 f"What security requirements apply to {pack.domain}?",
                 f"What are common missing specs in {pack.domain}?",
             ]
+
+        elif detected.intent == "budget_feasibility":
+            if snap and snap.get("budget_assessment"):
+                ba = snap["budget_assessment"]
+                drivers = "\n".join(f"• {d}" for d in (ba.get("cost_drivers") or [])[:3])
+                savings = "\n".join(f"• {s}" for s in (ba.get("cost_reduction_suggestions") or [])[:3])
+                reply = (
+                    f"**Budget Feasibility Assessment — {ba['feasibility_status']}**\n"
+                    f"• **Client budget:** {ba['client_budget_display']}\n"
+                    f"• **Indicative scope estimate:** {ba['estimated_range_display']}\n"
+                    f"• **Difference:** {ba['difference_summary']}\n\n"
+                    f"**Main Cost Drivers:**\n{drivers}\n\n"
+                    f"**Ways to Reduce Cost:**\n{savings}\n\n"
+                    f"**Timeline Check:** {ba['timeline_budget_explanation']}\n\n"
+                    f"*{ba['disclaimer']}*"
+                )
+                actions.append({"label": "View Full Budget Assessment", "to": f"/app/projects/{snap['project_id']}/analysis"})
+                followups = [
+                    "How many developers do I need for this scope?",
+                    "What is missing in my project?",
+                ]
+            else:
+                reply = (
+                    f"ClarityFlow estimates project feasibility for **{pack.domain}** using configurable domain cost drivers: "
+                    "number of functional modules, user roles, integrations, compliance/security overhead, QA testing, and multi-branch rules.\n\n"
+                    "Open a project and enter your requirements + budget in Step 2 so I can compare your budget against the live scope!"
+                )
+                followups = [
+                    "How many developers do I need?",
+                    f"What features apply to {pack.domain}?",
+                ]
 
         elif detected.intent == "team_estimation":
             tier_key, complexity_reason = self._choose_team_tier(message, snap)

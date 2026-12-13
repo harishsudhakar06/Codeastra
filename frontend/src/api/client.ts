@@ -5,6 +5,8 @@ import type {
   ApprovalState,
   AssistantChatResponse,
   AuthTokenResponse,
+  BudgetAssessment,
+  BudgetEstimationConfig,
   BulkActionResult,
   ClarificationMode,
   ClarificationQuestion,
@@ -140,6 +142,11 @@ export const api = {
 
   demoLogin: () =>
     request<AuthTokenResponse>("/auth/demo-login", {
+      method: "POST",
+    }),
+
+  demoReset: () =>
+    request<{ message: string; deleted_projects: number }>("/auth/demo-reset", {
       method: "POST",
     }),
 
@@ -744,4 +751,19 @@ export const api = {
 
   deleteExpert: (expertId: string) =>
     request<void>(`/assistant/experts/${expertId}`, { method: "DELETE" }),
+
+  getBudgetAssessment: (projectId: string) =>
+    request<BudgetAssessment>(`/projects/${projectId}/budget-assessment`),
+
+  listBudgetConfigs: () =>
+    request<BudgetEstimationConfig[]>("/budget-config"),
+
+  updateBudgetConfig: (
+    domain: string,
+    payload: Partial<Omit<BudgetEstimationConfig, "id" | "domain">>
+  ) =>
+    request<BudgetEstimationConfig>(`/budget-config/${encodeURIComponent(domain)}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
 };

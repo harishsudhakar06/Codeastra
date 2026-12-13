@@ -4,34 +4,79 @@ import {
   FileEdit,
   FilePlus2,
   FileText,
+  History,
   LayoutDashboard,
   ListChecks,
   Lock,
   LogOut,
   Menu,
   MessageSquareMore,
+  PlayCircle,
+  RotateCcw,
   Settings,
   Users,
 } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate, useParams } from "react-router-dom";
+import { api } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useI18n } from "../context/LanguageContext";
 import { useProjectWorkspace } from "../context/ProjectContext";
 import { BrandLogo } from "./BrandLogo";
+import { DemoIntroModal } from "./DemoIntroModal";
 import { HelpAssistantWidget } from "./HelpAssistantWidget";
 import { PreferencesBar } from "./PreferencesBar";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
   const { t } = useI18n();
-  const { projects, activeProjectId, setActiveProjectId, unreadNotifications, technicalView, setTechnicalView } =
-    useProjectWorkspace();
+  const {
+    projects,
+    activeProjectId,
+    setActiveProjectId,
+    unreadNotifications,
+    technicalView,
+    setTechnicalView,
+    refreshWorkspace,
+  } = useProjectWorkspace();
   const { projectId: routeProjectId } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [showDemoIntro, setShowDemoIntro] = useState(false);
+  const [resettingDemo, setResettingDemo] = useState(false);
+
+  const isDemoAccount = (user?.email || "").toLowerCase() === "client@clarityflow.demo";
+
+  useEffect(() => {
+    if (isDemoAccount && localStorage.getItem("clarityflow_demo_intro_done") !== "true") {
+      setShowDemoIntro(true);
+    }
+  }, [isDemoAccount]);
+
+  const handleCloseDemoIntro = () => {
+    localStorage.setItem("clarityflow_demo_intro_done", "true");
+    setShowDemoIntro(false);
+  };
+
+  const handleResetDemoWorkspace = async () => {
+    if (!isDemoAccount || resettingDemo) return;
+    if (!window.confirm("Reset the Demo Workspace back to a clean empty state (0 projects)?")) {
+      return;
+    }
+    setResettingDemo(true);
+    try {
+      await api.demoReset();
+      setActiveProjectId(null);
+      await refreshWorkspace();
+      navigate("/app/client-dashboard", { replace: true });
+    } catch {
+      // Ignore error on cancellation
+    } finally {
+      setResettingDemo(false);
+    }
+  };
 
   const isCreatingNew = location.pathname === "/app/projects/new";
   const currentProjectId = isCreatingNew
@@ -134,25 +179,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <div>
             <div className="sidebar-section-label">
-              {activeProject?.my_role === "developer" || technicalView
-                ? t("devWorkflowTag")
-                : `${t("custWorkflowTag")} · ${t("sideScopingJourney")}`}
+              {t("sideScopingJourney")}
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              {(activeProject?.my_role === "developer" || technicalView
-                ? [
-                    { stage: 3, label: t("devStep1"), to: projectLink("analysis", "/app/analysis"), icon: ListChecks },
-                    { stage: 5, label: t("devStep2"), to: projectLink("deliverables", "/app/deliverables"), icon: CheckSquare },
-                    { stage: 6, label: t("devStep3"), to: projectLink("brief", "/app/brief"), icon: FileEdit },
-                  ]
-                : [
-                    { stage: 1, label: `1. ${t("step1Short")}`, to: projectLink("setup", "/app/projects/new"), icon: FilePlus2 },
-                    { stage: 2, label: `2. ${t("step2Short")}`, to: projectLink("request", "/app/request-input"), icon: FileText },
-                    { stage: 3, label: `3. ${t("step3Short")}`, to: projectLink("analysis", "/app/analysis"), icon: ListChecks },
-                    { stage: 4, label: `4. ${t("step4Short")}`, to: projectLink("clarifications", "/app/clarifications"), icon: MessageSquareMore, badge: activeProject?.pending_questions_count },
-                    { stage: 6, label: `5. ${t("step6Short")}`, to: projectLink("brief", "/app/brief"), icon: FileEdit },
-                  ]
-              ).map((item, idx) => {
+              {[
+                { stage: 1, label: `1. ${t("step1Short")}`, to: projectLink("setup", "/app/projects/new"), icon: FilePlus2 },
+                { stage: 2, label: `2. ${t("step2Short")}`, to: projectLink("request", "/app/request-input"), icon: FileText },
+                { stage: 3, label: `3. ${t("step3Short")}`, to: projectLink("analysis", "/app/analysis"), icon: ListChecks },
+                { stage: 4, label: `4. ${t("step4Short")}`, to: projectLink("clarifications", "/app/clarifications"), icon: MessageSquareMore, badge: activeProject?.pending_questions_count },
+                { stage: 6, label: `5. ${t("step6Short")}`, to: projectLink("brief", "/app/brief"), icon: FileEdit },
+              ].map((item, idx) => {
                 const Icon = item.icon;
                 const isLocked =
                   item.stage === 1
@@ -192,7 +228,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 );
               })}
 
-              {activeProject?.my_role !== "developer" && !technicalView && (!activeProject || maxUnlocked < 3) ? (
+              {!activeProject || maxUnlocked < 3 ? (
                 <span
                   className="sidebar-link"
                   style={{ opacity: 0.45, cursor: "not-allowed" }}
@@ -204,7 +240,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </span>
                   <Lock size={13} aria-hidden="true" />
                 </span>
-              ) : activeProject?.my_role !== "developer" && !technicalView ? (
+              ) : (
                 <NavLink
                   to={projectLink("deliverables", "/app/deliverables")}
                   className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
@@ -215,7 +251,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <span>{t("sideDeliverablesCriteria")}</span>
                   </span>
                 </NavLink>
-              ) : null}
+              )}
+
+              {!activeProject ? (
+                <span
+                  className="sidebar-link"
+                  style={{ opacity: 0.45, cursor: "not-allowed" }}
+                  title="Create or select a project first"
+                >
+                  <span className="sidebar-link-main">
+                    <History size={17} />
+                    <span>{t("sideVersionHistory")}</span>
+                  </span>
+                  <Lock size={13} aria-hidden="true" />
+                </span>
+              ) : (
+                <NavLink
+                  to={projectLink("history", "/app/history")}
+                  className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
+                  onClick={closeMobile}
+                >
+                  <span className="sidebar-link-main">
+                    <History size={17} />
+                    <span>{t("sideVersionHistory")}</span>
+                  </span>
+                </NavLink>
+              )}
             </div>
           </div>
 
@@ -376,6 +437,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <PreferencesBar compact />
             </div>
 
+            {isDemoAccount && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm header-action-item"
+                  onClick={() => setShowDemoIntro(true)}
+                  title="Replay interactive introduction video"
+                >
+                  <PlayCircle size={14} />
+                  <span>Watch Intro</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm header-action-item"
+                  disabled={resettingDemo}
+                  onClick={() => void handleResetDemoWorkspace()}
+                  title="Reset demo workspace back to 0 projects"
+                >
+                  <RotateCcw size={14} />
+                  <span>{resettingDemo ? "Resetting..." : "Reset Demo"}</span>
+                </button>
+              </>
+            )}
+
             <Link
               to="/app/notifications"
               className="btn btn-secondary btn-sm header-action-item"
@@ -420,6 +505,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <HelpAssistantWidget activeProject={activeProject} technicalView={technicalView} />
+      <DemoIntroModal open={showDemoIntro} onClose={handleCloseDemoIntro} />
     </div>
   );
 }

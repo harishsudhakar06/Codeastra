@@ -12,6 +12,7 @@ import {
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ApiError, api } from "../../api/client";
+import { BudgetAssessmentCard } from "../../components/BudgetAssessmentCard";
 import { IntelligenceScorePanel } from "../../components/CertaintyMeter";
 import { EmptyState } from "../../components/EmptyState";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
@@ -503,6 +504,12 @@ export function EditableProjectBriefPage() {
         onContinue={handleContinueToFinalReview}
         onBack={handleBackSave}
         customNeedsReview="Review or edit brief groups below, download the full 12-section PDF anytime, or inspect the Sign-Off summary."
+      />
+
+      <BudgetAssessmentCard
+        assessment={project.budget_assessment}
+        technicalView={technicalView || project.my_role === "developer"}
+        compact
       />
 
       {(technicalView || project.my_role === "developer") && (

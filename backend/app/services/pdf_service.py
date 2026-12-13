@@ -25,6 +25,7 @@ from reportlab.platypus import (
 import uharfbuzz as hb
 
 from app.models.project import Project
+from app.services.budget_engine import BudgetFeasibilityEngine
 from app.services.nlp.intelligence_pipeline import IntelligencePipeline
 
 _FONTS_DIR = Path(__file__).resolve().parents[1] / "assets" / "fonts"
@@ -687,6 +688,16 @@ def generate_project_brief_pdf(project: Project, lang: str = "en") -> bytes:
     )
     for heading, content in sections_12:
         prefix = heading.split(" ", 1)[0]
+        if prefix == "11." and "Budget Feasibility Assessment:" not in (content or ""):
+            b_eval = BudgetFeasibilityEngine.assess_project(None, project)
+            content = (
+                f"{content or ''}\n"
+                f"Budget Feasibility Assessment: {b_eval['feasibility_status']} | "
+                f"Client: {b_eval['client_budget_display']} | Estimated: {b_eval['estimated_range_display']}\n"
+                f"Variance: {b_eval['difference_summary']}\n"
+                f"Joint Timeline Check: {b_eval['timeline_budget_explanation']}\n"
+                f"Note: {b_eval['disclaimer']}"
+            ).strip()
         loc_heading = labels["sec_titles"].get(prefix, heading)
         story.append(
             ShapedParagraph(

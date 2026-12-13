@@ -12,6 +12,7 @@ from app.routers import (
     assistant,
     auth,
     briefs,
+    budget,
     clarifications,
     dashboard,
     deliverables,
@@ -88,6 +89,7 @@ app.include_router(briefs.router, prefix=API_PREFIX)
 app.include_router(notifications.router, prefix=API_PREFIX)
 app.include_router(invites.router, prefix=API_PREFIX)
 app.include_router(assistant.router, prefix=API_PREFIX)
+app.include_router(budget.router, prefix=API_PREFIX)
 
 FRONTEND_DIST = _resolve_frontend_dist()
 

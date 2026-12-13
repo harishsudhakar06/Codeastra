@@ -125,10 +125,10 @@ export function LoginPage() {
               onClick={() => void handleDemoLogin()}
             >
               <Sparkles size={15} />
-              <span>{demoBusy ? "Signing in to Demo..." : "Try Demo Account (Maya Lin)"}</span>
+              <span>{demoBusy ? "Signing in to Demo..." : "Try Demo Account"}</span>
             </button>
             <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", textAlign: "center" }}>
-              Demo: <span className="mono">client@clarityflow.demo</span> / <span className="mono">ClarityDemo123!</span>
+              Demo (clean sandbox): <span className="mono">client@clarityflow.demo</span> / <span className="mono">ClarityDemo123!</span>
             </div>
           </div>
 
