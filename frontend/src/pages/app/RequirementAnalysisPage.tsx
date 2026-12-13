@@ -1203,68 +1203,72 @@ export function RequirementAnalysisPage() {
         );
       })()}
 
-      <BudgetAssessmentCard
-        assessment={project.budget_assessment}
-        technicalView={technicalView || !isOwner}
-      />
+      {(analysisStep === 1 || analysisStep === 2) && (
+        <>
+          <BudgetAssessmentCard
+            assessment={project.budget_assessment}
+            technicalView={technicalView || !isOwner}
+          />
 
-      <ReadinessAssessmentCard readiness={project.readiness_assessment} compact />
+          <ReadinessAssessmentCard readiness={project.readiness_assessment} compact />
 
-      {(project.expert_recommendations || []).filter((r) => r.decision_status !== "dismissed").length > 0 && (
-        <div style={{ marginBottom: 16 }}>
-          {(project.expert_recommendations || [])
-            .filter((r) => r.decision_status !== "dismissed")
-            .map((rec) => (
-              <ExpertRecommendationCard
-                key={rec.key}
-                rec={rec}
-                compact
-                isOwner={isOwner}
-                technicalView={Boolean(isDeveloperAuthorized && (technicalView || !isOwner))}
-                busy={expertBusy}
-                onDecision={(key, d) => void handleExpertDecision(key, d)}
-              />
-            ))}
-        </div>
-      )}
-
-      {/* Intelligent Review Overview & Smart Plain-Language Summary */}
-      {reqGroups && reqGroups.total_requirements > 0 && (
-        <div className="card card-compact" style={{ marginBottom: 16 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12, marginBottom: 10 }}>
-            <div style={{ flex: 1, minWidth: 240 }}>
-              <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--accent)", textTransform: "uppercase" }}>
-                Intelligent Requirement Review
-              </div>
-              <p style={{ margin: "4px 0 0", fontSize: "0.92rem", color: "var(--text-primary)", fontWeight: 500, lineHeight: 1.5 }}>
-                {reqGroups.review_summary_text}
-              </p>
+          {(project.expert_recommendations || []).filter((r) => r.decision_status !== "dismissed").length > 0 && (
+            <div style={{ marginBottom: 16 }}>
+              {(project.expert_recommendations || [])
+                .filter((r) => r.decision_status !== "dismissed")
+                .map((rec) => (
+                  <ExpertRecommendationCard
+                    key={rec.key}
+                    rec={rec}
+                    compact
+                    isOwner={isOwner}
+                    technicalView={Boolean(isDeveloperAuthorized && (technicalView || !isOwner))}
+                    busy={expertBusy}
+                    onDecision={(key, d) => void handleExpertDecision(key, d)}
+                  />
+                ))}
             </div>
-            {reqGroups.attention_items_count > 0 && (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => {
-                  setAnalysisStep(1);
-                  setReviewLevel(reqGroups.critical_attention_count > 0 ? "level1" : "level2");
-                }}
-              >
-                <AlertTriangle size={14} />
-                <span>Review Important Items ({reqGroups.attention_items_count})</span>
-              </button>
-            )}
-          </div>
+          )}
 
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: "0.78rem" }}>
-            <span className="badge badge-neutral">Total: {reqGroups.total_requirements}</span>
-            <span className="badge badge-confirmed">Confirmed: {reqGroups.confirmed_count}</span>
-            <span className="badge badge-ambiguous">Ambiguous: {reqGroups.ambiguous_count}</span>
-            <span className="badge badge-missing">Missing: {reqGroups.missing_count}</span>
-            <span className="badge badge-conflicting">Conflicting: {reqGroups.conflicting_count}</span>
-            <span className="badge badge-unresolved">Inferred: {reqGroups.inferred_count}</span>
-            <span className="badge badge-client_selected">Modules: {reqGroups.functional_group_count}</span>
-          </div>
-        </div>
+          {/* Intelligent Review Overview & Smart Plain-Language Summary */}
+          {reqGroups && reqGroups.total_requirements > 0 && (
+            <div className="card card-compact" style={{ marginBottom: 16 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12, marginBottom: 10 }}>
+                <div style={{ flex: 1, minWidth: 240 }}>
+                  <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--accent)", textTransform: "uppercase" }}>
+                    Intelligent Requirement Review
+                  </div>
+                  <p style={{ margin: "4px 0 0", fontSize: "0.92rem", color: "var(--text-primary)", fontWeight: 500, lineHeight: 1.5 }}>
+                    {reqGroups.review_summary_text}
+                  </p>
+                </div>
+                {reqGroups.attention_items_count > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      setAnalysisStep(1);
+                      setReviewLevel(reqGroups.critical_attention_count > 0 ? "level1" : "level2");
+                    }}
+                  >
+                    <AlertTriangle size={14} />
+                    <span>Review Important Items ({reqGroups.attention_items_count})</span>
+                  </button>
+                )}
+              </div>
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: "0.78rem" }}>
+                <span className="badge badge-neutral">Total: {reqGroups.total_requirements}</span>
+                <span className="badge badge-confirmed">Confirmed: {reqGroups.confirmed_count}</span>
+                <span className="badge badge-ambiguous">Ambiguous: {reqGroups.ambiguous_count}</span>
+                <span className="badge badge-missing">Missing: {reqGroups.missing_count}</span>
+                <span className="badge badge-conflicting">Conflicting: {reqGroups.conflicting_count}</span>
+                <span className="badge badge-unresolved">Inferred: {reqGroups.inferred_count}</span>
+                <span className="badge badge-client_selected">Modules: {reqGroups.functional_group_count}</span>
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       {error && (
@@ -2066,9 +2070,6 @@ export function RequirementAnalysisPage() {
 
       {analysisStep === 4 && (
       <>
-      {/* How Your System Could Look (Requirement-Derived Offline SVG Sketches) */}
-      <SystemVisualsPanel project={project} />
-
       {/* Context + Separated Intelligence Indicators */}
       <div style={{ display: "grid", gap: 16, marginBottom: 20 }}>
         <div className="card card-compact">
