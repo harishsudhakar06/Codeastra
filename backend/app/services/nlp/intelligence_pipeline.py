@@ -24,6 +24,7 @@ class PipelineOutput:
     alternatives: list[dict] = field(default_factory=list)
     prototype_concepts: list[dict] = field(default_factory=list)
     findings: list[dict] = field(default_factory=list)
+    auto_filled_slots: dict[str, dict] = field(default_factory=dict)
 
 
 class IntelligencePipeline:
@@ -190,6 +191,7 @@ class IntelligencePipeline:
             alternatives=alternatives,
             prototype_concepts=prototype_concepts,
             findings=findings,
+            auto_filled_slots=dict(rule_result.auto_filled_slots),
         )
 
     @staticmethod
@@ -269,6 +271,35 @@ class IntelligencePipeline:
                     )
         return findings
 
+    @staticmethod
+    def _extract_aao_parts(req: ExtractedRequirement) -> tuple[str, set[str], set[str]]:
+        """Extract normalized actor, action verbs, and target object tokens for duplicate checks."""
+        actor = (req.stakeholder_role or "").strip().lower()
+        text = f"{req.title} {req.description}".lower()
+        tokens = re.findall(r"[a-z]{3,}", text)
+        action_vocab = {
+            "create", "add", "edit", "update", "delete", "remove", "view", "list",
+            "search", "filter", "browse", "book", "schedule", "cancel", "order",
+            "pay", "checkout", "track", "manage", "approve", "reject", "export",
+            "import", "upload", "download", "notify", "alert", "send", "login",
+            "register", "verify", "assign", "sync", "generate", "monitor", "report",
+            "audit", "scan", "refund", "invoice", "prescribe", "enroll", "grade",
+        }
+        stop_words = {
+            "the", "and", "for", "with", "that", "this", "from", "into", "must",
+            "should", "will", "can", "able", "system", "platform", "application",
+            "portal", "users", "user", "allow", "enable", "support", "provide",
+            "req", "confirmed", "specification",
+        }
+        if not actor:
+            for cand in ("admin", "administrator", "customer", "client", "patient", "doctor", "student", "teacher", "driver", "staff", "manager"):
+                if re.search(rf"\b{cand}s?\b", text):
+                    actor = cand
+                    break
+        actions = {tok.rstrip("s") for tok in tokens if tok.rstrip("s") in action_vocab}
+        objects = {tok for tok in tokens if tok not in stop_words and tok.rstrip("s") not in action_vocab and tok != actor}
+        return actor, actions, objects
+
     def _deduplicate_requirements(
         self, requirements: list[ExtractedRequirement]
     ) -> list[ExtractedRequirement]:
@@ -281,6 +312,7 @@ class IntelligencePipeline:
         kept_vecs: list[list[float]] = []
 
         for req, vec in zip(requirements, vectors):
+            req_actor, req_actions, req_objects = self._extract_aao_parts(req)
             is_dup = False
             for k_req, k_vec in zip(kept, kept_vecs):
                 # Never drop conflicting pairs, distinct missing items, or unresolved decisions
@@ -325,6 +357,15 @@ class IntelligencePipeline:
                     nums_b = re.findall(r"\b\d+\b", k_req.description)
                     if nums_a and nums_b and nums_a != nums_b:
                         continue
+                    # Enforce actor + action + object compatibility so distinct capabilities are not falsely flagged
+                    k_actor, k_actions, k_objects = self._extract_aao_parts(k_req)
+                    if sim < 0.93:
+                        if req_actor and k_actor and req_actor != k_actor:
+                            continue
+                        if req_actions and k_actions and not (req_actions & k_actions):
+                            continue
+                        if req_objects and k_objects and len(req_objects & k_objects) == 0:
+                            continue
                     # Uncertain duplicate: NEVER auto-merge! Flag as Possible duplicate for review.
                     note = f"[Possible duplicate ({round(sim * 100)}%) of '{k_req.title}' — review manually]"
                     if note not in req.rationale:

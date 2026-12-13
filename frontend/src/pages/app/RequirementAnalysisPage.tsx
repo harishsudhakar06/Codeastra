@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, Edit3, Eye, GitCompareArrows, HelpCircle, Layers, LayoutGrid, ListChecks, Plus, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, Download, Edit3, Eye, GitCompareArrows, HelpCircle, Layers, LayoutGrid, ListChecks, Plus, ShieldCheck, Sparkles, Trash2, Undo2, X } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ApiError, api } from "../../api/client";
@@ -160,6 +160,8 @@ export function RequirementAnalysisPage() {
   const [depBusy, setDepBusy] = useState(false);
   const [depError, setDepError] = useState("");
   const [depSuccess, setDepSuccess] = useState("");
+  const [lastUndo, setLastUndo] = useState<{ label: string; run: () => Promise<void> } | null>(null);
+  const [undoBusy, setUndoBusy] = useState(false);
 
   useEffect(() => {
     if (searchParams.get("impact")) {
@@ -351,9 +353,62 @@ export function RequirementAnalysisPage() {
     );
   }
 
+  const handleUndoLast = async () => {
+    if (!lastUndo || undoBusy) return;
+    setUndoBusy(true);
+    setError("");
+    try {
+      await lastUndo.run();
+      setStudioFeedback(`Undid: ${lastUndo.label}.`);
+      setLastUndo(null);
+      await loadProject({ silent: true });
+      void refreshWorkspace({ silent: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to undo last action.");
+    } finally {
+      setUndoBusy(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    const csvCell = (val: unknown) => `"${String(val ?? "").replace(/"/g, '""')}"`;
+    const rows = [
+      ["Code", "Title", "Status", "Category", "Priority", "Confidence", "Actor", "Source Quote", "Description"].map(csvCell).join(","),
+      ...project.requirements.map((r) =>
+        [
+          r.code,
+          r.title,
+          r.status,
+          r.category,
+          r.priority,
+          `${Math.round((r.confidence || 0) * 100)}%`,
+          r.stakeholder_role || "",
+          r.source_statement || "",
+          r.description,
+        ]
+          .map(csvCell)
+          .join(",")
+      ),
+    ];
+    const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${project.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "requirements"}-analysis.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleStatusChange = async (req: Requirement, nextStatus: RequirementStatus) => {
+    const prevStatus = req.status;
     try {
       await api.updateRequirement(project.id, req.id, { status: nextStatus });
+      setLastUndo({
+        label: `${req.code} -> ${nextStatus}`,
+        run: async () => {
+          await api.updateRequirement(project.id, req.id, { status: prevStatus });
+        },
+      });
       await loadProject({ silent: true });
       void refreshWorkspace({ silent: true });
     } catch (err) {
@@ -388,7 +443,20 @@ export function RequirementAnalysisPage() {
         status: editStatus,
         expected_version: req.version,
       });
+      const prevTitle = req.title;
+      const prevDesc = req.description;
+      const prevStatus = req.status;
       setEditingReqId(null);
+      setLastUndo({
+        label: `edit to ${req.code}`,
+        run: async () => {
+          await api.updateRequirement(project.id, req.id, {
+            title: prevTitle,
+            description: prevDesc,
+            status: prevStatus,
+          });
+        },
+      });
       await loadProject({ silent: true });
       void refreshWorkspace({ silent: true });
       if (
@@ -417,8 +485,21 @@ export function RequirementAnalysisPage() {
   };
 
   const handleDelete = async (req: Requirement) => {
+    const snapshot = {
+      title: req.title,
+      description: req.description,
+      category: req.category,
+      priority: req.priority,
+      status: req.status,
+    };
     try {
       await api.deleteRequirement(project.id, req.id);
+      setLastUndo({
+        label: `dismiss ${req.code}`,
+        run: async () => {
+          await api.createRequirement(project.id, snapshot);
+        },
+      });
       await loadProject({ silent: true });
       void refreshWorkspace({ silent: true });
     } catch (err) {
@@ -678,6 +759,17 @@ export function RequirementAnalysisPage() {
         review_status,
         expected_version: finding.version,
       });
+      const prevReview = finding.review_status;
+      if (prevReview === "pending" || prevReview === "accepted" || prevReview === "rejected") {
+        setLastUndo({
+          label: `finding "${finding.title.slice(0, 32)}"`,
+          run: async () => {
+            await api.updateFinding(project.id, finding.id, {
+              review_status: prevReview,
+            });
+          },
+        });
+      }
       setFindingsFeedback(
         review_status === "accepted"
           ? `Accepted finding "${finding.title}".`
@@ -857,6 +949,29 @@ export function RequirementAnalysisPage() {
             <Plus size={14} />
             <span>Add Requirement</span>
           </button>
+          {lastUndo && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={undoBusy}
+              onClick={() => void handleUndoLast()}
+              title={`Undo ${lastUndo.label}`}
+            >
+              <Undo2 size={14} />
+              <span>{undoBusy ? "Undoing..." : "Undo"}</span>
+            </button>
+          )}
+          {(technicalView || !isOwner) && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleExportCsv}
+              title="Export requirements and source quotes as CSV"
+            >
+              <Download size={14} />
+              <span>Export CSV</span>
+            </button>
+          )}
         </div>
       </div>
 

@@ -288,3 +288,57 @@ def test_alembic_0006_migration_upgrades_from_0005_cleanly(tmp_path: Path) -> No
     assert findings_exists is not None
     assert proj_row is not None
     assert q_row is not None
+
+
+def test_aao_duplicate_guard_and_implicit_cash_only_slot_persistence(
+    client: TestClient,
+) -> None:
+    headers = _register_and_auth(client, "imp13_owner@example.com", "Imp13 Owner")
+
+    # 1. Actor-Action-Object guard: distinct actors & objects must NOT trigger duplicate flags
+    hosp = _create_project(client, headers, "Clinic Workflow Portal", domain="Healthcare and Hospitals")
+    r_hosp = client.post(
+        f"/api/v1/projects/{hosp['id']}/requests",
+        headers=headers,
+        json={
+            "raw_text": (
+                "Doctors can manage patient prescriptions and update dosage schedules.\n"
+                "Patients can view pharmacy bills and download lab reports in PDF."
+            )
+        },
+    )
+    assert r_hosp.status_code in (200, 201), r_hosp.text
+    hosp_detail = client.get(f"/api/v1/projects/{hosp['id']}", headers=headers).json()
+    explicit_reqs = [r for r in hosp_detail["requirements"] if r["source"] == "client_explicit"]
+    assert len(explicit_reqs) >= 2
+    for r in explicit_reqs:
+        assert "[Possible duplicate" not in (r.get("rationale") or "")
+
+    # 2. Implicit slot persistence: "cash only" in Request v1 fills payment_provider slot,
+    #    then Request v2 mentioning Stripe raises slot_conflict automatically.
+    shop = _create_project(client, headers, "CashOnly Grocery Store", domain="Retail and E-commerce")
+    r1 = client.post(
+        f"/api/v1/projects/{shop['id']}/requests",
+        headers=headers,
+        json={
+            "raw_text": (
+                "Customers browse our retail catalogue and place grocery orders for cash only on delivery."
+            )
+        },
+    )
+    assert r1.status_code in (200, 201), r1.text
+    shop_d1 = client.get(f"/api/v1/projects/{shop['id']}", headers=headers).json()
+    assert "payment_provider" in (shop_d1.get("slot_answers") or {})
+
+    r2 = client.post(
+        f"/api/v1/projects/{shop['id']}/requests",
+        headers=headers,
+        json={
+            "raw_text": "Customers can also pay online with Stripe card checkout.",
+            "replace_existing": False,
+        },
+    )
+    assert r2.status_code in (200, 201), r2.text
+    shop_d2 = client.get(f"/api/v1/projects/{shop['id']}", headers=headers).json()
+    conflicts = [r for r in shop_d2["requirements"] if r["status"] == "conflicting"]
+    assert conflicts, "Expected slot contradiction when Stripe follows an implicit 'cash only' request"

@@ -263,7 +263,7 @@ class DependencyGraphService:
                 )
             )
 
-        # 2. Clarification questions directly linked to a requirement
+        # 2. Clarification decisions inform the requirement they clarify
         for q in (project.clarifications or []):
             if q.requirement_id and q.requirement_id in reqs_by_id:
                 candidate_edges.append(
@@ -272,7 +272,7 @@ class DependencyGraphService:
                         q.id,
                         "requirement",
                         q.requirement_id,
-                        "depends_on",
+                        "informs",
                         "Clarification decision governs how this requirement is implemented.",
                     )
                 )
@@ -384,13 +384,17 @@ class DependencyGraphService:
         return snap
 
     @classmethod
-    def flag_downstream_impacts(
+    def flag_node_impacts(
         cls,
         db: Session,
         project: Project,
-        trigger_req: Requirement,
+        trigger_type: str,
+        trigger_id: str,
+        trigger_code: str,
+        trigger_label: str,
         trigger_action: str,
         user: User | None,
+        trigger_requirement_id: str | None = None,
     ) -> list[ImpactFlag]:
         links = (
             db.query(RequirementLink)
@@ -398,10 +402,10 @@ class DependencyGraphService:
             .all()
         )
         labels = cls.build_label_lookup(project)
-        labels[("requirement", trigger_req.id)] = f"{trigger_req.code}: {trigger_req.title}"
+        labels[(trigger_type, trigger_id)] = trigger_label
 
         raw_impacts = cls.traverse_downstream_impact(
-            links, "requirement", trigger_req.id, label_lookup=labels, max_depth=4
+            links, trigger_type, trigger_id, label_lookup=labels, max_depth=4
         )
         if not raw_impacts:
             return []
@@ -424,14 +428,14 @@ class DependencyGraphService:
                 existing.severity_flag = item["severity_flag"]
                 existing.path_json = item["path_json"]
                 existing.path_explanation = item["path_explanation"]
-                existing.trigger_requirement_id = trigger_req.id
-                existing.trigger_code = trigger_req.code
+                existing.trigger_requirement_id = trigger_requirement_id
+                existing.trigger_code = trigger_code
                 created_flags.append(existing)
             else:
                 flag = ImpactFlag(
                     project_id=project.id,
-                    trigger_requirement_id=trigger_req.id,
-                    trigger_code=trigger_req.code,
+                    trigger_requirement_id=trigger_requirement_id,
+                    trigger_code=trigger_code,
                     target_type=item["target_type"],
                     target_id=item["target_id"],
                     target_label=item["target_label"],
@@ -447,7 +451,7 @@ class DependencyGraphService:
                 affected_brief_sections[item["target_id"]] = {
                     "severity": item["severity_flag"],
                     "reason": item["path_explanation"],
-                    "trigger": f"{trigger_req.code} ({trigger_action})",
+                    "trigger": f"{trigger_code} ({trigger_action})",
                     "flagged_at": utcnow().isoformat(),
                 }
 
@@ -466,3 +470,24 @@ class DependencyGraphService:
 
         db.flush()
         return created_flags
+
+    @classmethod
+    def flag_downstream_impacts(
+        cls,
+        db: Session,
+        project: Project,
+        trigger_req: Requirement,
+        trigger_action: str,
+        user: User | None,
+    ) -> list[ImpactFlag]:
+        return cls.flag_node_impacts(
+            db=db,
+            project=project,
+            trigger_type="requirement",
+            trigger_id=trigger_req.id,
+            trigger_code=trigger_req.code,
+            trigger_label=f"{trigger_req.code}: {trigger_req.title}",
+            trigger_action=trigger_action,
+            user=user,
+            trigger_requirement_id=trigger_req.id,
+        )

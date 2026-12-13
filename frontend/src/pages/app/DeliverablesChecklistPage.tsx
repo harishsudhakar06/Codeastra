@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
@@ -557,6 +558,69 @@ export function DeliverablesChecklistPage() {
                     <strong>Effort Basis:</strong> {d.estimated_effort}
                   </div>
                 )}
+                {(() => {
+                  const delivImpacts = (project.impact_flags || []).filter(
+                    (f) => f.target_type === "deliverable" && f.target_id === d.id && f.status === "open"
+                  );
+                  if (delivImpacts.length === 0) return null;
+                  return (
+                    <div style={{ marginTop: 8, display: "grid", gap: 6 }}>
+                      {delivImpacts.map((flag) => (
+                        <div
+                          key={flag.id}
+                          style={{
+                            padding: "8px 10px",
+                            borderRadius: 8,
+                            border: `1px solid ${flag.severity_flag === "review_needed" ? "#B45309" : "var(--border-subtle)"}`,
+                            background: "var(--warning-soft)",
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: 10,
+                            flexWrap: "wrap",
+                            fontSize: "0.8rem",
+                          }}
+                        >
+                          <div>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, color: "#92400E" }}>
+                              <AlertTriangle size={13} />
+                              <span>
+                                {flag.severity_flag === "review_needed" ? "Review needed" : "Possibly affected"}
+                                {flag.trigger_code ? ` · Triggered by ${flag.trigger_code}` : ""}
+                              </span>
+                            </div>
+                            <div style={{ color: "var(--text-secondary)", marginTop: 2 }}>
+                              {flag.path_explanation}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            disabled={isBusy}
+                            onClick={async () => {
+                              setMutatingIds((prev) => ({ ...prev, [d.id]: true }));
+                              try {
+                                await api.resolveImpactFlag(project.id, flag.id, "resolved");
+                                await loadProject({ silent: true });
+                                setFeedback(`Marked impact review complete for "${d.title}".`);
+                              } catch (err) {
+                                setError(err instanceof Error ? err.message : "Failed to mark impact reviewed.");
+                              } finally {
+                                setMutatingIds((prev) => {
+                                  const next = { ...prev };
+                                  delete next[d.id];
+                                  return next;
+                                });
+                              }
+                            }}
+                          >
+                            Mark Reviewed
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
                 {expandedHistoryId === d.id && (
                   <div
                     style={{

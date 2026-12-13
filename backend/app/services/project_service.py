@@ -1306,6 +1306,11 @@ class ProjectService:
         if prior_ctx.get("project_type"):
             merged_req_ctx["project_type"] = prior_ctx["project_type"]
         project.detected_context = merged_req_ctx
+        if getattr(result, "auto_filled_slots", None):
+            existing_slots = dict(getattr(project, "slot_answers", None) or {})
+            for s_name, s_payload in result.auto_filled_slots.items():
+                existing_slots.setdefault(s_name, s_payload)
+            project.slot_answers = existing_slots
         project.alternatives = result.alternatives
         project.prototype_concepts = result.prototype_concepts
         # Bug 5j: Never overwrite user-entered project.summary ("High-Level Goal")
@@ -1636,6 +1641,8 @@ class ProjectService:
         if not question:
             raise NotFoundError("Clarification question")
 
+        was_previously_answered = question.answered_at is not None
+        updated_req: Requirement | None = None
         requested_status = payload.status
         is_defer_or_dismiss = (
             payload.defer
@@ -1726,6 +1733,7 @@ class ProjectService:
             if question.requirement_id:
                 req = db.query(Requirement).filter(Requirement.id == question.requirement_id).first()
                 if req:
+                    updated_req = req
                     req.status = new_req_status
                     req.approval_status = "approved" if requested_status == "approved" else new_req_status
                     req.provenance = "client_clarification"
@@ -1818,6 +1826,29 @@ class ProjectService:
         db.refresh(project)
         cls._recalculate_project_state(db, project)
         cls._sync_project_brief(db, project, user)
+
+        DependencyGraphService.sync_structural_links(db, project, actor=user)
+        if updated_req is not None:
+            DependencyGraphService.record_requirement_snapshot(
+                db,
+                project,
+                updated_req,
+                "updated",
+                user,
+                f"Updated via clarification: {question.question_text[:70]}",
+            )
+        if was_previously_answered or updated_req is not None:
+            DependencyGraphService.flag_node_impacts(
+                db=db,
+                project=project,
+                trigger_type="decision",
+                trigger_id=question.id,
+                trigger_code=question.slot_name or "DECISION",
+                trigger_label=f"Decision: {question.question_text[:80]}",
+                trigger_action="decision_updated",
+                user=user,
+                trigger_requirement_id=updated_req.id if updated_req is not None else None,
+            )
 
         db.commit()
         db.refresh(question)
@@ -2017,6 +2048,7 @@ class ProjectService:
             action_type="requirement_created",
             summary=f"Added {req.code} ({req.status}): {req.title}",
         )
+        DependencyGraphService.sync_structural_links(db, project, actor=user)
         db.commit()
         db.refresh(req)
         return req

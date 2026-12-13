@@ -116,10 +116,22 @@ decision_slots:
     skip_if_keywords:
       - "$"
       - "₹"
+      - "¥"
+      - "€"
+      - "£"
       - usd
       - inr
+      - jpy
+      - eur
+      - gbp
+      - aud
+      - cad
+      - sgd
+      - aed
       - budget
       - lakh
+      - crore
+      - million
     options:
       - Lean MVP budget
       - Mid-tier standard build

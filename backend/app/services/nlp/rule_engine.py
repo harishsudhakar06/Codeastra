@@ -65,6 +65,7 @@ class RuleAnalysisResult:
     relationships: list[RequirementRelationship]
     rules_triggered: list[str]
     missing_dimensions: list[str]
+    auto_filled_slots: dict[str, dict] = field(default_factory=dict)
 
 
 AMBIGUOUS_TERMS: dict[str, str] = {
@@ -549,6 +550,25 @@ class RuleEngine:
         covered_slot_names = set(prereq_covered_dims) | set(missing_dimensions) | {
             q.slot_name for q in questions if q.slot_name
         }
+
+        # Collect implicitly answered or negated YAML slots from explicit client statements
+        auto_filled_slots: dict[str, dict] = {}
+        for slot in yaml_slots:
+            if slot.slot_name in filled_slot_map:
+                continue
+            matched_phrase = next((np for np in (slot.negated_patterns or []) if np.lower() in lowered), None)
+            if not matched_phrase and slot.slot_name == "payment_provider" and self._has_negated_payment(lowered):
+                matched_phrase = "no online payment / cash only"
+            if not matched_phrase and slot.slot_name == "timeline" and target_timeline.strip():
+                matched_phrase = target_timeline.strip()
+            if not matched_phrase and slot.slot_name == "budget" and budget_range.strip():
+                matched_phrase = budget_range.strip()
+            if matched_phrase:
+                auto_filled_slots[slot.slot_name] = {
+                    "answer": matched_phrase,
+                    "selected_option": "",
+                    "source": "inferred_from_request",
+                }
         for slot in yaml_slots:
             if slot.slot_name in filled_slot_map:
                 prev_info = filled_slot_map[slot.slot_name] or {}
@@ -774,6 +794,7 @@ class RuleEngine:
             relationships=relationships,
             rules_triggered=rules_triggered,
             missing_dimensions=missing_dimensions,
+            auto_filled_slots=auto_filled_slots,
         )
 
     def _identify_domain(

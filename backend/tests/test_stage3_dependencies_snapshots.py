@@ -255,3 +255,44 @@ def test_alembic_0007_migration_upgrades_from_0006_cleanly(tmp_path: Path) -> No
         }
     engine.dispose()
     assert {"requirement_links", "requirement_versions", "impact_flags"}.issubset(tables)
+
+
+def test_decision_update_propagates_impact_to_linked_requirement_and_deliverable(
+    client: TestClient,
+) -> None:
+    headers = _register_and_auth(client, "decision_impact@example.com", "Decision Owner")
+    proj = _create_project(client, headers, "Decision Propagation Store")
+    proj_id = proj["id"]
+
+    res = client.post(
+        f"/api/v1/projects/{proj_id}/requests",
+        headers=headers,
+        json={
+            "raw_text": (
+                "Customers browse catalogue, add products to cart, and complete payment processing at checkout."
+            )
+        },
+    )
+    assert res.status_code in (200, 201), res.text
+    detail = client.get(f"/api/v1/projects/{proj_id}", headers=headers).json()
+    pay_q = next(q for q in detail["clarifications"] if q.get("slot_name") == "payment_provider")
+
+    # Initial answer links & generates a deliverable for the clarified payment requirement
+    a1 = client.post(
+        f"/api/v1/projects/{proj_id}/clarifications/{pay_q['id']}/answer",
+        headers=headers,
+        json={"selected_option": "Stripe", "answer_text": "Use Stripe checkout."},
+    )
+    assert a1.status_code == 200, a1.text
+
+    # Re-answering / changing the decision flags downstream requirement & deliverable for review
+    a2 = client.post(
+        f"/api/v1/projects/{proj_id}/clarifications/{pay_q['id']}/answer",
+        headers=headers,
+        json={"selected_option": "Cash on Delivery", "answer_text": "Switch to Cash on Delivery only."},
+    )
+    assert a2.status_code == 200, a2.text
+
+    flags = client.get(f"/api/v1/projects/{proj_id}/dependencies/impact", headers=headers).json()
+    target_types = {f["target_type"] for f in flags if f["status"] == "open"}
+    assert "deliverable" in target_types, f"Expected deliverable impact flag, got {flags}"
