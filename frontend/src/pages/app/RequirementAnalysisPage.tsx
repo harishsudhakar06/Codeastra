@@ -164,7 +164,7 @@ export function RequirementAnalysisPage() {
   const [depSuccess, setDepSuccess] = useState("");
   const [lastUndo, setLastUndo] = useState<{ label: string; run: () => Promise<void> } | null>(null);
   const [undoBusy, setUndoBusy] = useState(false);
-  const [reqTypeFilter, setReqTypeFilter] = useState<"all" | "functional" | "non_functional">("all");
+  const [reqTypeFilter, setReqTypeFilter] = useState<"all" | "functional" | "non_functional" | "gaps">("all");
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>({});
   const [reviewLevel, setReviewLevel] = useState<"all" | "level1" | "level2" | "level3">("all");
   const [moduleFilter, setModuleFilter] = useState<string>("all");
@@ -743,8 +743,12 @@ export function RequirementAnalysisPage() {
     if (reqTypeFilter === "non_functional") {
       return isNonFunctionalCategory(r);
     }
+    if (reqTypeFilter === "gaps") {
+      return isNeedsAnswerReq(r) || isSuggestionReq(r);
+    }
     return true;
   };
+  const allGapReqsCount = project.requirements.filter((r) => isNeedsAnswerReq(r) || isSuggestionReq(r)).length;
   const looksRightReqs = project.requirements.filter((r) => isLooksRightReq(r) && matchesTypeFilter(r));
   const needsAnswerReqs = project.requirements.filter((r) => isNeedsAnswerReq(r) && matchesTypeFilter(r));
   const suggestionReqs = project.requirements.filter((r) => isSuggestionReq(r) && matchesTypeFilter(r));
@@ -1079,6 +1083,9 @@ export function RequirementAnalysisPage() {
               className={`btn btn-sm ${analysisStep === 1 ? "btn-primary" : "btn-secondary"}`}
               onClick={() => {
                 setShowAllStepItems(false);
+                if (reqTypeFilter === "gaps") {
+                  setReqTypeFilter("all");
+                }
                 setAnalysisStep(1);
               }}
             >
@@ -1088,7 +1095,10 @@ export function RequirementAnalysisPage() {
               type="button"
               className={`btn btn-sm ${analysisStep === 2 ? "btn-primary" : "btn-secondary"}`}
               onClick={() => {
-                setShowAllStepItems(false);
+                setShowAllStepItems(true);
+                if (reqTypeFilter === "gaps") {
+                  setReqTypeFilter("all");
+                }
                 setAnalysisStep(2);
               }}
             >
@@ -1157,9 +1167,12 @@ export function RequirementAnalysisPage() {
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <button
                 type="button"
-                className={`btn btn-sm ${reqTypeFilter === "all" ? "btn-primary" : "btn-secondary"}`}
+                className={`btn btn-sm ${reqTypeFilter === "all" && analysisStep === 1 ? "btn-primary" : "btn-secondary"}`}
                 onClick={() => {
                   setReqTypeFilter("all");
+                  setStatusFilter("all");
+                  setReviewLevel("all");
+                  setModuleFilter("all");
                   setSearch("");
                   setAnalysisStep(1);
                 }}
@@ -1174,7 +1187,7 @@ export function RequirementAnalysisPage() {
                   setReqTypeFilter(next);
                   setReviewLevel("all");
                   setModuleFilter("all");
-                  setAnalysisStep(1);
+                  if (analysisStep > 2) setAnalysisStep(1);
                 }}
               >
                 Functional Requirements ({funcCount})
@@ -1187,10 +1200,23 @@ export function RequirementAnalysisPage() {
                   setReqTypeFilter(next);
                   setReviewLevel("all");
                   setModuleFilter("all");
-                  setAnalysisStep(1);
+                  if (analysisStep > 2) setAnalysisStep(1);
                 }}
               >
                 Non-Functional Requirements ({nfrReqs.length})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${reqTypeFilter === "gaps" || analysisStep === 2 ? "btn-primary" : "btn-secondary"}`}
+                onClick={() => {
+                  setReqTypeFilter("gaps");
+                  setReviewLevel("all");
+                  setModuleFilter("all");
+                  setShowAllStepItems(true);
+                  setAnalysisStep(2);
+                }}
+              >
+                Gaps Only ({allGapReqsCount})
               </button>
             </div>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: "0.78rem" }}>
@@ -1203,7 +1229,12 @@ export function RequirementAnalysisPage() {
         );
       })()}
 
-      {(analysisStep === 1 || analysisStep === 2) && (
+      {analysisStep === 1 &&
+        reqTypeFilter === "all" &&
+        statusFilter === "all" &&
+        reviewLevel === "all" &&
+        moduleFilter === "all" &&
+        !search.trim() && (
         <>
           <BudgetAssessmentCard
             assessment={project.budget_assessment}
@@ -1541,9 +1572,25 @@ export function RequirementAnalysisPage() {
                 return (PRIO_RANK[a.priority] ?? 9) - (PRIO_RANK[b.priority] ?? 9);
               });
 
-            const activeGroups = (reqGroups?.groups || []).filter((g) =>
+            const baseGroups = (reqGroups?.groups || []).filter((g) =>
               filteredReqs.some((r) => g.requirement_ids.includes(r.id))
             );
+            const coveredReqIds = new Set(baseGroups.flatMap((g) => g.requirement_ids));
+            const uncoveredReqs = filteredReqs.filter((r) => !coveredReqIds.has(r.id));
+            const activeGroups =
+              uncoveredReqs.length > 0
+                ? [
+                    ...baseGroups,
+                    {
+                      module_name: "Additional Filtered Requirements",
+                      requirement_ids: uncoveredReqs.map((r) => r.id),
+                      requirement_count: uncoveredReqs.length,
+                      needs_attention_count: uncoveredReqs.filter((r) => isNeedsAnswerReq(r)).length,
+                      dependency_count: 0,
+                      review_summary: `${uncoveredReqs.length} matching item(s)`,
+                    },
+                  ]
+                : baseGroups;
             const autoExpandAll = Boolean(
               qLow ||
               reqTypeFilter !== "all" ||
@@ -1585,7 +1632,11 @@ export function RequirementAnalysisPage() {
                   <div className="alert alert-info" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, margin: 0 }}>
                     <span>
                       Showing <strong>{filteredReqs.length}</strong>{" "}
-                      {reqTypeFilter === "functional" ? "Functional" : "Non-Functional / Constraint"} requirement(s) across {activeGroups.length} module(s).
+                      {reqTypeFilter === "functional"
+                        ? "Functional Requirement(s) only"
+                        : reqTypeFilter === "non_functional"
+                        ? "Non-Functional / Security / Constraint Requirement(s) only"
+                        : "Gap & Clarification Item(s) only"} across {activeGroups.length} module(s).
                     </span>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => setReqTypeFilter("all")}>
                       Show All ({project.requirements.length})
@@ -1810,6 +1861,31 @@ export function RequirementAnalysisPage() {
       {/* Sub-step 2: Needs Your Answer + Optional Suggestions */}
       {analysisStep === 2 && (
         <section className="card" style={{ marginBottom: 20 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 14, paddingBottom: 10, borderBottom: "1px solid var(--border-subtle)" }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: "1.15rem", color: "var(--warning)" }}>
+                Gaps &amp; Clarifications Only ({needsAnswerReqs.length + suggestionReqs.length})
+              </h2>
+              <p style={{ margin: "2px 0 0", fontSize: "0.84rem", color: "var(--text-secondary)" }}>
+                Showing only items needing answers, conflicts, missing specifications, and optional suggestions
+                {reqTypeFilter === "functional"
+                  ? " (Filtered: Functional only)"
+                  : reqTypeFilter === "non_functional"
+                  ? " (Filtered: Non-Functional only)"
+                  : ""}
+                .
+              </p>
+            </div>
+            {(reqTypeFilter === "functional" || reqTypeFilter === "non_functional") && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setReqTypeFilter("gaps")}
+              >
+                Show All Gaps ({allGapReqsCount})
+              </button>
+            )}
+          </div>
           <div style={{ display: "grid", gap: 16 }}>
             <div>
               <h3 style={{ margin: "0 0 8px", fontSize: "1rem", color: "var(--warning)" }}>
