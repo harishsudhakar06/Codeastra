@@ -216,6 +216,27 @@ export function ClarificationCentrePage() {
     }
   }, [projectId, selectedOptions, customAnswers]);
 
+  const TIER_ORDER: Record<PriorityTier, number> = { essential: 0, important: 1, optional: 2 };
+
+  // Preserve stable question sequence across answers (must stay BEFORE early returns!)
+  useEffect(() => {
+    if (!project || project.clarifications.length === 0) return;
+    const sorted = [...project.clarifications].sort((a, b) => {
+      const aPend = a.status === "pending" ? 0 : 1;
+      const bPend = b.status === "pending" ? 0 : 1;
+      const tierDiff = TIER_ORDER[getPriorityTier(a)] - TIER_ORDER[getPriorityTier(b)];
+      return tierDiff !== 0 ? tierDiff : aPend - bPend;
+    });
+    setSessionQueueIds((prev) => {
+      const existingIds = new Set(project.clarifications.map((q) => q.id));
+      const kept = prev.filter((id) => existingIds.has(id));
+      const keptSet = new Set(kept);
+      const added = sorted.filter((q) => !keptSet.has(q.id)).map((q) => q.id);
+      if (added.length === 0 && kept.length === prev.length) return prev;
+      return [...kept, ...added];
+    });
+  }, [project]);
+
   if (!projectId) {
     return (
       <EmptyState
@@ -256,26 +277,12 @@ export function ClarificationCentrePage() {
     }
   };
 
-  const TIER_ORDER: Record<PriorityTier, number> = { essential: 0, important: 1, optional: 2 };
   const sortedAllClarifications = [...project.clarifications].sort((a, b) => {
     const aPend = a.status === "pending" ? 0 : 1;
     const bPend = b.status === "pending" ? 0 : 1;
     const tierDiff = TIER_ORDER[getPriorityTier(a)] - TIER_ORDER[getPriorityTier(b)];
     return tierDiff !== 0 ? tierDiff : aPend - bPend;
   });
-
-  // Preserve stable question sequence across answers so Previous Question always returns to Q1/Q2 cleanly
-  useEffect(() => {
-    if (project.clarifications.length === 0) return;
-    setSessionQueueIds((prev) => {
-      const existingIds = new Set(project.clarifications.map((q) => q.id));
-      const kept = prev.filter((id) => existingIds.has(id));
-      const keptSet = new Set(kept);
-      const added = sortedAllClarifications.filter((q) => !keptSet.has(q.id)).map((q) => q.id);
-      if (added.length === 0 && kept.length === prev.length) return prev;
-      return [...kept, ...added];
-    });
-  }, [project.id, project.clarifications.length]);
 
   const allPending = project.clarifications
     .filter((q) => q.status === "pending" && !revisitingIds[q.id])
