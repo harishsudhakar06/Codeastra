@@ -46,7 +46,7 @@ export function LandingPage() {
                     lineHeight: 1.6,
                   }}
                 >
-                  Turn client notes or requirement PDFs into verified requirements, clear open gaps, and an approved project brief.
+                  Follow a clear 5-step flow: create your project, paste or upload requirement documents, review gaps &amp; conflicts, answer clarifying questions, and approve your final brief &amp; PDF.
                 </p>
 
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>

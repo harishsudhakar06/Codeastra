@@ -6,33 +6,28 @@ import { PublicNavbar } from "../../components/PublicNavbar";
 const STEPS = [
   {
     step: "01",
-    title: "Start a Project",
-    detail: "Name your project, note the client or organization, and optionally select a domain profile.",
+    title: "Create Project",
+    detail: "Name your project, identify the client or business, and pick an industry profile or Auto-detect.",
   },
   {
     step: "02",
-    title: "Analyze the Client Request",
-    detail: "Paste an email, RFP, meeting notes, or rough idea—with optional timeline and budget constraints—and click Analyze Request.",
+    title: "Add Client Request",
+    detail: "Paste an email, notes, or upload a PDF/DOCX/TXT document—with optional timeline and currency-aware budget—and run AI Analysis.",
   },
   {
     step: "03",
-    title: "Review the Analysis",
-    detail: "Inspect confirmed scope, assumptions, missing information, conflicts, dependencies, and risks—and edit any requirement inline without forced checkmarks.",
+    title: "Review Analysis",
+    detail: "Inspect confirmed requirements, assumptions, missing gaps, conflicts, dependency impacts, budget feasibility, and visual sketches.",
   },
   {
     step: "04",
-    title: "Clarify Requirements",
-    detail: "Answer targeted questions explaining why each gap matters, mark essential decisions, or skip nonessential questions cleanly.",
+    title: "Clarify Questions",
+    detail: "Answer targeted clarification questions one at a time with domain-tailored options, or defer open decisions transparently without marking them solved.",
   },
   {
     step: "05",
-    title: "Generate the Project Brief",
-    detail: "Produce a complete structured brief covering functional and non-functional scope, assumptions, dependencies, risks, acceptance criteria, and open decisions.",
-  },
-  {
-    step: "06",
-    title: "Export and Track Versions",
-    detail: "Download a professionally formatted PDF brief, preserve unresolved items transparently, and compare changes across versions.",
+    title: "Project Brief & Handover",
+    detail: "Review the complete structured brief and deliverables, approve project scope, export formatted PDF or Markdown, and hand over to Developer Mode.",
   },
 ];
 

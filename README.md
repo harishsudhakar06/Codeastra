@@ -11,125 +11,147 @@
 Software projects fail early when unstructured emails, meeting notes, and vague requests are treated as confirmed engineering specifications. Teams run into hidden contradictions (e.g., offline-only kiosks with real-time cloud sync), domain blind spots (e.g., clinical HIPAA rules vs. retail inventory), and untracked scope changes.
 
 ClarityFlow serves two primary user roles per project:
-- **Project Owner (Customer):** Describes the idea in plain words, reviews extracted facts vs. suggestions, answers plain-language topic sets of 3 questions, views visual screen sketches, approves scope, and exports localized PDF/Markdown briefs.
-- **Developer / Stakeholder (Invited Member):** Accepts an expiring single-use invite link, toggles **Technical view**, inspects requirement IDs, source quotes, confidence bands, dependency links (`requirement_links`), Given/When/Then acceptance criteria, and full requirement snapshot history (`requirement_versions`).
+- **Project Owner (Customer):** Public sign-up creates customer accounts (`client`). Customers complete a 5-step workspace: create a project, paste or upload requirements (PDF/DOCX/TXT), review extracted facts vs. gaps/conflicts and budget feasibility, clarify open questions one topic at a time, approve scope, and export formatted PDF or Markdown briefs.
+- **Developer / Stakeholder (Invited Member):** Accepts an expiring single-use invite link (`developer`), or transitions via **Hand Over to Development** after Stage 5 scope approval in the Demo Sandbox, to inspect technical requirement IDs, source quotes, dependency links (`requirement_links`), Given/When/Then acceptance criteria, change-impact paths, and snapshot history (`requirement_versions`).
 
 ---
 
-## 2. How the Three Improvements Work
+## 2. How the 5-Step Flow & Three Improvements Work
 
-### Improvement 1: Bulk Review & Scope Validation
-- **Separate `findings` Store (`backend/app/models/project.py`, `alembic/versions/0006`):** Validation findings are persisted separately from approved requirements with `classification` (`confirmed`, `ambiguous`, `missing`, `conflicting`, `duplicate`, `inferred`, `incomplete_spec`), `source_quote`, `reason`, `severity`, `confidence_band` (`High` / `Medium` / `Low`), and `review_status` (`pending` / `accepted` / `rejected` / `edited`).
-- **Three Review Groups:**
-  - **Looks right:** Client-explicit items backed by source wording with one-click **Confirm all** (`POST /api/v1/projects/{id}/findings/bulk-accept`).
-  - **Needs your answer:** Conflicts, duplicates, incomplete specifications, ambiguities, and missing specs—protected from bulk confirmation.
-  - **Suggestions:** Inferred items and AI proposals—never converted to confirmed scope without explicit owner acceptance.
-- **Persistent Rejections:** Rejected findings remain `rejected` across subsequent request re-analyses.
+### Real 5-Step Workflow
+1. **Step 1 — Create Project (`/app/projects/new`):** Set project title, client name, and industry profile (or `Auto-detect`).
+2. **Step 2 — Add Client Request (`/app/projects/:id/request`):** Paste client notes or upload `.pdf`/`.docx`/`.txt`/`.md`/`.csv` documents, add optional timeline and currency-aware budget, and analyze.
+3. **Step 3 — Review Analysis (`/app/projects/:id/analysis`):** Inspect module-grouped requirements separated into **Looks right**, **Needs your answer**, and **Suggestions**, plus **Budget Feasibility**, **Project Readiness**, **Expert Review**, and **"How your system could look"** visual sketches.
+4. **Step 4 — Clarify Questions (`/app/projects/:id/clarifications`):** Answer domain-tailored questions one at a time cleanly; answered decisions replace `"Missing Specification:"` labels with clear decision statements across requirements, deliverables, brief, PDF, and Markdown, while deferred items stay explicitly open.
+5. **Step 5 — Project Brief & Handover (`/app/projects/:id/brief`):** Review the complete brief and deliverables, download PDF (`ReportLab` + `uharfbuzz`) or Markdown, explicitly **Approve Project Scope**, manage post-freeze change requests, and hand over to **Developer Mode**.
 
-### Improvement 2: Dependency Graph & Change Impact Intelligence
-- **PostgreSQL Graph Schema (`alembic/versions/0007`):** Stores directed edges in `requirement_links` across `requirement`, `decision`, `deliverable`, and `brief_section` nodes (`depends_on`, `requires`, `implements`, `informs`, `blocks`), immutable requirement snapshots in `requirement_versions`, and alert flags in `impact_flags`.
-- **Cycle Rejection:** Every link creation or restoration runs Depth-First Search (`DependencyGraphService.detect_cycle`) and rejects circular loops with HTTP `400` showing the exact loop path.
-- **Explainable Impact Traversal:** Edits and deletions traverse explicit downstream edges up to depth 4—never flagging items by shared words alone—distinguishing confirmed links (`review_needed`) from proposed links (`possibly_affected`), displaying the exact traversal path before saving and in the **Dependencies & Impact** panel, and flagging affected brief sections (`Review needed`).
-
-### Improvement 3: YAML Domain Intelligence & Adaptive Decision Slots
-- **Validated YAML Profiles (`backend/app/services/nlp/profiles/*.yaml`, `yaml_profile_loader.py`):** Pydantic-validated profiles for `core`, `healthcare`, `logistics`, `education`, `manufacturing`, and `retail`.
-- **Named Decision Slots & Contradiction Detection:** Clarification questions fill named slots stored in `projects.slot_answers`. Filled slots are never asked again on re-analysis; new client text contradicting a confirmed slot (e.g., `"no online payment"` after selecting Stripe) automatically raises a `conflicting` finding and question.
-- **Topic Sets of 3 & Visual Feedback:** Questions are grouped into sets of 3 across `People`, `Daily work`, `Money`, `Safety and privacy`, and `Timeline`, with `"Why we ask"`, icon-paired option tiles + examples, `"Not sure yet"` (kept honestly open), autosave/refresh position retention, and a live `"Your brief is growing"` panel.
+### Three Core Improvements
+- **Improvement 1 — Bulk Review & Scope Validation:** Separate `findings` store (`confirmed`, `ambiguous`, `missing`, `conflicting`, `duplicate`, `inferred`, `incomplete_spec`) with safe **Confirm all** restricted strictly to client-explicit confirmed items and persistent rejections.
+- **Improvement 2 — Dependency Graph & Change Impact:** PostgreSQL `requirement_links` DAG (DFS cycle rejection with exact loop path), immutable `requirement_versions` snapshots, and path-explained impact alerts on edits, deletions, or decisions.
+- **Improvement 3 — Domain Intelligence & Adaptive Slots:** Six validated YAML profiles (`core`, `healthcare`, `logistics`, `education`, `manufacturing`, `retail`) with named decision slots, contradiction detection, domain-gated modules/specialists, and an offline local knowledge assistant.
 
 ---
 
-## 3. Architecture & Request Flow
+## 3. Architecture
 
 ```text
-React 18 + Vite SPA (White & Green Theme + Dark Mode + EN / TA / HI / ES UI)
-   │  ├── Public Landing (/), Auth (/login, /register, /invites/:token)
-   │  └── 5-Stage Guided Workspace + Deliverables + History + Notifications + Settings + Local Chatbot
-   ▼  (/api/v1/* over Same-Origin FastAPI)
+React 18 + Vite SPA (TypeScript, Light & Dark Themes, EN / TA / HI / ES)
+   ├── Public Pages (/, /features, /how-it-works, /login, /register, /invites/:token)
+   └── 5-Step Customer Workspace + Developer Workspace + Handover + Local Assistant
+          │
+          ▼ (/api/v1/*)
 FastAPI Backend (`backend/app/main.py`)
-   ├── Auth & Per-Project ACL (`ProjectMember` / `Invite` / `UserSession` / Clean Demo Sandbox + Reset)
-   ├── Hybrid NLP Engine (`rule_engine.py`, YAML profiles, `embeddings_service.py`, optional LLM fallback)
-   ├── Graph & Snapshot Engine (`graph_service.py`: DFS cycle check, impact traversal, version history)
-   ├── Budget Feasibility Engine (`budget_engine.py`: domain estimation configs, 5 feasibility classifications)
-   ├── Local Domain Knowledge Assistant (`assistant/`: multi-turn intent/context engine, 13 YAML packs, verified expert directory)
-   └── ReportLab + uharfbuzz Shaped PDF Exporter (English, Tamil + ₹, Hindi, Spanish)
-   ▼
-PostgreSQL 16 (Unified Docker Service on Render) — Migrations 0001 → 0009
+   ├── Auth & Per-Project ACL (`ProjectMember`, `Invite`, `UserSession`, clean Demo Sandbox + Reset Demo)
+   ├── Hybrid NLP & Rule Engine (`rule_engine.py`, YAML profiles, `embeddings_service.py`)
+   ├── Dependency Graph, Change Requests & Governance (`graph_service.py`, `governance_engine.py`)
+   ├── Budget & Readiness Engines (`budget_engine.py`, `readiness_engine.py`)
+   ├── Document Extractor (`document_extractor.py` using `pypdf` / XML DOCX / UTF-8 text)
+   └── Shaped PDF Exporter (`pdf_service.py`: ReportLab + uharfbuzz + fonttools)
+          │
+          ▼
+PostgreSQL 16 (Alembic migrations 0001 -> 0011)
 ```
 
 ---
 
-## 4. Core Data Model & Migrations (`0001` → `0009`)
+## 4. Prerequisites
 
-- **Users & Auth:** `users`, `user_sessions`, `password_reset_tokens`
-- **Project & Role Access (`0005`):** `projects` (including `version`, `deleted_at`, `next_req_seq`, `next_deliv_seq`, `slot_answers`), `project_members`, `invites`
-- **Scoping & Intelligence (`0001`–`0006`):** `project_requests`, `requirements`, `findings` (`0006`), `clarification_questions` (`slot_name`), `deliverables`, `project_briefs`, `project_brief_revisions`, `notifications`, `activity_logs`
-- **Graph & Snapshots (`0007`):** `requirement_links`, `requirement_versions`, `impact_flags`
-- **Assistant & Budget (`0008`–`0009`):** `expert_profiles`, `domain_knowledge_entries`, `budget_estimation_profiles`
-
----
-
-## 5. API Endpoints (`/api/v1`)
-
-| Area | Endpoints |
-| :--- | :--- |
-| **Health & Public** | `GET /health`, `GET /public/samples`, `GET /public/domains`, `POST /public/demo-analyze` |
-| **Auth & Users** | `POST /auth/register` (customer-only), `POST /auth/login`, `POST /auth/logout`, `POST /auth/forgot-password`, `POST /auth/reset-password`, `GET /users/me`, `PATCH /users/me`, `POST /users/me/change-password` |
-| **Projects & Roles** | `GET/POST /projects`, `GET/PATCH/DELETE /projects/{id}`, `POST /projects/{id}/restore`, `GET /projects/{id}/members`, `DELETE /projects/{id}/members/{uid}`, `GET/POST /projects/{id}/invites`, `POST /invites/{token}/accept`, `GET /projects/{id}/history?view=customer\|developer` |
-| **Requests & Analysis** | `POST /projects/{id}/requests/preview`, `POST /projects/{id}/requests`, `POST /projects/{id}/domain`, `PATCH /projects/{id}/workflow` |
-| **Findings & Reqs** | `GET /projects/{id}/findings`, `PATCH /projects/{id}/findings/{fid}`, `POST /projects/{id}/findings/bulk-accept`, `GET/POST/PATCH/DELETE /projects/{id}/requirements`, `POST /projects/{id}/requirements/bulk-action` |
-| **Graph & Impact** | `GET/POST /projects/{id}/dependencies`, `PATCH/DELETE /projects/{id}/dependencies/{lid}`, `GET /projects/{id}/dependencies/impact`, `PATCH /projects/{id}/dependencies/impact/{fid}`, `GET /projects/{id}/dependencies/requirements/{rid}/preview`, `GET /projects/{id}/dependencies/versions` |
-| **Clarifications & Brief** | `POST /projects/{id}/clarifications/{qid}/answer`, `POST /projects/{id}/clarifications/batch-answer`, `GET/PATCH/POST /projects/{id}/deliverables*`, `GET/PATCH /projects/{id}/brief`, `POST /projects/{id}/brief/sync`, `GET /projects/{id}/brief/pdf?lang=en\|ta\|hi\|es` |
-| **Budget & Assistant** | `GET /projects/{id}/budget-assessment`, `GET/PUT /budget-config*`, `POST /assistant/chat`, `GET /assistant/suggestions`, `GET /assistant/domains`, `GET/POST /assistant/knowledge`, `GET/POST/PATCH/DELETE /assistant/experts*` |
-| **Demo Sandbox** | `POST /auth/demo-login` (clean 0-project start), `POST /auth/demo-reset` (restore 0-project sandbox state) |
+- **Git**
+- **Python 3.12+** (tested locally on Python 3.13)
+- **Node.js 18+ & npm** (for frontend TypeScript check & Vite build)
+- **PostgreSQL 16** (local service OR via **Docker / Docker Compose**)
 
 ---
 
-## 6. Setup & Judge Demo Walkthrough
+## 5. Setup & Running Locally
 
-### Local Setup (Without Docker)
-1. **Backend:**
-   ```powershell
-   cd backend
-   python -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   pip install -r requirements.txt
-   alembic upgrade head
-   uvicorn app.main:app --reload --port 8000
-   ```
-2. **Frontend:**
-   ```powershell
-   cd frontend
-   npm install
-   npm run build
-   npm run dev
-   ```
+### A. Clone & Configure `.env`
+```bash
+git clone https://github.com/harishsudhakar06/Codeastra.git
+cd Codeastra
+cp .env.example .env        # On Windows PowerShell: Copy-Item .env.example .env
+```
+Edit `.env` as needed:
+- Set a strong random `JWT_SECRET_KEY`.
+- Set `DATABASE_URL` if using a custom local PostgreSQL user/password/port (default expects user `clarityflow`, database `clarityflow_db` on `localhost:5432`).
+- Keep `LLM_PROVIDER=none` and `EMBEDDING_PROVIDER=local` for 100% offline/local execution without external API keys.
 
-### 5-Minute Judge Verification Steps
-1. Open the app (`/`) or go to `/login` and click **Try Demo Account** (`client@clarityflow.demo`). An interactive 9-chapter walkthrough video opens over the blurred workspace with **Skip Introduction**, Play/Pause, timeline scrubbing, and voice narration toggle.
-2. Notice both Demo and Normal accounts share the exact same **5-stage sidebar** (`1. Create Project` through `5. Project Brief`) plus **Deliverables & Criteria**, **Version History**, the **Reset Demo** button, and the floating **ClarityFlow Assistant** (no pre-seeded projects in Demo).
-3. In Step 1 & Step 2, create a fresh project, enter a request (plus optional currency-aware budget e.g. `₹2,00,000` and timeline), or resubmit `"No online payment; cash on delivery"` to verify negation & contradiction detection.
-4. In Step 3, inspect **Budget Feasibility & Scope Cost Assessment** (`Realistic` / `Tight` / `Underestimated` / `Unrealistic` / `Insufficient Information`), **"How your system could look"** (offline SVG screen sketches), **Looks right** (`Confirm all`), **Needs your answer** (with Undo), and **Dependencies & Impact** (DFS cycle rejection & impact paths).
-5. In Step 4, answer topic sets of 3 questions using **"Not sure yet"** and option tiles while watching **"Your brief is growing"** update live.
-6. In Step 5, check Deliverables & Criteria impact banners, Version History, Budget Assessment inside Timeline & Budget, and export a shaped PDF (`?lang=en|ta|hi|es`).
+### B. PostgreSQL Setup (Local Without Docker)
+Create the database and user in PostgreSQL (`psql`):
+```sql
+CREATE USER clarityflow WITH PASSWORD 'change-this-postgres-password';
+CREATE DATABASE clarityflow_db OWNER clarityflow;
+```
+Make sure `.env` `DATABASE_URL` matches those credentials:
+```env
+DATABASE_URL=postgresql+psycopg://clarityflow:change-this-postgres-password@localhost:5432/clarityflow_db
+```
+
+### C. Run Backend Locally
+```powershell
+cd backend
+python -m venv .venv
+# Windows PowerShell:
+.\.venv\Scripts\Activate.ps1
+# Linux / macOS:
+# source .venv/bin/activate
+
+pip install -r requirements.txt
+alembic upgrade head
+uvicorn app.main:app --reload --port 8000
+```
+API docs will be available at `http://localhost:8000/docs`.
+
+### D. Run Frontend Locally
+In a second terminal:
+```powershell
+cd frontend
+npm install
+npm run build
+npm run dev
+```
+Open `http://localhost:5173` (Vite proxies `/api` to `http://localhost:8000` or reads `VITE_API_BASE_URL=/api/v1`).
+
+### E. Run Everything with Docker Compose (PostgreSQL + Backend + Frontend)
+```bash
+docker compose up --build
+```
+- Frontend (Nginx): `http://localhost:8080`
+- Backend API: `http://localhost:8000`
+- PostgreSQL 16 (`postgres:16-alpine`): `localhost:5432` (runs `alembic upgrade head` automatically on backend startup)
 
 ---
 
-## 7. Automated Test Results & Known Limitations
+## 6. Running Automated Tests
 
-- **Backend Automated Tests (`pytest` on SQLite):** Run `cd backend && .\.venv\Scripts\pytest.exe -v` — covers auth & RBAC invite lifecycle, concurrent analysis & code sequence allocation, Alembic migrations `0001`→`0007`, YAML profile validation, persistent rejected findings, DFS cycle rejection, path-explained impact traversal, Tamil + `₹` & Hindi shaped PDF bitmap verification, 65-requirement RFP bulk safety, cross-user 403 isolation, negation handling, and simulated LLM failure fallback.
-- **Frontend Production Build:** Verified with `cd frontend && npm run build` (`tsc && vite build`).
-- **Known Limitations:**
-  - Automated backend and Alembic tests run against SQLite in this local environment because a local PostgreSQL instance is not running on the build host (PostgreSQL dialect & Docker deployment run on Render via `psycopg` v3).
-  - Visual verification on mobile viewport widths (360px) was implemented via responsive CSS flex/grid rules and media queries rather than automated headless Playwright browser screenshots on this host.
+### Backend (`pytest`)
+Tests run self-contained using SQLite by default (`TEST_DATABASE_URL` can point to PostgreSQL if desired):
+```powershell
+cd backend
+.\.venv\Scripts\pytest.exe -q
+```
+Includes suites covering auth & RBAC invite access (`test_auth.py`, `test_role_separation_and_domains.py`), Phase 0/Stage 1 regressions (`test_stage1_fixes.py`), findings & slots (`test_stage2_findings_slots.py`), dependency graph & snapshots (`test_stage3_dependencies_snapshots.py`), budget & feasibility (`test_budget_and_demo.py`), governance & handover (`test_governance_and_handover.py`, `test_stage5_handover.py`), PDF document extraction & shaped export (`test_stage2_pdf_upload.py`, `test_comprehensive_audit.py`), demo parity (`test_demo_sync_parity.py`), Phase 1 domain/option/splitting/timeline/demo fixes (`test_phase1_fixes.py`), and Phase 2 edge-case reliability (`test_phase2_reliability.py`).
+
+### Frontend (`tsc` + `vite build`)
+```powershell
+cd frontend
+npx tsc --noEmit
+npm run build
+```
 
 ---
 
-## 8. Roadmap & Team
+## 7. Known Limitations
 
-### Roadmap
-- **Now (CodeAstra Final Build):** Per-project ACL + invites, 6 validated YAML domain profiles, separate Findings store + safe bulk review, PostgreSQL dependency graph + DFS cycle rejection + path-explained impacts, topic sets of 3 decisions, offline SVG sketches, and shaped English/Tamil/Hindi/Spanish PDFs.
-- **Next 3 Months:** PostgreSQL full-text search across past project templates, Slack/email webhook digests for clarification reminders, and Jira/Linear issue export from approved deliverables.
-- **6 Months:** Voice-to-request transcription intake, multi-stakeholder voting on conflicting requirements, and organization-level custom YAML domain registry.
+- **Local Test DB Dialect:** Automated `pytest` and Alembic migration suites default to SQLite unless `TEST_DATABASE_URL` is pointed at a live PostgreSQL instance (`docker-compose.yml` & Render run PostgreSQL 16 via `psycopg` v3).
+- **Deterministic Offline Rule Engine:** Without an optional external `LLM_PROVIDER`, extraction uses deterministic NLP pattern rules + local embeddings; highly ungrammatical shorthand or non-sentence bullet fragments without verbs may stay combined rather than split atomically.
+- **Timeline Input Format:** Target timelines require explicit units (e.g., `"8 weeks"`, `"45 days"`, `"3 months"`). Unreadable strings such as `"3333"` are classified as `Insufficient Information` rather than guessing durations.
+- **No Built-in Live Browser E2E Runner:** React responsiveness and UI workflows are type-checked (`tsc`) and bundled (`vite build`), while interactive UI flows are verified manually in browser rather than an automated Playwright CI suite.
 
-### Team — Golden Dawn (CodeAstra India 2026)
-Built end-to-end by **Team Golden Dawn**.
+---
+
+## 8. Roadmap
+
+- **Now (CodeAstra India 2026 Final Build):** Full 5-step customer & invited-developer separation, YAML domain profiles, cycle-checked dependency graph + impact paths, clarified-decision brief synthesis, currency-aware budget feasibility, clean Demo Sandbox with explicit Reset Demo confirmation, shaped multi-script PDF export, and reliability test suite.
+- **Next 3 Months:** Automated Playwright E2E browser verification in CI, PostgreSQL full-text search across historical project templates, and Jira/Linear export from approved deliverables.
+- **6 Months:** Organization-level custom YAML domain editors, multi-stakeholder conflict voting, and webhook integrations for continuous requirement change tracking.

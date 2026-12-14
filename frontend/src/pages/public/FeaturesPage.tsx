@@ -25,23 +25,23 @@ const FEATURES = [
   },
   {
     icon: MessageSquareMore,
-    title: "Adaptive Clarification Centre",
-    desc: "Generates targeted questions with domain-specific options. Client selections immediately update requirement status and certainty scores.",
+    title: "Adaptive 5-Step Clarification Flow",
+    desc: "Guides you one question at a time across topic sets with domain-specific options, or defer open decisions transparently without marking them solved.",
   },
   {
     icon: CheckSquare,
     title: "Traceable Deliverables Checklist",
-    desc: "Maps confirmed requirements into phased delivery milestones with acceptance criteria and live completion tracking.",
+    desc: "Maps confirmed requirements into phased delivery milestones with acceptance criteria inside the Step 5 brief workspace.",
   },
   {
     icon: FileDown,
     title: "Editable Project Brief & PDF Export",
-    desc: "Edit any brief section, resync from updated requirements, copy structured markdown to clipboard, or export a formatted PDF via ReportLab.",
+    desc: "Edit any brief section, resync from updated requirements, export Markdown, approve project scope, or download a formatted PDF via ReportLab.",
   },
   {
     icon: Users,
-    title: "Client & Project-Team Workspaces",
-    desc: "Dedicated dashboards for clients and delivery teams with role-protected routes, audit history, and real-time notifications.",
+    title: "Customer Mode & Developer Handover",
+    desc: "Public sign-up creates customer accounts. Invite developers with expiring links or hand over an approved brief to unlock technical IDs, dependency graphs, and snapshot history.",
   },
   {
     icon: Lock,
@@ -117,16 +117,15 @@ export function FeaturesPage() {
           >
             <div>
               <h3 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
-                Try ClarityFlow with our pre-loaded Telehealth & FinTech projects
+                Walk Through the Full 5-Step Flow in a Clean Workspace
               </h3>
               <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: "0.9rem" }}>
-                Sign in with one click on the login screen using the Client or Project Team demo
-                account.
+                Sign in with your account or open the Demo Sandbox (starts clean at 0 projects) to test all 5 steps from project creation through PDF export.
               </p>
             </div>
             <div style={{ display: "flex", gap: 10 }}>
               <Link to="/login" className="btn btn-secondary">
-                Sign In
+                Sign In / Demo Sandbox
               </Link>
               <Link to="/register" className="btn btn-primary">
                 Create Free Account
