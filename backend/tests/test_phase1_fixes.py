@@ -342,5 +342,36 @@ def test_unreadable_timeline_marked_insufficient_and_tier_budget_shows_range(cli
     assert "A$7,650–A$22,950" in ba["difference_summary"]
 
 
+def test_demo_login_preserves_existing_demo_projects_until_explicit_reset(client: TestClient) -> None:
+    d1 = client.post("/api/v1/auth/demo-login")
+    assert d1.status_code == 200, d1.text
+    demo_headers1 = {"Authorization": f"Bearer {d1.json()['access_token']}"}
+
+    # Demo user creates QuickCart project
+    c_res = client.post(
+        "/api/v1/projects",
+        headers=demo_headers1,
+        json={"title": "QuickCart Demo Saved", "client_name": "QuickCart"},
+    )
+    assert c_res.status_code == 201, c_res.text
+    created_pid = c_res.json()["id"]
+
+    # Logging in again via demo-login MUST NOT delete existing demo projects
+    d2 = client.post("/api/v1/auth/demo-login")
+    assert d2.status_code == 200, d2.text
+    demo_headers2 = {"Authorization": f"Bearer {d2.json()['access_token']}"}
+    dash_after_relogin = client.get("/api/v1/dashboard/client", headers=demo_headers2).json()
+    assert dash_after_relogin["total_projects"] == 1
+    assert dash_after_relogin["projects"][0]["id"] == created_pid
+
+    # Explicit Reset Demo is the only path that clears demo projects back to 0
+    rst = client.post("/api/v1/auth/demo-reset", headers=demo_headers2)
+    assert rst.status_code == 200, rst.text
+    assert rst.json()["deleted_projects"] == 1
+    dash_after_reset = client.get("/api/v1/dashboard/client", headers=demo_headers2).json()
+    assert dash_after_reset["total_projects"] == 0
+
+
+
 
 

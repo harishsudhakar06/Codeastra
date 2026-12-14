@@ -45,6 +45,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [showDemoIntro, setShowDemoIntro] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [resetDemoError, setResetDemoError] = useState("");
   const [resettingDemo, setResettingDemo] = useState(false);
 
   const isDemoAccount = (user?.email || "").toLowerCase() === "client@clarityflow.demo";
@@ -76,19 +78,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setShowDemoIntro(false);
   };
 
-  const handleResetDemoWorkspace = async () => {
+  const handleConfirmResetDemoWorkspace = async () => {
     if (!isDemoAccount || resettingDemo) return;
-    if (!window.confirm("Reset the Demo Workspace back to a clean empty state (0 projects)?")) {
-      return;
-    }
     setResettingDemo(true);
+    setResetDemoError("");
     try {
       await api.demoReset();
       setActiveProjectId(null);
       await refreshWorkspace();
+      setConfirmResetOpen(false);
       navigate("/app/client-dashboard", { replace: true });
-    } catch {
-      // Ignore error on cancellation
+    } catch (err) {
+      setResetDemoError(err instanceof Error ? err.message : "Failed to reset demo workspace.");
     } finally {
       setResettingDemo(false);
     }
@@ -432,7 +433,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 className="btn btn-secondary btn-sm header-action-item"
                 disabled={resettingDemo}
-                onClick={() => void handleResetDemoWorkspace()}
+                onClick={() => {
+                  setResetDemoError("");
+                  setConfirmResetOpen(true);
+                }}
                 title="Reset demo workspace back to 0 projects"
               >
                 <RotateCcw size={14} />
@@ -485,6 +489,63 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <HelpAssistantWidget activeProject={activeProject} technicalView={technicalView} />
       <DemoIntroModal open={showDemoIntro} onClose={handleCloseDemoIntro} />
+
+      {confirmResetOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reset-demo-modal-title"
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.52)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+            zIndex: 1200,
+          }}
+          onClick={() => {
+            if (!resettingDemo) setConfirmResetOpen(false);
+          }}
+        >
+          <div
+            className="card"
+            style={{ maxWidth: 440, width: "100%", margin: 0 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 id="reset-demo-modal-title" style={{ margin: "0 0 8px", fontSize: "1.08rem" }}>
+              Reset Demo Workspace?
+            </h3>
+            <p style={{ margin: "0 0 14px", fontSize: "0.9rem", color: "var(--text-secondary)" }}>
+              This will permanently clear all demo projects, analyses, and briefs in the demo workspace back to 0 projects. Signing in again no longer deletes your work automatically.
+            </p>
+            {resetDemoError && (
+              <div className="alert alert-danger" style={{ marginBottom: 12 }}>
+                {resetDemoError}
+              </div>
+            )}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={resettingDemo}
+                onClick={() => setConfirmResetOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                disabled={resettingDemo}
+                onClick={() => void handleConfirmResetDemoWorkspace()}
+              >
+                {resettingDemo ? "Resetting..." : "Confirm Reset Demo"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

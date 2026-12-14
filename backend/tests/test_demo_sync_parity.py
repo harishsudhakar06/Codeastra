@@ -106,8 +106,10 @@ def test_demo_account_sync_cleans_legacy_state_and_matches_normal_account(client
     db_session.add_all([stale_demo, legacy_dev_demo])
     db_session.flush()
 
+    # Legacy canned demo titles are cleaned on seed; custom demo projects are preserved on login
+    # and only cleared when the user explicitly clicks Reset Demo (/auth/demo-reset).
     stale_proj = Project(
-        title="Old Cached Version 1 Project",
+        title="Northstar Telehealth Patient Intake & Billing Portal",
         client_name="Legacy Client",
         domain="Healthcare and Hospitals",
         owner_id=stale_demo.id,

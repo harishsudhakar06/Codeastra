@@ -33,8 +33,9 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthTokenResp
 
 @router.post("/demo-login", response_model=AuthTokenResponse, dependencies=[Depends(rate_limit("login", 20, 60))])
 def demo_login(db: Session = Depends(get_db)) -> AuthTokenResponse:
-    # Always start Demo Login on a freshly synchronized, empty single demo workspace (0 old projects)
-    seed_demo_data(db, reset_existing_projects=True)
+    # Ensure demo user exists and is normalized WITHOUT deleting existing demo projects
+    # (only explicit POST /auth/demo-reset clears demo projects).
+    seed_demo_data(db, reset_existing_projects=False)
     demo_user = db.query(User).filter(User.email == "client@clarityflow.demo").first()
     if not demo_user:
         return AuthService.login(db, LoginRequest(email="client@clarityflow.demo", password="ClarityDemo123!"))
