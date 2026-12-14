@@ -253,6 +253,24 @@ export const api = {
       method: "POST",
     }),
 
+  extractProjectDocument: (projectId: string, file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request<{
+      filename: string;
+      file_type: string;
+      page_count: number;
+      char_count: number;
+      extracted_text: string;
+      was_truncated: boolean;
+      detected_timeline?: string;
+      detected_budget?: string;
+    }>(`/projects/${projectId}/extract-document`, {
+      method: "POST",
+      body: fd,
+    });
+  },
+
   previewProjectRequest: (
     projectId: string,
     payload: {

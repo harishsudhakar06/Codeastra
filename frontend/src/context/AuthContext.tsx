@@ -64,6 +64,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback(async (email: string, password: string) => {
     clearWorkspaceStorage();
     const res = await api.login({ email, password });
+    try {
+      sessionStorage.setItem("clarityflow_play_intro", "1");
+    } catch {
+      // Ignore storage errors
+    }
     setStoredToken(res.access_token);
     setUser(res.user);
     return res.user;
@@ -72,6 +77,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const demoLogin = useCallback(async () => {
     clearWorkspaceStorage();
     const res = await api.demoLogin();
+    try {
+      sessionStorage.setItem("clarityflow_play_intro", "1");
+    } catch {
+      // Ignore storage errors
+    }
     setStoredToken(res.access_token);
     setUser(res.user);
     return res.user;
@@ -87,6 +97,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }) => {
       clearWorkspaceStorage();
       const res = await api.register(payload);
+      try {
+        sessionStorage.setItem("clarityflow_play_intro", "1");
+      } catch {
+        // Ignore storage errors
+      }
       setStoredToken(res.access_token);
       setUser(res.user);
       return res.user;

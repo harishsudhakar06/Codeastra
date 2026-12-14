@@ -53,13 +53,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     projects.some((p) => p.my_role === "developer" || p.can_access_technical_view);
 
   useEffect(() => {
+    if (!user) return;
+    let shouldAutoPlay = false;
+    try {
+      if (sessionStorage.getItem("clarityflow_play_intro") === "1") {
+        sessionStorage.removeItem("clarityflow_play_intro");
+        shouldAutoPlay = true;
+      }
+    } catch {
+      // Ignore storage errors
+    }
     if (
-      (user?.email || "").toLowerCase() === "client@clarityflow.demo" &&
-      localStorage.getItem("clarityflow_demo_intro_done") !== "true"
+      shouldAutoPlay ||
+      (isDemoAccount && localStorage.getItem("clarityflow_demo_intro_done") !== "true")
     ) {
       setShowDemoIntro(true);
     }
-  }, [user?.email]);
+  }, [user, isDemoAccount]);
 
   const handleCloseDemoIntro = () => {
     localStorage.setItem("clarityflow_demo_intro_done", "true");
@@ -407,28 +417,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <PreferencesBar compact />
             </div>
 
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm header-action-item"
+              onClick={() => setShowDemoIntro(true)}
+              title="Play interactive introduction video with voice narration"
+            >
+              <PlayCircle size={14} />
+              <span>Watch Intro</span>
+            </button>
+
             {isDemoAccount && (
-              <>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm header-action-item"
-                  onClick={() => setShowDemoIntro(true)}
-                  title="Replay interactive introduction video"
-                >
-                  <PlayCircle size={14} />
-                  <span>Watch Intro</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm header-action-item"
-                  disabled={resettingDemo}
-                  onClick={() => void handleResetDemoWorkspace()}
-                  title="Reset demo workspace back to 0 projects"
-                >
-                  <RotateCcw size={14} />
-                  <span>{resettingDemo ? "Resetting..." : "Reset Demo"}</span>
-                </button>
-              </>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm header-action-item"
+                disabled={resettingDemo}
+                onClick={() => void handleResetDemoWorkspace()}
+                title="Reset demo workspace back to 0 projects"
+              >
+                <RotateCcw size={14} />
+                <span>{resettingDemo ? "Resetting..." : "Reset Demo"}</span>
+              </button>
             )}
 
             <Link

@@ -3,6 +3,7 @@ import {
   ArrowRight,
   FileText,
   Sparkles,
+  Upload,
 } from "lucide-react";
 
 const CURRENCY_OPTIONS = [
@@ -133,6 +134,8 @@ export function ProjectRequestInputPage() {
   const [analysisPhase, setAnalysisPhase] = useState<string>("");
   const [inputStep, setInputStep] = useState<1 | 2>(1);
 
+  const [uploadingDoc, setUploadingDoc] = useState(false);
+  const [uploadedDocInfo, setUploadedDocInfo] = useState<string>("");
   const [loading, setLoading] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [previewing, setPreviewing] = useState(false);
@@ -469,7 +472,63 @@ export function ProjectRequestInputPage() {
                       {t("reqHelpMeWrite")}
                     </button>
                   </div>
+
+                  {project && (
+                    <label
+                      className="btn btn-secondary btn-sm"
+                      style={{ cursor: uploadingDoc ? "wait" : "pointer", opacity: uploadingDoc ? 0.7 : 1 }}
+                      title="Upload a PDF, Word (.docx), or TXT requirements document"
+                    >
+                      <Upload size={14} />
+                      <span>{uploadingDoc ? "Extracting PDF..." : "Upload PDF / Document"}</span>
+                      <input
+                        type="file"
+                        accept=".pdf,.docx,.txt,.md,.csv"
+                        disabled={uploadingDoc || analyzing}
+                        style={{ display: "none" }}
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = "";
+                          if (!file || !project) return;
+                          setError("");
+                          setUploadedDocInfo("");
+                          setUploadingDoc(true);
+                          try {
+                            const res = await api.extractProjectDocument(project.id, file);
+                            setRawText((prev) =>
+                              prev.trim() ? `${prev.trim()}\n\n${res.extracted_text}` : res.extracted_text
+                            );
+                            if (res.detected_timeline && !targetTimeline.trim()) {
+                              setTargetTimeline(res.detected_timeline);
+                            }
+                            if (res.detected_budget && !budgetRange.trim()) {
+                              const parsed = parseBudgetParts(res.detected_budget);
+                              setBudgetCurrency(parsed.currency);
+                              setBudgetPreset("__custom__");
+                              setBudgetRange(res.detected_budget);
+                            }
+                            setPreviewReport(null);
+                            setWriteMode("free");
+                            setUploadedDocInfo(
+                              `Extracted ${res.char_count.toLocaleString()} characters from "${res.filename}" (${res.page_count} page${res.page_count === 1 ? "" : "s"}). Review or edit below, then click Next.`
+                            );
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : "Could not extract text from uploaded file.");
+                          } finally {
+                            setUploadingDoc(false);
+                          }
+                        }}
+                      />
+                    </label>
+                  )}
                 </div>
+
+                {uploadedDocInfo && (
+                  <div className="alert alert-success" role="status" style={{ marginBottom: 12 }}>
+                    <FileText size={16} style={{ flexShrink: 0 }} />
+                    <span>{uploadedDocInfo}</span>
+                  </div>
+                )}
 
                 {writeMode === "guided_form" && (
                   <div

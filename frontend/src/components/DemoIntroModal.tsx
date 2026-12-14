@@ -115,11 +115,13 @@ interface DemoIntroModalProps {
 export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const lastSpokenChapterRef = useRef<number>(-1);
+  const speakingRef = useRef<boolean>(false);
 
   const [playing, setPlaying] = useState(true);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [speed, setSpeed] = useState<1 | 1.25 | 1.5>(1);
-  const [narrationOn, setNarrationOn] = useState(false);
+  const [narrationOn, setNarrationOn] = useState(true);
+  const [voiceBlocked, setVoiceBlocked] = useState(false);
 
   const chapterIdx = Math.min(
     CHAPTERS.length - 1,
@@ -129,6 +131,7 @@ export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
   const isFinished = elapsedSec >= TOTAL_DURATION_SEC - 0.15;
 
   const stopSpeech = () => {
+    speakingRef.current = false;
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
         window.speechSynthesis.cancel();
@@ -145,11 +148,13 @@ export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
     }
     setElapsedSec(0);
     setPlaying(true);
+    setNarrationOn(true);
+    setVoiceBlocked(false);
     lastSpokenChapterRef.current = -1;
     return () => stopSpeech();
   }, [open]);
 
-  // Playback clock
+  // Playback clock waits cleanly while active voice narration finishes a chapter
   useEffect(() => {
     if (!open || !playing) return;
     let lastTs = performance.now();
@@ -159,7 +164,16 @@ export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
       const dt = (now - lastTs) / 1000;
       lastTs = now;
       setElapsedSec((prev) => {
-        const next = Math.min(TOTAL_DURATION_SEC, prev + dt * speed);
+        const curChapterEnd = Math.min(
+          TOTAL_DURATION_SEC,
+          (Math.min(CHAPTERS.length - 1, Math.floor(prev / CHAPTER_DURATION_SEC)) + 1) *
+            CHAPTER_DURATION_SEC
+        );
+        const rawNext = prev + dt * speed;
+        if (narrationOn && speakingRef.current && rawNext >= curChapterEnd - 0.05) {
+          return curChapterEnd - 0.05;
+        }
+        const next = Math.min(TOTAL_DURATION_SEC, rawNext);
         if (next >= TOTAL_DURATION_SEC) {
           setPlaying(false);
         }
@@ -170,9 +184,9 @@ export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [open, playing, speed]);
+  }, [open, playing, speed, narrationOn]);
 
-  // Optional Web Speech narration synced to chapter changes
+  // Full-content Web Speech narration synced cleanly per chapter
   useEffect(() => {
     if (!open || !playing || !narrationOn) {
       stopSpeech();
@@ -183,16 +197,33 @@ export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
         window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(
-          `${activeChapter.title}. ${activeChapter.caption}`
-        );
+        const ch = CHAPTERS[chapterIdx];
+        const spokenScript = `${ch.title}. ${ch.caption} Key highlights: ${ch.highlights.join(", ")}.`;
+        const utter = new SpeechSynthesisUtterance(spokenScript);
         utter.rate = speed;
+        speakingRef.current = true;
+        setVoiceBlocked(false);
+        utter.onend = () => {
+          speakingRef.current = false;
+          if (chapterIdx >= CHAPTERS.length - 1) {
+            setElapsedSec(TOTAL_DURATION_SEC);
+            setPlaying(false);
+          } else {
+            setElapsedSec((chapterIdx + 1) * CHAPTER_DURATION_SEC);
+          }
+        };
+        utter.onerror = (ev) => {
+          speakingRef.current = false;
+          if (ev && (ev.error === "not-allowed" || ev.error === "audio-busy")) {
+            setVoiceBlocked(true);
+          }
+        };
         window.speechSynthesis.speak(utter);
       } catch {
-        // Graceful fallback to visual captions
+        speakingRef.current = false;
       }
     }
-  }, [open, playing, narrationOn, chapterIdx, activeChapter, speed]);
+  }, [open, playing, narrationOn, chapterIdx, speed]);
 
   // Render crisp animated storyboard frames onto HTML5 Canvas
   useEffect(() => {
@@ -518,12 +549,16 @@ export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
                 type="button"
                 className="btn btn-secondary btn-sm"
                 style={{ minHeight: 34, padding: "4px 10px" }}
-                onClick={() => setNarrationOn((v) => !v)}
+                onClick={() => {
+                  lastSpokenChapterRef.current = -1;
+                  setVoiceBlocked(false);
+                  setNarrationOn((v) => !v);
+                }}
                 aria-label={narrationOn ? "Mute voice narration" : "Enable voice narration"}
                 title={narrationOn ? "Mute voice narration" : "Enable voice narration"}
               >
                 {narrationOn ? <Volume2 size={14} /> : <VolumeX size={14} />}
-                <span>{narrationOn ? "Voice On" : "Voice Off"}</span>
+                <span>{voiceBlocked ? "Tap to Hear Voice" : narrationOn ? "Voice On" : "Voice Off"}</span>
               </button>
               <select
                 aria-label="Playback speed"
@@ -558,7 +593,29 @@ export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
             color: "var(--text-primary)",
           }}
         >
-          <strong>{activeChapter.title}:</strong> {activeChapter.caption}
+          <div>
+            <strong>{activeChapter.title}:</strong> {activeChapter.caption}
+          </div>
+          <div style={{ marginTop: 4, fontSize: "0.8rem", color: "var(--text-secondary)" }}>
+            <strong>Highlights:</strong> {activeChapter.highlights.join(" · ")}
+          </div>
+          {voiceBlocked && (
+            <div style={{ marginTop: 6 }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  lastSpokenChapterRef.current = -1;
+                  setVoiceBlocked(false);
+                  setNarrationOn(true);
+                  setPlaying(true);
+                }}
+              >
+                <Volume2 size={14} />
+                <span>Click to Start Voice Narration</span>
+              </button>
+            </div>
+          )}
         </div>
 
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>

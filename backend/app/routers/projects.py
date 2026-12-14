@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ForbiddenError
@@ -33,6 +33,7 @@ from app.schemas.project import (
     WorkflowUpdateRequest,
 )
 from app.services.budget_engine import BudgetFeasibilityEngine
+from app.services.document_extractor import DocumentExtractorService
 from app.services.governance_engine import GovernanceEngine
 from app.services.project_service import ProjectService
 from app.services.readiness_engine import ReadinessIntelligenceEngine
@@ -287,6 +288,31 @@ def preview_project_request(
 ) -> RequestPreviewResponse:
     project = ProjectService.get_project_with_access(db, project_id, current_user)
     return ProjectService.preview_request_diff(db, project, current_user, payload)
+
+
+@router.post(
+    "/{project_id}/extract-document",
+    dependencies=[Depends(rate_limit("request_analysis", 20, 60))],
+)
+async def extract_project_document(
+    project_id: str,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    ProjectService.get_project_with_access(db, project_id, current_user)
+    raw_bytes = await file.read()
+    extracted = DocumentExtractorService.extract(file.filename or "requirements.pdf", raw_bytes)
+    return {
+        "filename": extracted.filename,
+        "file_type": extracted.file_type,
+        "page_count": extracted.page_count,
+        "char_count": extracted.char_count,
+        "extracted_text": extracted.extracted_text,
+        "was_truncated": extracted.was_truncated,
+        "detected_timeline": extracted.detected_timeline,
+        "detected_budget": extracted.detected_budget,
+    }
 
 
 @router.post(
