@@ -826,6 +826,7 @@ class RuleEngine:
             target_timeline=effective_timeline,
         )
         detected_context["identified_risks"] = identified_risks
+        detected_context["meaningful_sentence_count"] = len(raw_sentences)
 
         return RuleAnalysisResult(
             domain_profile=domain_profile,
@@ -1163,6 +1164,20 @@ class RuleEngine:
         # Reject repetitive keyboard mash / repeated single token
         if len(words) >= 3 and len({w.lower() for w in words}) == 1:
             return True
+        # Reject keyboard-row mash and vowel-less ASCII gibberish (preserving uppercase acronyms like SQL/CSV/API)
+        if all(w.isascii() for w in words):
+            joined_low = " ".join(w.lower() for w in words)
+            if re.search(r"(?:qwerty|qwert|asdfg|asdfq|zxcvb|qazwsx|wsxedc|hjkl|yuio)", joined_low):
+                return True
+            non_acronym_long = [w for w in words if len(w) >= 4 and not w.isupper()]
+            if non_acronym_long:
+                vowelless = sum(1 for w in non_acronym_long if not re.search(r"[aeiouy]", w, re.IGNORECASE))
+                if vowelless >= max(1, (len(non_acronym_long) + 1) // 2):
+                    return True
+                letters_only = "".join(non_acronym_long)
+                vowels = sum(1 for ch in letters_only.lower() if ch in "aeiouy")
+                if len(letters_only) >= 10 and (vowels / len(letters_only)) < 0.14:
+                    return True
         return False
 
     @staticmethod

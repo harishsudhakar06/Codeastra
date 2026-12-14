@@ -72,7 +72,18 @@ export function FinalReviewExportPage() {
   }
 
   if (loading) return <div className="card">Loading final review &amp; export...</div>;
-  if (error && !project) return <div className="alert alert-error">{error}</div>;
+  if (error && !project) {
+    return (
+      <div className="card" style={{ maxWidth: 680, display: "grid", gap: 12 }}>
+        <div className="alert alert-error" role="alert">{error}</div>
+        <div>
+          <Link to="/app/client-dashboard" className="btn btn-secondary">
+            Back to My Projects
+          </Link>
+        </div>
+      </div>
+    );
+  }
   if (!project) return null;
 
   const confirmedReqs = project.requirements.filter(

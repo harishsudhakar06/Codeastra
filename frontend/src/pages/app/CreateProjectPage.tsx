@@ -1,5 +1,5 @@
 import { ArrowLeft, Building2, Factory, Globe, GraduationCap, HelpCircle, Palette, ShoppingBag, Smartphone, Stethoscope, Truck, Workflow } from "lucide-react";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
@@ -57,6 +57,7 @@ export function CreateProjectPage() {
   const [error, setError] = useState("");
   const [savedNotice, setSavedNotice] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const submitLockRef = useRef(false);
 
   useEffect(() => {
     api.getSupportedDomains().then((items) => {
@@ -120,22 +121,24 @@ export function CreateProjectPage() {
   }, [projectId, user?.organization]);
 
   const saveAndContinue = async (): Promise<boolean> => {
+    if (submitLockRef.current || submitting) return false;
     setError("");
     setSavedNotice("");
-    if (title.trim().length < 3) {
-      setError("Project title must be at least 3 characters.");
+    const cleanedTitle = title.trim();
+    if (cleanedTitle.length < 3 || !/[^\W_]{2,}/u.test(cleanedTitle)) {
+      setError("Project title must be at least 3 readable characters.");
       return false;
     }
+    submitLockRef.current = true;
     setSubmitting(true);
     try {
       if (domain === "Custom Domain" && !customDomain.trim()) {
         setError("Enter your custom domain name or choose one of the industry profiles.");
-        setSubmitting(false);
         return false;
       }
       if (loadedProject) {
         const updated = await api.updateProject(loadedProject.id, {
-          title: title.trim(),
+          title: cleanedTitle,
           client_name: clientName.trim(),
           domain,
           subdomain: subdomain.trim(),
@@ -151,7 +154,7 @@ export function CreateProjectPage() {
       }
 
       const created = await api.createProject({
-        title: title.trim(),
+        title: cleanedTitle,
         client_name: clientName.trim(),
         domain,
         subdomain: subdomain.trim(),
@@ -169,9 +172,28 @@ export function CreateProjectPage() {
       setError(err instanceof Error ? err.message : "Failed to save project.");
       return false;
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
+
+  if (projectId && loadingExisting) {
+    return <div className="card">Loading project setup...</div>;
+  }
+
+  if (projectId && error && !loadedProject) {
+    return (
+      <div className="card" style={{ maxWidth: 680, display: "grid", gap: 12 }}>
+        <div className="alert alert-error" role="alert">{error}</div>
+        <div>
+          <Link to="/app/client-dashboard" className="btn btn-secondary">
+            <ArrowLeft size={15} />
+            <span>Back to My Projects</span>
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -1155,6 +1155,12 @@ class ProjectService:
             answered_questions=answered_qs_plain,
             filled_slots=filled_slots_plain,
         )
+
+        if int((result.detected_context or {}).get("meaningful_sentence_count", 1) or 0) == 0:
+            raise BadRequestError(
+                "Could not extract any meaningful project requirements from your input. "
+                "Please describe who will use the system and what features it needs (avoiding placeholders or random text)."
+            )
         diff = cls._build_resubmission_diff(prior_reqs_plain, result.requirements, payload.replace_existing)
         cov = result.metadata.get("input_coverage") or {}
         return RequestPreviewResponse(
@@ -1246,6 +1252,12 @@ class ProjectService:
             answered_questions=answered_qs_plain,
             filled_slots=filled_slots_plain,
         )
+
+        if int((result.detected_context or {}).get("meaningful_sentence_count", 1) or 0) == 0:
+            raise BadRequestError(
+                "Could not extract any meaningful project requirements from your input. "
+                "Please describe who will use the system and what features it needs (avoiding placeholders or random text)."
+            )
 
         diff_report = cls._build_resubmission_diff(
             prior_reqs_plain, result.requirements, payload.replace_existing
@@ -3357,6 +3369,15 @@ class ProjectService:
         if not brief:
             brief = cls._sync_project_brief(db, project, user)
             db.flush()
+
+        now = utcnow()
+        # Idempotent guard against accidental double-click approval submissions within 3 seconds
+        if (
+            brief.approved_at is not None
+            and brief.approved_by_id == user.id
+            and abs((now - brief.approved_at.replace(tzinfo=now.tzinfo if brief.approved_at.tzinfo is None else brief.approved_at.tzinfo)).total_seconds()) < 3.0
+        ):
+            return brief
 
         reqs = list(project.requirements or [])
         questions = list(project.clarifications or [])

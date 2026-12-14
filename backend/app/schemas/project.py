@@ -1,7 +1,8 @@
+import re
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 ProjectStatus = Literal["draft", "needs_clarification", "in_review", "scoped"]
 RequirementCategory = Literal[
@@ -108,6 +109,14 @@ class ProjectCreate(BaseModel):
     project_type: str = Field(default="", max_length=120)
     summary: str = Field(default="", max_length=2000)
 
+    @field_validator("title")
+    @classmethod
+    def validate_project_title(cls, value: str) -> str:
+        cleaned = (value or "").strip()
+        if len(cleaned) < 3 or not re.search(r"[^\W_]{2,}", cleaned, flags=re.UNICODE):
+            raise ValueError("Project title must contain at least 3 characters with readable words.")
+        return cleaned
+
 
 class ProjectUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=3, max_length=200)
@@ -131,6 +140,14 @@ class ProjectRequestCreate(BaseModel):
         default=False,
         description="When true, replaces previous unconfirmed analysis items before running intelligence.",
     )
+
+    @field_validator("raw_text")
+    @classmethod
+    def validate_raw_text_non_empty(cls, value: str) -> str:
+        cleaned = (value or "").strip()
+        if len(cleaned) < 15:
+            raise ValueError("Please enter at least 15 non-whitespace characters describing the client request.")
+        return cleaned
 
 
 class ProjectRequestResponse(BaseModel):

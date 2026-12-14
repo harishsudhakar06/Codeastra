@@ -99,7 +99,7 @@ function formatBudgetForSave(currency: string, amount: string): string {
   }
   return `${opt.symbol}${clean} (${opt.code})`;
 }
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { EmptyState } from "../../components/EmptyState";
@@ -143,6 +143,7 @@ export function ProjectRequestInputPage() {
   const [error, setError] = useState("");
   const [result, setResult] = useState<AnalysisRunResponse | null>(null);
   const [previewReport, setPreviewReport] = useState<RequestPreviewResponse | null>(null);
+  const submitLockRef = useRef(false);
 
   useEffect(() => {
     if (!projectId) return;
@@ -165,10 +166,18 @@ export function ProjectRequestInputPage() {
         setProject(res);
         setPreferredMode(res.clarification_mode || "guided");
         setAssessmentReady(res.requests.length > 0 && res.requirements.length > 0);
+        const draftKey = `clarityflow_req_draft_${projectId}`;
+        let restoredDraft: { rawText?: string; targetTimeline?: string } | null = null;
+        try {
+          const saved = sessionStorage.getItem(draftKey);
+          if (saved) restoredDraft = JSON.parse(saved) as { rawText?: string; targetTimeline?: string };
+        } catch {
+          // ignore storage parse failure
+        }
         if (res.requests.length > 0) {
-          setRawText(res.requests[0].raw_text);
+          setRawText(restoredDraft?.rawText || res.requests[0].raw_text);
           setStakeholderNotes(res.requests[0].stakeholder_notes);
-          setTargetTimeline(res.requests[0].target_timeline);
+          setTargetTimeline(restoredDraft?.targetTimeline ?? res.requests[0].target_timeline);
           const parsedBudget = parseBudgetParts(res.requests[0].budget_range);
           setBudgetCurrency(parsedBudget.currency);
           const rawSavedBudget = res.requests[0].budget_range || "";
@@ -186,9 +195,9 @@ export function ProjectRequestInputPage() {
             setBudgetRange("");
           }
         } else {
-          setRawText("");
+          setRawText(restoredDraft?.rawText || "");
           setStakeholderNotes("");
-          setTargetTimeline("");
+          setTargetTimeline(restoredDraft?.targetTimeline || "");
           setBudgetCurrency("USD");
           setBudgetPreset("");
           setBudgetRange("");
@@ -206,6 +215,18 @@ export function ProjectRequestInputPage() {
     };
   }, [projectId]);
 
+  useEffect(() => {
+    if (!projectId || !project) return;
+    try {
+      sessionStorage.setItem(
+        `clarityflow_req_draft_${projectId}`,
+        JSON.stringify({ rawText, targetTimeline })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [projectId, project, rawText, targetTimeline]);
+
   if (!projectId) {
     return (
       <EmptyState
@@ -221,13 +242,32 @@ export function ProjectRequestInputPage() {
     );
   }
 
+  if (loading && !project) {
+    return <div className="card">Loading client request workspace...</div>;
+  }
+
+  if (error && !project) {
+    return (
+      <div className="card" style={{ maxWidth: 680, display: "grid", gap: 12 }}>
+        <div className="alert alert-error" role="alert">{error}</div>
+        <div>
+          <Link to="/app/client-dashboard" className="btn btn-secondary">
+            <ArrowLeft size={15} />
+            <span>Back to My Projects</span>
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   const handlePreviewChanges = async () => {
-    if (previewing || analyzing) return;
+    if (submitLockRef.current || previewing || analyzing) return;
     setError("");
     if (rawText.trim().length < 15) {
       setError("Please enter at least 15 characters describing the client request before previewing changes.");
       return;
     }
+    submitLockRef.current = true;
     setPreviewing(true);
     try {
       const preview = await api.previewProjectRequest(projectId, {
@@ -241,12 +281,14 @@ export function ProjectRequestInputPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to preview request changes.");
     } finally {
+      submitLockRef.current = false;
       setPreviewing(false);
     }
   };
 
   const runSubmitAnalysis = async (navigateToStep3 = false) => {
-    if (analyzing) return;
+    if (submitLockRef.current || analyzing) return;
+    submitLockRef.current = true;
     setError("");
     setResult(null);
     setAssessmentReady(false);
@@ -262,6 +304,11 @@ export function ProjectRequestInputPage() {
         budget_range: formatBudgetForSave(budgetCurrency, budgetRange),
         replace_existing: replaceExisting,
       });
+      try {
+        sessionStorage.removeItem(`clarityflow_req_draft_${projectId}`);
+      } catch {
+        // Ignore storage errors
+      }
       if (preferredMode !== (project?.clarification_mode || "guided")) {
         void api.updateClarificationMode(projectId, {
           clarification_mode: preferredMode,
@@ -286,13 +333,14 @@ export function ProjectRequestInputPage() {
       window.clearTimeout(timer1);
       window.clearTimeout(timer2);
       setAnalysisPhase("");
+      submitLockRef.current = false;
       setAnalyzing(false);
     }
   };
 
   const handleAnalyze = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (analyzing || previewing) return;
+    if (submitLockRef.current || analyzing || previewing) return;
     setError("");
 
     if (rawText.trim().length < 15) {

@@ -18,7 +18,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { IntelligenceScorePanel } from "../../components/CertaintyMeter";
@@ -154,6 +154,7 @@ export function ClarificationCentrePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
+  const submitLockRef = useRef<Record<string, boolean>>({});
 
   const loadProject = useCallback(
     async (options?: { silent?: boolean }) => {
@@ -253,7 +254,19 @@ export function ClarificationCentrePage() {
   }
 
   if (loading && !project) return <div className="card">Loading clarification questions...</div>;
-  if (error && !project) return <div className="alert alert-error">{error}</div>;
+  if (error && !project) {
+    return (
+      <div className="card" style={{ maxWidth: 680, display: "grid", gap: 12 }}>
+        <div className="alert alert-error" role="alert">{error}</div>
+        <div>
+          <Link to="/app/client-dashboard" className="btn btn-secondary">
+            <ChevronLeft size={15} />
+            <span>Back to My Projects</span>
+          </Link>
+        </div>
+      </div>
+    );
+  }
   if (!project) return null;
 
   const showTechMeta = isDeveloperAuthorized && (technicalView || project.my_role === "developer");
@@ -325,13 +338,14 @@ export function ClarificationCentrePage() {
     q: ClarificationQuestion,
     mode: "answer" | "defer" = "answer"
   ) => {
-    if (submittingIds[q.id]) return;
+    if (submitLockRef.current[q.id] || submittingIds[q.id]) return;
 
     const chosenOpt = selectedOptions[q.id] ?? q.selected_option ?? null;
     const savedCustom = q.answer_text && q.answer_text !== q.selected_option ? q.answer_text : "";
     const answerNote = customAnswers[q.id] ?? savedCustom;
     const targetStatus: QuestionStatus = mode === "defer" ? "deferred" : "answered";
 
+    submitLockRef.current[q.id] = true;
     setError("");
     setFeedback("");
     setSubmittingIds((prev) => ({ ...prev, [q.id]: true }));
@@ -389,6 +403,7 @@ export function ClarificationCentrePage() {
           : "Failed to save clarification. Your typed answer was preserved."
       );
     } finally {
+      submitLockRef.current[q.id] = false;
       setSubmittingIds((prev) => {
         const next = { ...prev };
         delete next[q.id];

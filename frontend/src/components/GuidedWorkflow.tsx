@@ -1,5 +1,5 @@
 import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Lock } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useI18n } from "../context/LanguageContext";
@@ -42,6 +42,7 @@ export function GuidedWorkflow({
   const { syncProjectSummary, refreshWorkspace } = useProjectWorkspace();
   const [navigating, setNavigating] = useState(false);
   const [navError, setNavError] = useState("");
+  const navLockRef = useRef(false);
 
   const stepLabel = (stage: number, fallback: string) => {
     const keyMap: Record<number, TranslationKey> = {
@@ -83,9 +84,10 @@ export function GuidedWorkflow({
   };
 
   const navigateToStage = async (targetStage: number) => {
-    if (isStageLocked(targetStage)) return;
+    if (isStageLocked(targetStage) || navLockRef.current) return;
     setNavError("");
     if (project) {
+      navLockRef.current = true;
       setNavigating(true);
       try {
         const updated = await api.updateWorkflowStage(project.id, targetStage);
@@ -97,6 +99,7 @@ export function GuidedWorkflow({
           err instanceof Error ? err.message : `Cannot move to Step ${targetStage} yet.`
         );
       } finally {
+        navLockRef.current = false;
         setNavigating(false);
       }
     } else {
@@ -105,7 +108,7 @@ export function GuidedWorkflow({
   };
 
   const handleBack = async () => {
-    if (!prevDef) return;
+    if (!prevDef || navLockRef.current) return;
     if (onBack) {
       await onBack();
     }
@@ -113,21 +116,25 @@ export function GuidedWorkflow({
   };
 
   const handleContinue = async () => {
-    if (!nextDef || continueDisabled) return;
+    if (!nextDef || continueDisabled || navLockRef.current) return;
     setNavError("");
     if (onContinue) {
+      navLockRef.current = true;
       setNavigating(true);
       try {
         const shouldProceed = await onContinue();
         if (shouldProceed === false) {
+          navLockRef.current = false;
           setNavigating(false);
           return;
         }
       } catch (err) {
         setNavError(err instanceof Error ? err.message : "Could not advance to the next step.");
+        navLockRef.current = false;
         setNavigating(false);
         return;
       }
+      navLockRef.current = false;
       setNavigating(false);
     }
     await navigateToStage(nextDef.stage);

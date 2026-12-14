@@ -153,6 +153,7 @@ export function EditableProjectBriefPage() {
 
   const autosaveTimerRef = useRef<number | null>(null);
   const briefTopRef = useRef<HTMLDivElement | null>(null);
+  const approveLockRef = useRef(false);
 
   const dedupLines = (text: string): string => {
     if (!text) return "";
@@ -319,8 +320,34 @@ export function EditableProjectBriefPage() {
   }
 
   if (loading) return <div className="card">Loading final project brief...</div>;
-  if (error && !project) return <div className="alert alert-error">{error}</div>;
+  if (error && !project) {
+    return (
+      <div className="card" style={{ maxWidth: 680, display: "grid", gap: 12 }}>
+        <div className="alert alert-error" role="alert">{error}</div>
+        <div>
+          <Link to="/app/client-dashboard" className="btn btn-secondary">
+            <ArrowLeft size={15} />
+            <span>Back to My Projects</span>
+          </Link>
+        </div>
+      </div>
+    );
+  }
   if (!project) return null;
+  if (!project.brief && project.requests.length === 0) {
+    return (
+      <EmptyState
+        icon={FileEdit}
+        title="Complete Step 2 (Add Client Request) first"
+        description="Submit and analyze a client request before reviewing or exporting the Project Brief."
+        action={
+          <Link to={`/app/projects/${project.id}/request`} className="btn btn-primary">
+            Go to Step 2: Add Client Request
+          </Link>
+        }
+      />
+    );
+  }
 
   const isTechMode = Boolean(
     isDeveloperAuthorized && (technicalView || project.my_role === "developer")
@@ -437,7 +464,8 @@ export function EditableProjectBriefPage() {
 
   const handleApproveScope = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isOwner) return;
+    if (!isOwner || approveLockRef.current || approving) return;
+    approveLockRef.current = true;
     setError("");
     setMessage("");
     setApproving(true);
@@ -470,6 +498,7 @@ export function EditableProjectBriefPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to approve project scope.");
     } finally {
+      approveLockRef.current = false;
       setApproving(false);
     }
   };

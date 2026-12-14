@@ -377,7 +377,19 @@ export function RequirementAnalysisPage() {
   }
 
   if (loading) return <div className="card">Loading requirement analysis...</div>;
-  if (error || !project) return <div className="alert alert-error">{error || "Project unavailable."}</div>;
+  if (error || !project) {
+    return (
+      <div className="card" style={{ maxWidth: 680, display: "grid", gap: 12 }}>
+        <div className="alert alert-error" role="alert">{error || "Project unavailable."}</div>
+        <div>
+          <Link to="/app/client-dashboard" className="btn btn-secondary">
+            <ArrowLeft size={15} />
+            <span>Back to My Projects</span>
+          </Link>
+        </div>
+      </div>
+    );
+  }
   if (project.requests.length === 0 || project.requirements.length === 0) {
     return (
       <EmptyState
