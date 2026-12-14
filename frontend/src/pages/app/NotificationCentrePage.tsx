@@ -1,18 +1,44 @@
-import { Bell, CheckCheck } from "lucide-react";
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
+import { Bell, CheckCheck, Save, SlidersHorizontal } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import { EmptyState } from "../../components/EmptyState";
+import { useAuth } from "../../context/AuthContext";
 import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { NotificationItem } from "../../types";
 
+const DEFAULT_NOTIFICATION_PREFS: Record<string, boolean> = {
+  email_clarifications: true,
+  email_brief_updates: true,
+  in_app_alerts: true,
+};
+
 export function NotificationCentrePage() {
+  const { user, refreshUser } = useAuth();
   const { t } = useI18n();
   const { refreshWorkspace } = useProjectWorkspace();
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [markingAll, setMarkingAll] = useState(false);
+
+  const [prefs, setPrefs] = useState<Record<string, boolean>>({
+    ...DEFAULT_NOTIFICATION_PREFS,
+    ...(user?.notification_preferences || {}),
+  });
+  const [savingPrefs, setSavingPrefs] = useState(false);
+  const [prefsMsg, setPrefsMsg] = useState("");
+  const [prefsErr, setPrefsErr] = useState("");
+
+  useEffect(() => {
+    if (user?.notification_preferences) {
+      setPrefs({
+        ...DEFAULT_NOTIFICATION_PREFS,
+        ...user.notification_preferences,
+      });
+    }
+  }, [user?.notification_preferences]);
 
   const loadNotifications = async () => {
     setLoading(true);
@@ -30,16 +56,45 @@ export function NotificationCentrePage() {
     void loadNotifications();
   }, []);
 
+  const handleSavePrefs = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPrefsMsg("");
+    setPrefsErr("");
+    setSavingPrefs(true);
+    try {
+      await api.updateProfile({ notification_preferences: prefs });
+      await refreshUser();
+      setPrefsMsg("Notification preferences saved.");
+    } catch (err) {
+      setPrefsErr(err instanceof Error ? err.message : "Failed to save notification preferences.");
+    } finally {
+      setSavingPrefs(false);
+    }
+  };
+
   const handleMarkRead = async (id: string) => {
-    await api.markNotificationRead(id);
-    await loadNotifications();
-    await refreshWorkspace();
+    setError("");
+    try {
+      await api.markNotificationRead(id);
+      await loadNotifications();
+      await refreshWorkspace();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to mark notification as read.");
+    }
   };
 
   const handleMarkAllRead = async () => {
-    await api.markAllNotificationsRead();
-    await loadNotifications();
-    await refreshWorkspace();
+    setError("");
+    setMarkingAll(true);
+    try {
+      await api.markAllNotificationsRead();
+      await loadNotifications();
+      await refreshWorkspace();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to mark notifications as read.");
+    } finally {
+      setMarkingAll(false);
+    }
   };
 
   const unreadCount = items.filter((n) => !n.is_read).length;
@@ -50,19 +105,85 @@ export function NotificationCentrePage() {
         <div>
           <h1 className="page-title">{t("notifPageTitle")}</h1>
           <p className="page-subtitle">
-            {unreadCount} unread alert{unreadCount === 1 ? "" : "s"} across your projects
+            Customize your notification preferences and review {unreadCount} unread alert
+            {unreadCount === 1 ? "" : "s"} across your projects.
           </p>
         </div>
 
         {unreadCount > 0 && (
-          <button type="button" className="btn btn-secondary btn-sm" onClick={handleMarkAllRead}>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={markingAll}
+            onClick={() => void handleMarkAllRead()}
+          >
             <CheckCheck size={15} />
-            <span>Mark All Read</span>
+            <span>{markingAll ? "Marking Read..." : "Mark All Read"}</span>
           </button>
         )}
       </div>
 
+      {/* Dedicated Notification Preferences Customization Section */}
+      <div className="card" style={{ marginBottom: 20 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+          <SlidersHorizontal size={18} color="var(--accent)" />
+          <h2 className="card-title" style={{ margin: 0 }}>
+            Notification Preferences
+          </h2>
+        </div>
+        <p style={{ margin: "0 0 14px", fontSize: "0.875rem", color: "var(--text-secondary)" }}>
+          Control which project alerts and workflow reminders appear in your workspace.
+        </p>
+
+        {prefsErr && <div className="alert alert-error">{prefsErr}</div>}
+        {prefsMsg && <div className="alert alert-success">{prefsMsg}</div>}
+
+        <form onSubmit={handleSavePrefs}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: "0.9rem", marginBottom: 16 }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={Boolean(prefs.email_clarifications)}
+                onChange={(e) =>
+                  setPrefs((p) => ({ ...p, email_clarifications: e.target.checked }))
+                }
+              />
+              <span>Alert when new clarification questions are generated</span>
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={Boolean(prefs.email_brief_updates)}
+                onChange={(e) =>
+                  setPrefs((p) => ({ ...p, email_brief_updates: e.target.checked }))
+                }
+              />
+              <span>Notify when Project Briefs are updated or exported</span>
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={Boolean(prefs.in_app_alerts)}
+                onChange={(e) =>
+                  setPrefs((p) => ({ ...p, in_app_alerts: e.target.checked }))
+                }
+              />
+              <span>Show unread badge alerts in workspace sidebar</span>
+            </label>
+          </div>
+
+          <button type="submit" className="btn btn-primary btn-sm" disabled={savingPrefs}>
+            <Save size={14} />
+            <span>{savingPrefs ? "Saving Preferences..." : "Save Notification Preferences"}</span>
+          </button>
+        </form>
+      </div>
+
       {error && <div className="alert alert-error">{error}</div>}
+
+      <h2 style={{ fontSize: "1.02rem", fontWeight: 700, marginBottom: 10 }}>
+        Project Alerts &amp; Activity ({items.length})
+      </h2>
 
       {loading ? (
         <div className="card">Loading notifications...</div>
@@ -89,7 +210,7 @@ export function NotificationCentrePage() {
               }}
             >
               <div style={{ flex: 1, minWidth: 240 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
                   <span
                     className={`badge ${
                       n.level === "action_required"
@@ -116,7 +237,7 @@ export function NotificationCentrePage() {
                 </div>
               </div>
 
-              <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <Link to={n.link_path} className="btn btn-secondary btn-sm">
                   Open
                 </Link>
@@ -124,7 +245,7 @@ export function NotificationCentrePage() {
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
-                    onClick={() => handleMarkRead(n.id)}
+                    onClick={() => void handleMarkRead(n.id)}
                   >
                     Mark Read
                   </button>

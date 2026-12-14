@@ -14,7 +14,7 @@ import { ProjectStatusBadge, RequirementStatusBadge } from "../../components/Sta
 import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { DashboardData, RequirementStatus } from "../../types";
-import { getDisplayStepNumber, getResumeStagePath } from "../../utils/workflow";
+import { getDisplayStepNumber } from "../../utils/workflow";
 
 const ALL_STATUSES: RequirementStatus[] = [
   "confirmed",
@@ -168,7 +168,7 @@ export function TeamDashboardPage() {
                   <tr key={proj.id}>
                     <td>
                       <Link
-                        to={getResumeStagePath(proj)}
+                        to={`/app/projects/${proj.id}/developer-workspace`}
                         onClick={() => setActiveProjectId(proj.id)}
                         style={{ fontWeight: 600, color: "var(--accent)" }}
                       >
@@ -190,20 +190,27 @@ export function TeamDashboardPage() {
                       </div>
                     </td>
                     <td>
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <div className="action-bar-wrap">
                         <Link
-                          to={`/app/projects/${proj.id}/analysis`}
+                          to={`/app/projects/${proj.id}/developer-workspace?tab=architecture`}
                           onClick={() => setActiveProjectId(proj.id)}
                           className="btn btn-primary btn-sm"
                         >
-                          Tech Scope &amp; Graph
+                          Open Developer Workspace
                         </Link>
                         <Link
-                          to={`/app/projects/${proj.id}/deliverables`}
+                          to={`/app/projects/${proj.id}/developer-workspace?tab=deliverables`}
                           onClick={() => setActiveProjectId(proj.id)}
                           className="btn btn-secondary btn-sm"
                         >
-                          Criteria ({proj.deliverables_total})
+                          Deliverables ({proj.deliverables_total})
+                        </Link>
+                        <Link
+                          to={`/app/projects/${proj.id}/developer-workspace?tab=completion`}
+                          onClick={() => setActiveProjectId(proj.id)}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          Closure
                         </Link>
                       </div>
                     </td>

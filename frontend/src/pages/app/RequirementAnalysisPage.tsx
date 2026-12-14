@@ -1297,19 +1297,41 @@ export function RequirementAnalysisPage() {
                     {reqGroups.review_summary_text}
                   </p>
                 </div>
-                {reqGroups.attention_items_count > 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      setAnalysisStep(1);
-                      setReviewLevel(reqGroups.critical_attention_count > 0 ? "level1" : "level2");
-                    }}
-                  >
-                    <AlertTriangle size={14} />
-                    <span>Review Important Items ({reqGroups.attention_items_count})</span>
-                  </button>
-                )}
+                <div className="action-bar-wrap">
+                  {isOwner && (confirmedPendingFindings.length > 0 || looksRightUnconfirmedIds.length > 0) && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={confirmAllBusy}
+                      onClick={() => void handleConfirmAllLooksRight()}
+                      title="Confirms only clear, source-backed items. Conflicts, missing gaps, and suggestions are kept separate."
+                    >
+                      <Check size={14} />
+                      <span>
+                        {confirmAllBusy
+                          ? "Confirming..."
+                          : `Approve Clear Requirements (${looksRightReqs.length})`}
+                      </span>
+                    </button>
+                  )}
+                  {reqGroups.attention_items_count > 0 && (
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${
+                        isOwner && (confirmedPendingFindings.length > 0 || looksRightUnconfirmedIds.length > 0)
+                          ? "btn-secondary"
+                          : "btn-primary"
+                      }`}
+                      onClick={() => {
+                        setAnalysisStep(1);
+                        setReviewLevel(reqGroups.critical_attention_count > 0 ? "level1" : "level2");
+                      }}
+                    >
+                      <AlertTriangle size={14} />
+                      <span>Review Important Items ({reqGroups.attention_items_count})</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: "0.78rem" }}>

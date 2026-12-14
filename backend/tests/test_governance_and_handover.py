@@ -167,6 +167,117 @@ def test_scope_freeze_change_requests_traceability_register_and_handover(
     assert len(cust_pkg["traceability_matrix"]) >= 3
 
 
+def test_handover_and_project_delivery_closure_lifecycle(client: TestClient, db_session) -> None:
+    owner_headers = _register_and_auth(client, "closure_owner@example.com", "Clinic Owner")
+    dev_headers = _register_and_auth(client, "closure_dev@example.com", "Lead Developer")
+    dev_u = db_session.query(User).filter(User.email == "closure_dev@example.com").first()
+    assert dev_u is not None
+    dev_u.role = "developer"
+    db_session.commit()
+
+    proj = client.post(
+        "/api/v1/projects",
+        headers=owner_headers,
+        json={"title": "Smart Dental Scheduler", "domain": "Healthcare and Hospitals"},
+    ).json()
+    pid = proj["id"]
+
+    # Handover fails cleanly before brief approval
+    pre_handover = client.post(f"/api/v1/projects/{pid}/handover", headers=owner_headers)
+    assert pre_handover.status_code == 400
+
+    req_res = client.post(
+        f"/api/v1/projects/{pid}/requests",
+        headers=owner_headers,
+        json={
+            "raw_text": "1. Patients book dental appointments online.\n2. Dentists view daily schedule.",
+            "budget_range": "$15,000 USD",
+            "target_timeline": "6 weeks",
+        },
+    )
+    assert req_res.status_code in (200, 201), req_res.text
+
+    # Invite developer
+    inv_tok = client.post(
+        f"/api/v1/projects/{pid}/invites",
+        headers=owner_headers,
+        json={"role": "developer"},
+    ).json()["invite_token"]
+    client.post(f"/api/v1/invites/{inv_tok}/accept", headers=dev_headers)
+
+    # Ordinary customer cannot call /delivery-status or /technical-workspace (403)
+    cust_status_try = client.post(
+        f"/api/v1/projects/{pid}/delivery-status",
+        headers=owner_headers,
+        json={"status": "in_progress", "notes": "Unauthorized attempt"},
+    )
+    assert cust_status_try.status_code == 403
+    assert client.get(f"/api/v1/projects/{pid}/technical-workspace", headers=owner_headers).status_code == 403
+
+    # Approve Stage 5 brief and formally hand over to development
+    assert (
+        client.post(
+            f"/api/v1/projects/{pid}/brief/approve",
+            headers=owner_headers,
+            json={"acknowledged_unresolved": True, "approval_notes": "Approved for dev handover"},
+        ).status_code
+        == 200
+    )
+    handover_res = client.post(f"/api/v1/projects/{pid}/handover", headers=owner_headers)
+    assert handover_res.status_code == 200, handover_res.text
+    assert handover_res.json()["delivery_status"] == "in_progress"
+    assert handover_res.json()["handed_over_at"] is not None
+
+    # Developer cannot mark Completed while active deliverables remain incomplete
+    premature_complete = client.post(
+        f"/api/v1/projects/{pid}/delivery-status",
+        headers=dev_headers,
+        json={"status": "completed", "notes": "Trying early close"},
+    )
+    assert premature_complete.status_code == 400
+    assert "deliverable" in premature_complete.json()["detail"].lower()
+
+    # Complete active deliverables as developer
+    detail = client.get(f"/api/v1/projects/{pid}", headers=dev_headers).json()
+    for d in detail["deliverables"]:
+        upd = client.patch(
+            f"/api/v1/projects/{pid}/deliverables/{d['id']}",
+            headers=dev_headers,
+            json={"is_completed": True},
+        )
+        assert upd.status_code == 200, upd.text
+
+    # Submit for Final Review -> Ready for Review
+    review_res = client.post(
+        f"/api/v1/projects/{pid}/delivery-status",
+        headers=dev_headers,
+        json={"status": "ready_for_review", "notes": "All deliverables verified in staging."},
+    )
+    assert review_res.status_code == 200, review_res.text
+    assert review_res.json()["delivery_status"] == "ready_for_review"
+    assert review_res.json()["closure_submitted_at"] is not None
+
+    # Complete & Close Project
+    close_res = client.post(
+        f"/api/v1/projects/{pid}/delivery-status",
+        headers=dev_headers,
+        json={"status": "completed", "notes": "Released to production and closed."},
+    )
+    assert close_res.status_code == 200, close_res.text
+    closed = close_res.json()
+    assert closed["delivery_status"] == "completed"
+    assert closed["closure_completed_at"] is not None
+    assert closed["closure_completed_by_name"] == "Lead Developer"
+    assert "Released to production" in closed["closure_notes"]
+
+    # History preserves handover, review, and completion events
+    hist = client.get(f"/api/v1/projects/{pid}/history?view=developer", headers=dev_headers).json()
+    action_types = {h["action_type"] for h in hist}
+    assert "project_handed_over" in action_types
+    assert "project_submitted_for_review" in action_types
+    assert "project_completed" in action_types
+
+
 def test_alembic_0011_change_requests_migration(tmp_path) -> None:
     db_file = tmp_path / "alembic_0011_test.db"
     backend_dir = Path(__file__).resolve().parents[1]
@@ -183,5 +294,9 @@ def test_alembic_0011_change_requests_migration(tmp_path) -> None:
         assert "baseline_version" in cols
         assert "affected_requirement_codes" in cols
         assert "status" in cols
+        proj_cols = {c["name"] for c in inspect(engine).get_columns("projects")}
+        assert "delivery_status" in proj_cols
+        assert "handed_over_at" in proj_cols
+        assert "closure_completed_at" in proj_cols
     finally:
         engine.dispose()

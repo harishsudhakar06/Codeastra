@@ -367,6 +367,12 @@ class ProjectService:
             deliverables_verified_count=deliv_verified,
             deliverables_total=len(deliverables),
             can_access_technical_view=can_tech,
+            delivery_status=getattr(project, "delivery_status", "not_handed_over") or "not_handed_over",
+            handed_over_at=getattr(project, "handed_over_at", None),
+            closure_submitted_at=getattr(project, "closure_submitted_at", None),
+            closure_completed_at=getattr(project, "closure_completed_at", None),
+            closure_completed_by_name=getattr(project, "closure_completed_by_name", "") or "",
+            closure_notes=getattr(project, "closure_notes", "") or "",
         )
 
     @staticmethod
@@ -1979,6 +1985,11 @@ class ProjectService:
 
         db.flush()
         db.refresh(project)
+        if getattr(project, "delivery_status", None) == "completed":
+            post_summary = cls.build_delivery_summary(project)
+            if not post_summary["can_mark_completed"]:
+                project.delivery_status = "in_progress"
+                project.closure_completed_at = None
         cls._recalculate_project_state(db, project)
         cls._sync_project_brief(db, project, user)
 
@@ -2109,6 +2120,11 @@ class ProjectService:
         project.alternatives = alts
         db.flush()
         db.refresh(project)
+        if getattr(project, "delivery_status", None) == "completed":
+            post_summary = cls.build_delivery_summary(project)
+            if not post_summary["can_mark_completed"]:
+                project.delivery_status = "in_progress"
+                project.closure_completed_at = None
         cls._recalculate_project_state(db, project)
         cls._sync_project_brief(db, project, user)
         cls._log_activity(
@@ -2561,6 +2577,11 @@ class ProjectService:
         db.delete(req)
         db.flush()
         db.refresh(project)
+        if getattr(project, "delivery_status", None) == "completed":
+            post_summary = cls.build_delivery_summary(project)
+            if not post_summary["can_mark_completed"]:
+                project.delivery_status = "in_progress"
+                project.closure_completed_at = None
         cls._recalculate_project_state(db, project)
         cls._sync_project_brief(
             db,
@@ -2658,6 +2679,11 @@ class ProjectService:
         db.add(deliv)
         db.flush()
         db.refresh(project)
+        if getattr(project, "delivery_status", None) == "completed":
+            post_summary = cls.build_delivery_summary(project)
+            if not post_summary["can_mark_completed"]:
+                project.delivery_status = "in_progress"
+                project.closure_completed_at = None
         cls._recalculate_project_state(db, project)
         cls._sync_project_brief(db, project, user)
         cls._log_activity(
@@ -2734,6 +2760,11 @@ class ProjectService:
 
         db.flush()
         db.refresh(project)
+        if getattr(project, "delivery_status", None) == "completed":
+            post_summary = cls.build_delivery_summary(project)
+            if not post_summary["can_mark_completed"]:
+                project.delivery_status = "in_progress"
+                project.closure_completed_at = None
         cls._recalculate_project_state(db, project)
         cls._sync_project_brief(db, project, user)
         cls._log_activity(
@@ -2783,6 +2814,11 @@ class ProjectService:
 
         db.flush()
         db.refresh(project)
+        if getattr(project, "delivery_status", None) == "completed":
+            post_summary = cls.build_delivery_summary(project)
+            if not post_summary["can_mark_completed"]:
+                project.delivery_status = "in_progress"
+                project.closure_completed_at = None
         cls._recalculate_project_state(db, project)
         cls._sync_project_brief(db, project, user)
         cls._log_activity(
@@ -3128,6 +3164,11 @@ class ProjectService:
         db.delete(deliv)
         db.flush()
         db.refresh(project)
+        if getattr(project, "delivery_status", None) == "completed":
+            post_summary = cls.build_delivery_summary(project)
+            if not post_summary["can_mark_completed"]:
+                project.delivery_status = "in_progress"
+                project.closure_completed_at = None
         cls._recalculate_project_state(db, project)
         cls._sync_project_brief(
             db,
@@ -4261,6 +4302,11 @@ class ProjectService:
 
         db.flush()
         db.refresh(project)
+        if getattr(project, "delivery_status", None) == "completed":
+            post_summary = cls.build_delivery_summary(project)
+            if not post_summary["can_mark_completed"]:
+                project.delivery_status = "in_progress"
+                project.closure_completed_at = None
         cls._recalculate_project_state(db, project)
         project.version = int(getattr(project, "version", 1) or 1) + 1
         brief = cls._sync_project_brief(
@@ -4275,6 +4321,9 @@ class ProjectService:
         brief.approved_by_name = user.full_name
         brief.approved_project_version = project.version
         project.brief_reviewed = True
+        if getattr(project, "delivery_status", None) == "completed":
+            project.delivery_status = "in_progress"
+            project.closure_completed_at = None
 
         cls._log_activity(
             db,
@@ -4286,3 +4335,212 @@ class ProjectService:
         db.commit()
         db.refresh(cr)
         return cr
+
+    @classmethod
+    def build_delivery_summary(cls, project: Project) -> dict:
+        reqs = list(project.requirements or [])
+        deliverables = list(project.deliverables or [])
+        questions = list(project.clarifications or [])
+        impact_flags = list(project.impact_flags or [])
+        links = list(project.links or [])
+        change_reqs = list(getattr(project, "change_requests", None) or [])
+        brief = project.brief
+
+        active_deliverables = [
+            d
+            for d in deliverables
+            if getattr(d, "approval_status", "proposed") not in {"rejected", "deferred"}
+        ]
+        completed_deliverables = [
+            d
+            for d in active_deliverables
+            if bool(d.is_completed) or getattr(d, "approval_status", "") in {"implemented", "verified"}
+        ]
+        verified_deliverables = [
+            d for d in active_deliverables if getattr(d, "approval_status", "") == "verified"
+        ]
+        outstanding_deliverables = [
+            d for d in active_deliverables if d not in completed_deliverables
+        ]
+        outstanding_reqs = [
+            r for r in reqs if r.status in {"conflicting", "missing", "ambiguous", "unresolved"}
+        ]
+        critical_conflicts = [r for r in reqs if r.status == "conflicting"]
+        open_impacts = [f for f in impact_flags if f.status == "open"]
+        pending_qs = [q for q in questions if q.status in {"pending", "unresolved"}]
+        pending_crs = [c for c in change_reqs if c.status == "pending"]
+        is_scope_approved = bool(brief and brief.approved_at)
+
+        blocking_reasons: list[str] = []
+        if not is_scope_approved:
+            blocking_reasons.append("Customer scope approval in Stage 5 is required before project completion.")
+        if not active_deliverables:
+            blocking_reasons.append("At least one active deliverable is required.")
+        elif outstanding_deliverables:
+            blocking_reasons.append(
+                f"{len(outstanding_deliverables)} active deliverable(s) have not been completed or implemented."
+            )
+        if critical_conflicts:
+            blocking_reasons.append(
+                f"{len(critical_conflicts)} conflicting requirement(s) remain unresolved."
+            )
+        if open_impacts:
+            blocking_reasons.append(
+                f"{len(open_impacts)} dependency change-impact flag(s) remain open."
+            )
+        if pending_crs:
+            blocking_reasons.append(
+                f"{len(pending_crs)} scope change request(s) are still pending decision."
+            )
+
+        status_val = getattr(project, "delivery_status", "not_handed_over") or "not_handed_over"
+        can_mark_completed = len(blocking_reasons) == 0
+        return {
+            "delivery_status": status_val,
+            "is_scope_approved": is_scope_approved,
+            "approved_scope_version": brief.approved_project_version if is_scope_approved else None,
+            "brief_approved_at": brief.approved_at.isoformat() if (brief and brief.approved_at) else None,
+            "handed_over_at": (
+                project.handed_over_at.isoformat()
+                if getattr(project, "handed_over_at", None)
+                else None
+            ),
+            "closure_submitted_at": (
+                project.closure_submitted_at.isoformat()
+                if getattr(project, "closure_submitted_at", None)
+                else None
+            ),
+            "closure_completed_at": (
+                project.closure_completed_at.isoformat()
+                if getattr(project, "closure_completed_at", None)
+                else None
+            ),
+            "closure_completed_by_name": getattr(project, "closure_completed_by_name", "") or "",
+            "closure_notes": getattr(project, "closure_notes", "") or "",
+            "total_requirements_count": len(reqs),
+            "confirmed_requirements_count": sum(
+                1 for r in reqs if r.status in {"confirmed", "client_selected"}
+            ),
+            "outstanding_requirements_count": len(outstanding_reqs),
+            "critical_conflicts_count": len(critical_conflicts),
+            "active_deliverables_count": len(active_deliverables),
+            "completed_deliverables_count": len(completed_deliverables),
+            "verified_deliverables_count": len(verified_deliverables),
+            "outstanding_deliverables_count": len(outstanding_deliverables),
+            "dependency_links_count": len(links),
+            "open_impact_flags_count": len(open_impacts),
+            "pending_questions_count": len(pending_qs),
+            "pending_change_requests_count": len(pending_crs),
+            "can_mark_completed": can_mark_completed,
+            "blocking_reasons": blocking_reasons,
+        }
+
+    @classmethod
+    def handover_to_development(
+        cls,
+        db: Session,
+        project: Project,
+        user: User,
+    ) -> Project:
+        brief = project.brief
+        if not brief or not brief.approved_at:
+            raise BadRequestError(
+                "Approve the Project Brief scope in Stage 5 before handing over to Developer Workspace."
+            )
+        if not cls.is_developer_user(user, project) and getattr(project, "_my_role", "owner") != "owner":
+            raise ForbiddenError("Only the project owner or an authorized developer can perform handover.")
+
+        now = utcnow()
+        if getattr(project, "handed_over_at", None) is None:
+            project.handed_over_at = now
+        if getattr(project, "delivery_status", "not_handed_over") in {"", "not_handed_over"}:
+            project.delivery_status = "in_progress"
+        project.brief_reviewed = True
+
+        cls._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type="project_handed_over",
+            summary=(
+                f"Handed project scope v{brief.approved_project_version or project.version} "
+                f"over to Developer Workspace."
+            ),
+            details={
+                "approved_scope_version": brief.approved_project_version or project.version,
+                "handed_over_at": project.handed_over_at.isoformat(),
+            },
+        )
+        db.commit()
+        db.refresh(project)
+        return project
+
+    @classmethod
+    def update_delivery_status(
+        cls,
+        db: Session,
+        project: Project,
+        user: User,
+        status_value: str,
+        notes: str = "",
+        expected_version: int | None = None,
+    ) -> Project:
+        if not cls.is_developer_user(user, project):
+            raise ForbiddenError(
+                "Only an authorized developer can update delivery status or complete project closure."
+            )
+        current_version = int(getattr(project, "version", 1) or 1)
+        if expected_version is not None and expected_version != current_version:
+            raise ConflictError(
+                f"Project was modified by another action (expected v{expected_version}, current v{current_version}). Refresh and retry.",
+                current_version=current_version,
+            )
+        summary = cls.build_delivery_summary(project)
+        if status_value == "completed" and not summary["can_mark_completed"]:
+            raise BadRequestError(
+                "Cannot mark project Completed yet: " + "; ".join(summary["blocking_reasons"])
+            )
+        if status_value == "ready_for_review":
+            if not summary["is_scope_approved"]:
+                raise BadRequestError("Approve project scope before submitting for final review.")
+            if summary["completed_deliverables_count"] == 0:
+                raise BadRequestError(
+                    "Mark at least one active deliverable as completed/implemented before submitting for final review."
+                )
+
+        now = utcnow()
+        if getattr(project, "handed_over_at", None) is None and summary["is_scope_approved"]:
+            project.handed_over_at = now
+        project.delivery_status = status_value
+        if notes is not None:
+            project.closure_notes = notes.strip()
+
+        if status_value == "ready_for_review":
+            project.closure_submitted_at = now
+            action_type = "project_submitted_for_review"
+            msg = f"Developer {user.full_name} submitted project for Final Delivery Review."
+        elif status_value == "completed":
+            if getattr(project, "closure_submitted_at", None) is None:
+                project.closure_submitted_at = now
+            project.closure_completed_at = now
+            project.closure_completed_by_name = user.full_name
+            project.status = "scoped"
+            action_type = "project_completed"
+            msg = f"Project delivery marked Completed and closed by {user.full_name}."
+        else:
+            if status_value != "completed":
+                project.closure_completed_at = None
+            action_type = "delivery_status_updated"
+            msg = f"Delivery status updated to '{status_value.replace('_', ' ')}'."
+
+        cls._log_activity(
+            db,
+            project_id=project.id,
+            actor=user,
+            action_type=action_type,
+            summary=msg,
+            details={"delivery_status": status_value, "notes": project.closure_notes},
+        )
+        db.commit()
+        db.refresh(project)
+        return project

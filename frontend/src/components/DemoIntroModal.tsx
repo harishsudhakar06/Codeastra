@@ -116,18 +116,28 @@ export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const lastSpokenChapterRef = useRef<number>(-1);
   const speakingRef = useRef<boolean>(false);
+  const closeTimerRef = useRef<number | null>(null);
 
   const [playing, setPlaying] = useState(true);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [speed, setSpeed] = useState<1 | 1.25 | 1.5>(1);
   const [narrationOn, setNarrationOn] = useState(true);
   const [voiceBlocked, setVoiceBlocked] = useState(false);
+  const [exiting, setExiting] = useState(false);
 
   const chapterIdx = Math.min(
     CHAPTERS.length - 1,
     Math.floor(elapsedSec / CHAPTER_DURATION_SEC)
   );
   const activeChapter = CHAPTERS[chapterIdx];
+  const chapterProgress = Math.min(
+    1,
+    Math.max(0, (elapsedSec - chapterIdx * CHAPTER_DURATION_SEC) / CHAPTER_DURATION_SEC)
+  );
+  const activeHighlightIdx = Math.min(
+    activeChapter.highlights.length - 1,
+    Math.floor(chapterProgress * activeChapter.highlights.length)
+  );
   const isFinished = elapsedSec >= TOTAL_DURATION_SEC - 0.15;
 
   const stopSpeech = () => {
@@ -144,14 +154,26 @@ export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
   useEffect(() => {
     if (!open) {
       stopSpeech();
+      setExiting(false);
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
       return;
     }
+    setExiting(false);
     setElapsedSec(0);
     setPlaying(true);
     setNarrationOn(true);
     setVoiceBlocked(false);
     lastSpokenChapterRef.current = -1;
-    return () => stopSpeech();
+    return () => {
+      stopSpeech();
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
   }, [open]);
 
   // Playback clock waits cleanly while active voice narration finishes a chapter
@@ -235,16 +257,32 @@ export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
 
     const W = canvas.width;
     const H = canvas.height;
-    const localProgress = Math.min(
-      1,
-      Math.max(0, (elapsedSec - chapterIdx * CHAPTER_DURATION_SEC) / CHAPTER_DURATION_SEC)
-    );
+    const localProgress = chapterProgress;
+    const pulseWave = 0.5 + 0.5 * Math.sin(elapsedSec * Math.PI * 2.4);
 
-    // Background gradient
+    // Background gradient (Dark Navy to Primary Brand Purple)
     const bg = ctx.createLinearGradient(0, 0, W, H);
-    bg.addColorStop(0, "#0f172a");
-    bg.addColorStop(1, "#14532d");
+    bg.addColorStop(0, "#252044");
+    bg.addColorStop(1, "#5525a8");
     ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Sweeping spotlight glow behind the active highlight card
+    const cardY = 108;
+    const cardW = 212;
+    const gap = 18;
+    const spotlightCenterX = 28 + activeHighlightIdx * (cardW + gap) + cardW / 2;
+    const spotGrad = ctx.createRadialGradient(
+      spotlightCenterX,
+      cardY + 66,
+      12,
+      spotlightCenterX,
+      cardY + 66,
+      180
+    );
+    spotGrad.addColorStop(0, `rgba(7, 155, 87, ${playing ? 0.3 + pulseWave * 0.08 : 0.16})`);
+    spotGrad.addColorStop(1, "rgba(85, 37, 168, 0)");
+    ctx.fillStyle = spotGrad;
     ctx.fillRect(0, 0, W, H);
 
     // Subtle grid lines
@@ -266,54 +304,93 @@ export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
     // Header badge inside video frame
     ctx.fillStyle = "rgba(240, 253, 244, 0.14)";
     ctx.beginPath();
-    ctx.roundRect(28, 22, 165, 28, 14);
+    ctx.roundRect(28, 22, 185, 28, 14);
     ctx.fill();
     ctx.fillStyle = "#86efac";
     ctx.font = "bold 12px system-ui, -apple-system, sans-serif";
     ctx.fillText(`CLARITYFLOW · ${activeChapter.badge.toUpperCase()}`, 42, 40);
 
+    // Live playing badge / pulsing dot in center-top
+    if (playing) {
+      ctx.fillStyle = "rgba(34, 197, 94, 0.22)";
+      ctx.beginPath();
+      ctx.roundRect(226, 22, 146, 28, 14);
+      ctx.fill();
+      ctx.fillStyle = "#4ade80";
+      ctx.beginPath();
+      ctx.arc(242, 36, 4 + pulseWave * 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#bbf7d0";
+      ctx.font = "bold 11px system-ui, -apple-system, sans-serif";
+      ctx.fillText(`HIGHLIGHT ${activeHighlightIdx + 1}/3 LIVE`, 254, 40);
+    }
+
     // Right timer chip inside video frame
     const totalPct = Math.round((elapsedSec / TOTAL_DURATION_SEC) * 100);
     ctx.fillStyle = "rgba(255,255,255,0.12)";
     ctx.beginPath();
-    ctx.roundRect(W - 142, 22, 114, 28, 14);
+    ctx.roundRect(W - 148, 22, 120, 28, 14);
     ctx.fill();
     ctx.fillStyle = "#e2e8f0";
     ctx.font = "600 12px system-ui, -apple-system, sans-serif";
-    ctx.fillText(`Scene ${activeChapter.id} of ${CHAPTERS.length} · ${totalPct}%`, W - 130, 40);
+    ctx.fillText(`Scene ${activeChapter.id} of ${CHAPTERS.length} · ${totalPct}%`, W - 136, 40);
 
     // Main title
     ctx.fillStyle = "#ffffff";
     ctx.font = "bold 25px system-ui, -apple-system, sans-serif";
     ctx.fillText(activeChapter.title, 28, 84);
 
-    // Animated step nodes card mockup
-    const cardY = 108;
-    const cardW = 212;
-    const gap = 18;
+    // Animated step nodes card mockup with synchronized live playing highlight
     activeChapter.highlights.forEach((item, i) => {
       const cardX = 28 + i * (cardW + gap);
-      const slideOffset = Math.max(0, 1 - Math.min(1, localProgress * 2.4 - i * 0.25)) * 16;
-      const alpha = Math.min(1, Math.max(0.15, localProgress * 2.6 - i * 0.22));
+      const isHighlighted = i === activeHighlightIdx;
+      const slideOffset =
+        Math.max(0, 1 - Math.min(1, localProgress * 2.4 - i * 0.25)) * 16 -
+        (isHighlighted && playing ? 4 + pulseWave * 2 : 0);
+      const alpha = isHighlighted ? 1 : Math.min(0.88, Math.max(0.25, localProgress * 2.6 - i * 0.22));
 
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = i === 1 ? "rgba(22, 101, 52, 0.92)" : "rgba(255, 255, 255, 0.96)";
+      if (isHighlighted) {
+        ctx.shadowColor = "rgba(7, 155, 87, 0.58)";
+        ctx.shadowBlur = 18 + pulseWave * 8;
+      }
+      ctx.fillStyle = isHighlighted ? "#079b57" : "rgba(255, 255, 255, 0.96)";
       ctx.beginPath();
       ctx.roundRect(cardX, cardY + slideOffset, cardW, 134, 12);
       ctx.fill();
 
+      // Active highlight glowing ring border
+      if (isHighlighted) {
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = "#9ae6bd";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.roundRect(cardX, cardY + slideOffset, cardW, 134, 12);
+        ctx.stroke();
+
+        // "ACTIVE" tag on top-right of highlighted card
+        ctx.fillStyle = "#e7f8ef";
+        ctx.beginPath();
+        ctx.roundRect(cardX + cardW - 64, cardY + slideOffset + 14, 50, 20, 10);
+        ctx.fill();
+        ctx.fillStyle = "#067d46";
+        ctx.font = "bold 10px system-ui, -apple-system, sans-serif";
+        ctx.fillText("ACTIVE", cardX + cardW - 55, cardY + slideOffset + 27);
+      }
+
       // Number circle
-      ctx.fillStyle = i === 1 ? "#86efac" : "#15803d";
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = isHighlighted ? "#ffffff" : "#5525a8";
       ctx.beginPath();
       ctx.arc(cardX + 26, cardY + slideOffset + 28, 13, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = i === 1 ? "#14532d" : "#ffffff";
+      ctx.fillStyle = isHighlighted ? "#079b57" : "#ffffff";
       ctx.font = "bold 12px system-ui, -apple-system, sans-serif";
       ctx.fillText(String(i + 1), cardX + 22, cardY + slideOffset + 32);
 
       // Highlight label
-      ctx.fillStyle = i === 1 ? "#ffffff" : "#111827";
+      ctx.fillStyle = isHighlighted ? "#ffffff" : "#252044";
       ctx.font = "bold 15px system-ui, -apple-system, sans-serif";
       const words = item.split(" ");
       let line1 = "";
@@ -330,17 +407,20 @@ export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
         ctx.fillText(line2, cardX + 16, cardY + slideOffset + 86);
       }
 
-      // Animated status bar inside card
-      ctx.fillStyle = i === 1 ? "rgba(255,255,255,0.22)" : "#dcfce7";
+      // Animated segment progress bar inside each card
+      const segmentStart = i / activeChapter.highlights.length;
+      const segmentSpan = 1 / activeChapter.highlights.length;
+      const cardFill = Math.min(1, Math.max(0.08, (localProgress - segmentStart) / segmentSpan));
+      ctx.fillStyle = isHighlighted ? "rgba(255,255,255,0.25)" : "#dcfce7";
       ctx.beginPath();
       ctx.roundRect(cardX + 16, cardY + slideOffset + 104, cardW - 32, 10, 5);
       ctx.fill();
-      ctx.fillStyle = i === 1 ? "#86efac" : "#15803d";
+      ctx.fillStyle = isHighlighted ? "#86efac" : "#15803d";
       ctx.beginPath();
       ctx.roundRect(
         cardX + 16,
         cardY + slideOffset + 104,
-        Math.max(18, (cardW - 32) * Math.min(1, localProgress + 0.2)),
+        Math.max(18, (cardW - 32) * (i < activeHighlightIdx ? 1 : cardFill)),
         10,
         5
       );
@@ -349,7 +429,7 @@ export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
 
       // Connector arrow between cards
       if (i < 2) {
-        ctx.fillStyle = "#86efac";
+        ctx.fillStyle = i < activeHighlightIdx ? "#4ade80" : "rgba(134, 239, 172, 0.55)";
         ctx.font = "bold 18px system-ui, sans-serif";
         ctx.fillText("→", cardX + cardW + 2, cardY + 72);
       }
@@ -364,24 +444,35 @@ export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
     stages.forEach((st, idx) => {
       const px = 28 + idx * (pillW + 10);
       const active = idx === activeStageIdx;
+      ctx.save();
+      if (active) {
+        ctx.shadowColor = "rgba(74, 222, 128, 0.5)";
+        ctx.shadowBlur = 12;
+      }
       ctx.fillStyle = active ? "#22c55e" : idx < activeStageIdx ? "rgba(34,197,94,0.3)" : "rgba(255,255,255,0.1)";
       ctx.beginPath();
       ctx.roundRect(px, barY, pillW, 30, 8);
       ctx.fill();
+      ctx.shadowBlur = 0;
       ctx.fillStyle = active ? "#052e16" : "#f8fafc";
       ctx.font = active ? "bold 12px system-ui, sans-serif" : "600 12px system-ui, sans-serif";
       ctx.fillText(st, px + 14, barY + 19);
+      ctx.restore();
     });
 
-    // Caption bar in canvas
-    ctx.fillStyle = "rgba(0,0,0,0.4)";
+    // Caption bar with live karaoke-style sweep underline in canvas
+    ctx.fillStyle = "rgba(0,0,0,0.46)";
     ctx.beginPath();
     ctx.roundRect(28, H - 36, W - 56, 26, 6);
+    ctx.fill();
+    ctx.fillStyle = "rgba(34, 197, 94, 0.25)";
+    ctx.beginPath();
+    ctx.roundRect(28, H - 36, Math.max(12, (W - 56) * localProgress), 26, 6);
     ctx.fill();
     ctx.fillStyle = "#dcfce7";
     ctx.font = "500 12px system-ui, -apple-system, sans-serif";
     ctx.fillText(activeChapter.caption.slice(0, 96) + (activeChapter.caption.length > 96 ? "..." : ""), 38, H - 19);
-  }, [open, elapsedSec, chapterIdx, activeChapter]);
+  }, [open, elapsedSec, chapterIdx, activeChapter, chapterProgress, activeHighlightIdx, playing]);
 
   if (!open) return null;
 
@@ -393,9 +484,14 @@ export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
   };
 
   const handleCloseSkip = () => {
+    if (exiting) return;
     stopSpeech();
     setPlaying(false);
-    onClose();
+    setExiting(true);
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      onClose();
+    }, 230);
   };
 
   return (
@@ -403,6 +499,7 @@ export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="demo-intro-video-title"
+      className={`intro-modal-backdrop ${exiting ? "exiting" : ""}`}
       style={{
         position: "fixed",
         inset: 0,
@@ -417,7 +514,7 @@ export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
       }}
     >
       <div
-        className="card"
+        className={`card intro-modal-card ${exiting ? "exiting" : ""}`}
         style={{
           width: "100%",
           maxWidth: 820,
@@ -450,16 +547,20 @@ export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
+              className="btn btn-sm btn-skip-intro"
+              disabled={exiting}
               onClick={handleCloseSkip}
             >
-              <SkipForward size={14} />
-              <span>Skip Introduction</span>
+              <span className="skip-icon-anim">
+                <SkipForward size={14} />
+              </span>
+              <span>{exiting ? "Skipping..." : "Skip Introduction"}</span>
             </button>
             <button
               type="button"
               className="btn btn-ghost btn-sm"
               aria-label="Close introduction"
+              disabled={exiting}
               onClick={handleCloseSkip}
             >
               <X size={16} />
@@ -596,8 +697,18 @@ export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
           <div>
             <strong>{activeChapter.title}:</strong> {activeChapter.caption}
           </div>
-          <div style={{ marginTop: 4, fontSize: "0.8rem", color: "var(--text-secondary)" }}>
-            <strong>Highlights:</strong> {activeChapter.highlights.join(" · ")}
+          <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--text-secondary)" }}>
+              Live Highlights:
+            </span>
+            {activeChapter.highlights.map((hl, idx) => (
+              <span
+                key={hl}
+                className={`intro-highlight-chip ${idx === activeHighlightIdx ? "active" : ""}`}
+              >
+                <span>{idx + 1}. {hl}</span>
+              </span>
+            ))}
           </div>
           {voiceBlocked && (
             <div style={{ marginTop: 6 }}>
@@ -653,11 +764,14 @@ export function DemoIntroModal({ open, onClose }: DemoIntroModalProps) {
           </span>
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-primary btn-skip-intro"
+            disabled={exiting}
             onClick={handleCloseSkip}
           >
-            <span>{isFinished ? "Start Using ClarityFlow" : "Enter ClarityFlow Workspace"}</span>
-            <ArrowRight size={15} />
+            <span>{exiting ? "Entering Workspace..." : isFinished ? "Start Using ClarityFlow" : "Enter ClarityFlow Workspace"}</span>
+            <span className="skip-icon-anim">
+              <ArrowRight size={15} />
+            </span>
           </button>
         </div>
       </div>

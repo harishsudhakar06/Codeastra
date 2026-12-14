@@ -536,6 +536,12 @@ class ProjectSummaryResponse(BaseModel):
     deliverables_verified_count: int = 0
     deliverables_total: int = 0
     can_access_technical_view: bool = False
+    delivery_status: str = "not_handed_over"
+    handed_over_at: datetime | None = None
+    closure_submitted_at: datetime | None = None
+    closure_completed_at: datetime | None = None
+    closure_completed_by_name: str = ""
+    closure_notes: str = ""
 
     model_config = {"from_attributes": True}
 
@@ -795,6 +801,7 @@ class ProjectDetailResponse(ProjectSummaryResponse):
     traceability_matrix: list[TraceabilityRowOut] = []
     decision_register: DecisionRegisterOut | None = None
     brief_validation: dict[str, Any] | None = None
+    delivery_summary: dict[str, Any] | None = None
 
 
 class AnalysisRunResponse(BaseModel):
@@ -994,3 +1001,9 @@ class DashboardResponse(BaseModel):
     recent_activity: list[ActivityLogResponse]
     notifications: list[NotificationResponse]
     unread_notifications: int
+
+
+class DeliveryStatusUpdateRequest(BaseModel):
+    status: Literal["in_progress", "ready_for_review", "completed", "on_hold"]
+    notes: str = Field(default="", max_length=2000)
+    expected_version: int | None = None

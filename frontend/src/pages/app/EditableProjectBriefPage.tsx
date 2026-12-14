@@ -141,6 +141,8 @@ export function EditableProjectBriefPage() {
   const [exporting, setExporting] = useState(false);
   const [approving, setApproving] = useState(false);
   const [showApprovalConfirm, setShowApprovalConfirm] = useState(false);
+  const [showHandoverConfirm, setShowHandoverConfirm] = useState(false);
+  const [handingOver, setHandingOver] = useState(false);
   const [handoverAfterApprove, setHandoverAfterApprove] = useState(false);
   const [ackUnresolved, setAckUnresolved] = useState(false);
   const [approvalNotes, setApprovalNotes] = useState("");
@@ -349,9 +351,8 @@ export function EditableProjectBriefPage() {
     );
   }
 
-  const isTechMode = Boolean(
-    isDeveloperAuthorized && (technicalView || project.my_role === "developer")
-  );
+  // Keep Stage 5 strictly Customer-focused; Developer Mode opens in its own separate Developer Workspace route
+  const isTechMode = false;
   const isOwner = (project.my_role || "owner") === "owner";
   const activeSection = BRIEF_SECTIONS[activeIndex];
   const isSectionEdited = (key: string) => (form[key] ?? "") !== (baselineForm[key] ?? "");
@@ -703,60 +704,9 @@ export function EditableProjectBriefPage() {
               ? `Last saved ${new Date(lastSavedAt).toLocaleDateString()}`
               : "Structured brief saved"}
           </p>
-
-          {isScopeApproved && project.brief && (
-            <div style={{ marginTop: 6 }}>
-              <div
-                role="button"
-                tabIndex={0}
-                className="handover-tooltip"
-                aria-label="Hand Over to Development"
-                onClick={() => {
-                  if (isDeveloperAuthorized || project.can_access_technical_view || isDemoAccount) {
-                    setTechnicalView(true, Boolean(project.can_access_technical_view));
-                    navigate(`/app/projects/${project.id}/developer-workspace`);
-                  } else {
-                    navigate(`/app/projects/${project.id}/members`);
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    if (isDeveloperAuthorized || project.can_access_technical_view || isDemoAccount) {
-                      setTechnicalView(true, Boolean(project.can_access_technical_view));
-                      navigate(`/app/projects/${project.id}/developer-workspace`);
-                    } else {
-                      navigate(`/app/projects/${project.id}/members`);
-                    }
-                  }
-                }}
-              >
-                <GitBranch size={16} style={{ color: "var(--accent)", flexShrink: 0 }} />
-                <span style={{ fontSize: "0.88rem", fontWeight: 600 }}>
-                  {isDeveloperAuthorized || project.can_access_technical_view || isDemoAccount
-                    ? "Stage 5 complete — Hand over to development (click to switch to Developer Mode)"
-                    : "Stage 5 complete — Invite a developer to hand over"}
-                </span>
-                <ArrowRight size={15} style={{ color: "var(--accent)", flexShrink: 0 }} />
-              </div>
-            </div>
-          )}
         </div>
 
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {isOwner && !isScopeApproved && project.brief && (
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => {
-                setHandoverAfterApprove(false);
-                setShowApprovalConfirm(true);
-              }}
-            >
-              <ShieldCheck size={15} />
-              <span>Approve Project Scope</span>
-            </button>
-          )}
+        <div className="action-bar-wrap">
           <button
             type="button"
             className={`btn ${isScopeApproved ? "btn-primary" : "btn-secondary"} btn-sm`}
@@ -783,6 +733,10 @@ export function EditableProjectBriefPage() {
             <FileDown size={14} />
             <span>{t("briefDownloadMd")}</span>
           </button>
+          <Link to={`/app/projects/${project.id}/analysis`} className="btn btn-secondary btn-sm">
+            <FileEdit size={14} />
+            <span>Edit Requirements</span>
+          </Link>
         </div>
       </div>
 
@@ -795,6 +749,262 @@ export function EditableProjectBriefPage() {
 
       {error && <div className="alert alert-error">{error}</div>}
       {message && <div className="alert alert-success">{message}</div>}
+
+      {/* Top Scope Approval & Hand Over to Development Bar (Prominent Primary Next-Step Actions) */}
+      <div
+        className="card"
+        style={{
+          marginBottom: 18,
+          background: isScopeApproved ? "var(--accent-soft)" : "var(--bg-surface)",
+          border: isScopeApproved ? "2px solid var(--accent)" : "1px solid var(--border-strong)",
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 14,
+        }}
+      >
+        <div style={{ flex: "1 1 300px", minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+            <span className={`badge ${isScopeApproved ? "badge-confirmed" : "badge-ambiguous"}`}>
+              {isScopeApproved ? "Ready for Handover" : "Action Needed Before Handover"}
+            </span>
+            <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+              {confirmedReqs.length} confirmed requirement(s) · {openQuestions.length} open question(s)
+            </span>
+          </div>
+          <h2 style={{ margin: 0, fontSize: "1.06rem", fontWeight: 700 }}>
+            {isScopeApproved
+              ? "Approved Scope Ready for Developer Handover"
+              : "Approve Project Scope & Hand Over to Development"}
+          </h2>
+          <p style={{ margin: "4px 0 0", fontSize: "0.86rem", color: "var(--text-secondary)", lineHeight: 1.45 }}>
+            {isScopeApproved
+              ? isDeveloperAuthorized || project.can_access_technical_view || isDemoAccount
+                ? "The approved project scope will be transferred to the Developer Workspace with technical IDs, dependency links, acceptance criteria, and snapshot history."
+                : "Scope approved. Invite a developer or technical stakeholder to transfer this baseline to the Developer Workspace."
+              : "Review the summary below and approve the project scope first. Hand Over to Development stays locked until owner approval is completed."}
+          </p>
+        </div>
+
+        <div className="action-bar-wrap">
+          {isOwner && !isScopeApproved && project.brief && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setHandoverAfterApprove(false);
+                setShowApprovalConfirm((prev) => !prev);
+              }}
+            >
+              <ShieldCheck size={16} />
+              <span>Approve Project Scope</span>
+            </button>
+          )}
+
+          {isDeveloperAuthorized || project.can_access_technical_view || isDemoAccount ? (
+            <button
+              type="button"
+              className={`btn ${isScopeApproved ? "btn-primary" : "btn-secondary"}`}
+              disabled={!isScopeApproved || !project.brief || handingOver}
+              title={
+                !isScopeApproved
+                  ? "Approve Project Scope first to enable Hand Over to Development."
+                  : "Validate and transfer approved project scope to the separate Developer Workspace"
+              }
+              onClick={() => {
+                setShowHandoverConfirm((prev) => !prev);
+              }}
+            >
+              <GitBranch size={16} />
+              <span>{handingOver ? "Handing Over..." : "Hand Over to Development"}</span>
+              <ArrowRight size={15} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={`btn ${isScopeApproved ? "btn-primary" : "btn-secondary"}`}
+              disabled={!isScopeApproved || !project.brief}
+              title={
+                !isScopeApproved
+                  ? "Approve Project Scope first before inviting a developer to hand over."
+                  : "Invite a developer to open the Developer Workspace"
+              }
+              onClick={() => navigate(`/app/projects/${project.id}/members`)}
+            >
+              <GitBranch size={16} />
+              <span>{isScopeApproved ? "Invite Developer to Hand Over" : "Hand Over to Development"}</span>
+              <ArrowRight size={15} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Customer-Facing Delivery Closure Status Strip (when handed over / completed) */}
+      {isScopeApproved && project.delivery_status && project.delivery_status !== "not_handed_over" && (
+        <div
+          className="card card-compact"
+          style={{
+            marginBottom: 16,
+            borderLeft: project.delivery_status === "completed" ? "4px solid var(--action)" : "4px solid var(--accent)",
+            display: "flex",
+            flexWrap: "wrap",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 10,
+          }}
+        >
+          <div>
+            <span className={`badge ${project.delivery_status === "completed" ? "badge-confirmed" : "badge-client_selected"}`} style={{ marginRight: 8 }}>
+              Delivery: {project.delivery_status.replace(/_/g, " ")}
+            </span>
+            <span style={{ fontSize: "0.86rem", color: "var(--text-secondary)" }}>
+              {project.delivery_status === "completed"
+                ? `Completed${project.closure_completed_at ? ` on ${new Date(project.closure_completed_at).toLocaleDateString()}` : ""} (${project.deliverables_completed}/${project.deliverables_total} deliverables finished).`
+                : `Handed over to Development (${project.deliverables_completed}/${project.deliverables_total} deliverables complete).`}
+            </span>
+          </div>
+          {(isDeveloperAuthorized || project.can_access_technical_view || isDemoAccount) && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setTechnicalView(true, Boolean(project.can_access_technical_view));
+                navigate(`/app/projects/${project.id}/developer-workspace?tab=completion`);
+              }}
+            >
+              Open Delivery Summary
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Handover Confirmation Card -> Validates Approved Scope & Navigates to Separate Developer Workspace */}
+      {showHandoverConfirm && isScopeApproved && project.brief && (
+        <div
+          className="card"
+          style={{
+            marginBottom: 18,
+            border: "2px solid var(--action)",
+            background: "var(--action-soft)",
+          }}
+        >
+          <h2 style={{ margin: "0 0 8px", fontSize: "1.1rem", fontWeight: 700, color: "var(--action)" }}>
+            Confirm Handover to Developer Workspace
+          </h2>
+          <p style={{ margin: "0 0 12px", fontSize: "0.9rem", color: "var(--text-primary)" }}>
+            This validates that <strong>{project.title}</strong> has an approved baseline (<strong>Scope v{project.approved_scope_version ?? project.brief.approved_project_version ?? 1}</strong>) and opens the dedicated Developer Workspace with{" "}
+            <strong>{confirmedReqs.length}</strong> confirmed requirements, <strong>{deliverables.length}</strong> deliverables, and <strong>{linksCount}</strong> dependency links.
+          </p>
+          <div className="action-bar-wrap">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={handingOver}
+              onClick={async () => {
+                setHandingOver(true);
+                setError("");
+                try {
+                  await api.handoverProject(project.id);
+                  await refreshWorkspace({ silent: true });
+                  setTechnicalView(true, true);
+                  setShowHandoverConfirm(false);
+                  navigate(`/app/projects/${project.id}/developer-workspace?handover=confirmed`);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Failed to complete developer handover.");
+                } finally {
+                  setHandingOver(false);
+                }
+              }}
+            >
+              <GitBranch size={16} />
+              <span>{handingOver ? "Opening Developer Workspace..." : "Confirm & Open Developer Workspace"}</span>
+              <ArrowRight size={15} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={handingOver}
+              onClick={() => setShowHandoverConfirm(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Top Inline Approval Confirmation Panel (opens immediately beneath header bar — zero scrolling) */}
+      {showApprovalConfirm && isOwner && !isScopeApproved && (
+        <form
+          onSubmit={handleApproveScope}
+          className="card"
+          style={{
+            marginBottom: 18,
+            border: "2px solid var(--accent)",
+            background: "var(--accent-soft)",
+          }}
+        >
+          <h2 style={{ margin: "0 0 8px", fontSize: "1.1rem", fontWeight: 700 }}>
+            Confirm &amp; Approve Project Scope
+          </h2>
+          <p style={{ margin: "0 0 12px", fontSize: "0.9rem", color: "var(--text-secondary)" }}>
+            You are approving <strong>{confirmedReqs.length}</strong> confirmed requirement(s) in{" "}
+            <strong>{project.title}</strong> (Project v{project.version ?? 1}, Brief v{project.brief?.version ?? 1}).
+            If you edit any requirement later, approval automatically resets so nothing goes out of sync.
+          </p>
+
+          {(openQuestions.length > 0 || openConflictsOrMissing.length > 0) && (
+            <div className="alert alert-warning" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8, marginBottom: 12 }}>
+              <strong>
+                Open items remain ({openQuestions.length} unanswered/deferred question(s), {openConflictsOrMissing.length} conflict/missing requirement(s))
+              </strong>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.86rem", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={ackUnresolved}
+                  onChange={(e) => setAckUnresolved(e.target.checked)}
+                />
+                <span>
+                  I acknowledge these remaining open questions/items and approve the confirmed scope baseline anyway.
+                </span>
+              </label>
+            </div>
+          )}
+
+          <div className="field">
+            <label htmlFor="approval-notes">Optional Sign-off Note</label>
+            <input
+              id="approval-notes"
+              className="input"
+              placeholder="e.g. Ready for Phase 1 kickoff"
+              value={approvalNotes}
+              onChange={(e) => setApprovalNotes(e.target.value)}
+            />
+          </div>
+
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={approving || ((openQuestions.length > 0 || openConflictsOrMissing.length > 0) && !ackUnresolved)}
+            >
+              <ShieldCheck size={16} />
+              <span>{approving ? "Approving..." : "Confirm Scope Approval"}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                setShowApprovalConfirm(false);
+                setHandoverAfterApprove(false);
+              }}
+              disabled={approving}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Clear 3-State Lifecycle Progression Banner */}
       <div
@@ -1719,80 +1929,7 @@ export function EditableProjectBriefPage() {
         </div>
       )}
 
-      {/* Explicit Approval Dialog Panel when Approve Scope clicked */}
-      {showApprovalConfirm && isOwner && (
-        <form
-          onSubmit={handleApproveScope}
-          className="card"
-          style={{
-            marginTop: 18,
-            border: "2px solid var(--accent)",
-            background: "var(--accent-soft)",
-          }}
-        >
-          <h2 style={{ margin: "0 0 8px", fontSize: "1.1rem", fontWeight: 700 }}>
-            Confirm & Approve Project Scope
-          </h2>
-          <p style={{ margin: "0 0 12px", fontSize: "0.9rem", color: "var(--text-secondary)" }}>
-            You are approving <strong>{confirmedReqs.length}</strong> confirmed requirement(s) in{" "}
-            <strong>{project.title}</strong> (Project v{project.version ?? 1}, Brief v{project.brief?.version ?? 1}).
-            If you edit any requirement later, approval automatically resets so nothing goes out of sync.
-          </p>
-
-          {(openQuestions.length > 0 || openConflictsOrMissing.length > 0) && (
-            <div className="alert alert-warning" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8, marginBottom: 12 }}>
-              <strong>
-                Open items remain ({openQuestions.length} unanswered/deferred question(s), {openConflictsOrMissing.length} conflict/missing requirement(s))
-              </strong>
-              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.86rem", cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={ackUnresolved}
-                  onChange={(e) => setAckUnresolved(e.target.checked)}
-                />
-                <span>
-                  I acknowledge these remaining open questions/items and approve the confirmed scope baseline anyway.
-                </span>
-              </label>
-            </div>
-          )}
-
-          <div className="field">
-            <label htmlFor="approval-notes">Optional Sign-off Note</label>
-            <input
-              id="approval-notes"
-              className="input"
-              placeholder="e.g. Ready for Phase 1 kickoff"
-              value={approvalNotes}
-              onChange={(e) => setApprovalNotes(e.target.value)}
-            />
-          </div>
-
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={approving || ((openQuestions.length > 0 || openConflictsOrMissing.length > 0) && !ackUnresolved)}
-            >
-              <ShieldCheck size={16} />
-              <span>{approving ? "Approving..." : "Confirm Scope Approval"}</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => {
-                setShowApprovalConfirm(false);
-                setHandoverAfterApprove(false);
-              }}
-              disabled={approving}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* Four Prominent Final Handover Actions */}
+      {/* Quick Bottom Footer Actions */}
       <div
         className="card"
         style={{
@@ -1808,7 +1945,7 @@ export function EditableProjectBriefPage() {
               What Would You Like To Do Next?
             </h2>
             <p style={{ margin: "4px 0 0", fontSize: "0.84rem", color: "var(--text-secondary)" }}>
-              Review the brief, export the final PDF, edit requirements, or formally approve scope.
+              Review the brief sections above, export the final PDF, or edit requirements.
             </p>
           </div>
           <Link to={`/app/projects/${project.id}/clarifications`} className="btn btn-secondary btn-sm">
@@ -1817,7 +1954,7 @@ export function EditableProjectBriefPage() {
           </Link>
         </div>
 
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+        <div className="action-bar-wrap">
           <button
             type="button"
             className="btn btn-secondary"
@@ -1827,12 +1964,12 @@ export function EditableProjectBriefPage() {
             }}
           >
             <Eye size={16} />
-            <span>Review Full Project Brief</span>
+            <span>Back to Top Overview</span>
           </button>
 
           <button
             type="button"
-            className="btn btn-secondary"
+            className="btn btn-primary"
             onClick={() => void handlePdfExport()}
             disabled={exporting}
           >
@@ -1858,20 +1995,6 @@ export function EditableProjectBriefPage() {
             <FileEdit size={16} />
             <span>Edit Requirements</span>
           </button>
-
-          {isOwner && !isScopeApproved && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => {
-                setHandoverAfterApprove(false);
-                setShowApprovalConfirm(true);
-              }}
-            >
-              <ShieldCheck size={16} />
-              <span>Approve Project Scope</span>
-            </button>
-          )}
         </div>
       </div>
 

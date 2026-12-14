@@ -255,6 +255,38 @@ export interface ProjectSummary {
   deliverables_verified_count?: number;
   deliverables_total: number;
   can_access_technical_view?: boolean;
+  delivery_status?: "not_handed_over" | "in_progress" | "ready_for_review" | "completed" | "on_hold" | string;
+  handed_over_at?: string | null;
+  closure_submitted_at?: string | null;
+  closure_completed_at?: string | null;
+  closure_completed_by_name?: string;
+  closure_notes?: string;
+}
+
+export interface DeliverySummary {
+  delivery_status: "not_handed_over" | "in_progress" | "ready_for_review" | "completed" | "on_hold" | string;
+  is_scope_approved: boolean;
+  approved_scope_version?: number | null;
+  brief_approved_at?: string | null;
+  handed_over_at?: string | null;
+  closure_submitted_at?: string | null;
+  closure_completed_at?: string | null;
+  closure_completed_by_name?: string;
+  closure_notes?: string;
+  total_requirements_count: number;
+  confirmed_requirements_count: number;
+  outstanding_requirements_count: number;
+  critical_conflicts_count: number;
+  active_deliverables_count: number;
+  completed_deliverables_count: number;
+  verified_deliverables_count: number;
+  outstanding_deliverables_count: number;
+  dependency_links_count: number;
+  open_impact_flags_count: number;
+  pending_questions_count: number;
+  pending_change_requests_count: number;
+  can_mark_completed: boolean;
+  blocking_reasons: string[];
 }
 
 export interface ProjectRequestDoc {
@@ -745,6 +777,7 @@ export interface ProjectDetail extends ProjectSummary {
   change_requests?: ChangeRequestItem[];
   traceability_matrix?: TraceabilityRow[];
   decision_register?: DecisionRegisterData | null;
+  delivery_summary?: DeliverySummary | null;
 }
 
 export interface RequestDiffItem {

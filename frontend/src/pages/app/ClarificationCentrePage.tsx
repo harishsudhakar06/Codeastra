@@ -727,7 +727,7 @@ export function ClarificationCentrePage() {
             Step 4 of 5 · Clarify Questions ({project.domain})
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div className="action-bar-wrap">
           <Link to={`/app/projects/${project.id}/analysis`} className="btn btn-secondary btn-sm">
             <ChevronLeft size={14} />
             <span>Return to Review Analysis</span>
@@ -743,6 +743,10 @@ export function ClarificationCentrePage() {
               <span>Defer Optional ({optionalCount})</span>
             </button>
           )}
+          <Link to={`/app/projects/${project.id}/brief`} className="btn btn-primary btn-sm">
+            <span>Go to Project Brief</span>
+            <ChevronRight size={14} />
+          </Link>
         </div>
       </div>
 

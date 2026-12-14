@@ -647,6 +647,22 @@ export const api = {
   getTechnicalWorkspace: (projectId: string) =>
     request<Record<string, unknown>>(`/projects/${projectId}/technical-workspace`),
 
+  handoverProject: (projectId: string) =>
+    request<ProjectSummary>(`/projects/${projectId}/handover`, { method: "POST" }),
+
+  updateDeliveryStatus: (
+    projectId: string,
+    payload: {
+      status: "in_progress" | "ready_for_review" | "completed" | "on_hold";
+      notes?: string;
+      expected_version?: number;
+    }
+  ) =>
+    request<ProjectSummary>(`/projects/${projectId}/delivery-status`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   listBriefRevisions: (projectId: string) =>
     request<ProjectBriefRevision[]>(`/projects/${projectId}/brief/revisions`),
 

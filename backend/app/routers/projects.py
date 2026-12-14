@@ -14,6 +14,7 @@ from app.schemas.project import (
     ChangeRequestDecideRequest,
     ChangeRequestResponse,
     DecisionRegisterOut,
+    DeliveryStatusUpdateRequest,
     DeveloperPlanOut,
     DomainCorrectionRequest,
     ExpertDecisionRequest,
@@ -120,6 +121,7 @@ def get_project_detail(
         traceability_matrix=[TraceabilityRowOut(**row) for row in traceability],
         decision_register=DecisionRegisterOut(**register),
         brief_validation=brief_validation,
+        delivery_summary=ProjectService.build_delivery_summary(project),
     )
 
 
@@ -228,6 +230,7 @@ def get_technical_workspace(
     budget_eval = BudgetFeasibilityEngine.assess_project(db, project)
     return {
         "project": summary.model_dump(),
+        "delivery_summary": ProjectService.build_delivery_summary(project),
         "requirements_count": len(project.requirements or []),
         "metrics_breakdown": summary.metrics_breakdown,
         "budget_parameters": budget_eval.get("parameters_used", {}),
@@ -235,6 +238,36 @@ def get_technical_workspace(
         "impact_flags_open": sum(1 for f in (project.impact_flags or []) if f.status == "open"),
         "requirement_versions_count": len(project.requirement_versions or []),
     }
+
+
+@router.post("/{project_id}/handover", response_model=ProjectSummaryResponse)
+def handover_project_to_development(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectSummaryResponse:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    updated = ProjectService.handover_to_development(db, project, current_user)
+    return ProjectService.to_summary(updated, current_user)
+
+
+@router.post("/{project_id}/delivery-status", response_model=ProjectSummaryResponse)
+def update_project_delivery_status(
+    project_id: str,
+    payload: DeliveryStatusUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectSummaryResponse:
+    project = ProjectService.get_project_with_access(db, project_id, current_user)
+    updated = ProjectService.update_delivery_status(
+        db,
+        project,
+        current_user,
+        payload.status,
+        notes=payload.notes,
+        expected_version=payload.expected_version,
+    )
+    return ProjectService.to_summary(updated, current_user)
 
 
 @router.patch("/{project_id}", response_model=ProjectSummaryResponse)

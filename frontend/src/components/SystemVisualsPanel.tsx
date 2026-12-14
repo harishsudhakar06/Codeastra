@@ -507,9 +507,9 @@ function ModuleWireframeSvg({ mod }: { mod: GeneratedSketchModule }) {
         display: "block",
       }}
     >
-      <rect x="0" y="0" width="300" height="20" fill={mod.isConceptualOnly ? "#92400e" : "#14532d"} />
-      <circle cx="12" cy="10" r="3" fill="#86efac" />
-      <circle cx="22" cy="10" r="3" fill="#bbf7d0" />
+      <rect x="0" y="0" width="300" height="20" fill={mod.isConceptualOnly ? "#92400e" : "#5525a8"} />
+      <circle cx="12" cy="10" r="3" fill="#eee6ff" />
+      <circle cx="22" cy="10" r="3" fill="#079b57" />
       <text x="34" y="13" fontSize="8" fill="#ffffff" fontWeight="bold" fontFamily="sans-serif">
         {shortTitle}
       </text>
@@ -517,21 +517,21 @@ function ModuleWireframeSvg({ mod }: { mod: GeneratedSketchModule }) {
       {mod.visualKind === "registration_form" && (
         <g>
           <rect x="14" y="28" width="176" height="108" rx="6" fill="#ffffff" stroke="#d1d5db" />
-          <text x="24" y="42" fontSize="7.5" fill="#111827" fontWeight="bold" fontFamily="sans-serif">
+          <text x="24" y="42" fontSize="7.5" fill="#252044" fontWeight="bold" fontFamily="sans-serif">
             {in0}
           </text>
-          <rect x="24" y="48" width="154" height="14" rx="3" fill="#f0fdf4" stroke="#86efac" />
-          <rect x="24" y="68" width="154" height="14" rx="3" fill="#f0fdf4" stroke="#86efac" />
+          <rect x="24" y="48" width="154" height="14" rx="3" fill="#eee6ff" stroke="#dccbff" />
+          <rect x="24" y="68" width="154" height="14" rx="3" fill="#eee6ff" stroke="#dccbff" />
           <rect x="24" y="88" width="90" height="14" rx="3" fill="#f9fafb" stroke="#d1d5db" />
-          <rect x="24" y="110" width="84" height="18" rx="4" fill="#15803d" />
+          <rect x="24" y="110" width="84" height="18" rx="4" fill="#079b57" />
           <text x="66" y="122" fontSize="7.5" fill="#ffffff" textAnchor="middle" fontFamily="sans-serif">
             {a1}
           </text>
-          <rect x="198" y="28" width="88" height="108" rx="6" fill="#f0fdf4" stroke="#bbf7d0" />
-          <text x="208" y="44" fontSize="7.5" fill="#15803d" fontWeight="bold" fontFamily="sans-serif">
+          <rect x="198" y="28" width="88" height="108" rx="6" fill="#eee6ff" stroke="#dccbff" />
+          <text x="208" y="44" fontSize="7.5" fill="#5525a8" fontWeight="bold" fontFamily="sans-serif">
             Produces
           </text>
-          <text x="208" y="60" fontSize="7.5" fill="#1f2937" fontFamily="sans-serif">
+          <text x="208" y="60" fontSize="7.5" fill="#252044" fontFamily="sans-serif">
             {out0}
           </text>
         </g>
@@ -540,19 +540,19 @@ function ModuleWireframeSvg({ mod }: { mod: GeneratedSketchModule }) {
       {mod.visualKind === "calendar_scheduler" && (
         <g>
           <rect x="14" y="28" width="170" height="108" rx="6" fill="#ffffff" stroke="#d1d5db" />
-          <rect x="24" y="40" width="44" height="22" rx="4" fill="#15803d" />
-          <rect x="74" y="40" width="44" height="22" rx="4" fill="#f0fdf4" stroke="#86efac" />
+          <rect x="24" y="40" width="44" height="22" rx="4" fill="#5525a8" />
+          <rect x="74" y="40" width="44" height="22" rx="4" fill="#eee6ff" stroke="#dccbff" />
           <rect x="124" y="40" width="44" height="22" rx="4" fill="#f3f4f6" />
           <rect x="24" y="70" width="144" height="54" rx="4" fill="#f9fafb" stroke="#e5e7eb" />
-          <text x="32" y="86" fontSize="7.5" fill="#374151" fontFamily="sans-serif">
+          <text x="32" y="86" fontSize="7.5" fill="#252044" fontFamily="sans-serif">
             {in0}
           </text>
-          <rect x="192" y="28" width="94" height="108" rx="6" fill="#f0fdf4" stroke="#86efac" />
-          <rect x="202" y="106" width="74" height="20" rx="4" fill="#15803d" />
+          <rect x="192" y="28" width="94" height="108" rx="6" fill="#eee6ff" stroke="#dccbff" />
+          <rect x="202" y="106" width="74" height="20" rx="4" fill="#079b57" />
           <text x="239" y="119" fontSize="7.5" fill="#ffffff" textAnchor="middle" fontFamily="sans-serif">
             {a1}
           </text>
-          <text x="202" y="46" fontSize="7.5" fill="#111827" fontWeight="bold" fontFamily="sans-serif">
+          <text x="202" y="46" fontSize="7.5" fill="#252044" fontWeight="bold" fontFamily="sans-serif">
             {out0}
           </text>
         </g>
@@ -561,19 +561,19 @@ function ModuleWireframeSvg({ mod }: { mod: GeneratedSketchModule }) {
       {mod.visualKind === "billing_ledger" && (
         <g>
           <rect x="14" y="28" width="174" height="108" rx="6" fill="#ffffff" stroke="#d1d5db" />
-          <text x="24" y="44" fontSize="7.5" fill="#111827" fontWeight="bold" fontFamily="sans-serif">
+          <text x="24" y="44" fontSize="7.5" fill="#252044" fontWeight="bold" fontFamily="sans-serif">
             Line Items ({in0})
           </text>
           <line x1="24" y1="54" x2="178" y2="54" stroke="#e5e7eb" />
           <line x1="24" y1="74" x2="178" y2="74" stroke="#e5e7eb" />
           <line x1="24" y1="94" x2="178" y2="94" stroke="#e5e7eb" />
-          <rect x="24" y="104" width="96" height="20" rx="4" fill="#f0fdf4" stroke="#86efac" />
-          <rect x="196" y="28" width="90" height="108" rx="6" fill="#f0fdf4" stroke="#15803d" />
-          <rect x="204" y="102" width="74" height="22" rx="4" fill="#15803d" />
+          <rect x="24" y="104" width="96" height="20" rx="4" fill="#eee6ff" stroke="#dccbff" />
+          <rect x="196" y="28" width="90" height="108" rx="6" fill="#eee6ff" stroke="#5525a8" />
+          <rect x="204" y="102" width="74" height="22" rx="4" fill="#079b57" />
           <text x="241" y="116" fontSize="7.5" fill="#ffffff" textAnchor="middle" fontFamily="sans-serif">
             {a1}
           </text>
-          <text x="204" y="48" fontSize="7.5" fill="#14532d" fontWeight="bold" fontFamily="sans-serif">
+          <text x="204" y="48" fontSize="7.5" fill="#5525a8" fontWeight="bold" fontFamily="sans-serif">
             {out0}
           </text>
         </g>
@@ -581,22 +581,22 @@ function ModuleWireframeSvg({ mod }: { mod: GeneratedSketchModule }) {
 
       {(mod.visualKind === "medical_records" || mod.visualKind === "rx_lab_workflow") && (
         <g>
-          <rect x="14" y="28" width="84" height="108" rx="6" fill="#f0fdf4" stroke="#86efac" />
-          <circle cx="38" cy="52" r="14" fill="#15803d" opacity="0.2" stroke="#15803d" />
-          <rect x="22" y="76" width="68" height="8" rx="2" fill="#86efac" />
-          <rect x="22" y="92" width="56" height="8" rx="2" fill="#bbf7d0" />
+          <rect x="14" y="28" width="84" height="108" rx="6" fill="#eee6ff" stroke="#dccbff" />
+          <circle cx="38" cy="52" r="14" fill="#5525a8" opacity="0.2" stroke="#5525a8" />
+          <rect x="22" y="76" width="68" height="8" rx="2" fill="#dccbff" />
+          <rect x="22" y="92" width="56" height="8" rx="2" fill="#c4b5fd" />
           <rect x="106" y="28" width="180" height="108" rx="6" fill="#ffffff" stroke="#d1d5db" />
-          <text x="116" y="44" fontSize="7.5" fill="#111827" fontWeight="bold" fontFamily="sans-serif">
+          <text x="116" y="44" fontSize="7.5" fill="#252044" fontWeight="bold" fontFamily="sans-serif">
             {in0} → {out0}
           </text>
           <rect x="116" y="54" width="160" height="18" rx="4" fill="#f9fafb" stroke="#e5e7eb" />
           <rect x="116" y="78" width="160" height="18" rx="4" fill="#f9fafb" stroke="#e5e7eb" />
-          <rect x="116" y="104" width="78" height="20" rx="4" fill="#15803d" />
+          <rect x="116" y="104" width="78" height="20" rx="4" fill="#079b57" />
           <text x="155" y="117" fontSize="7.5" fill="#ffffff" textAnchor="middle" fontFamily="sans-serif">
             {a1}
           </text>
-          <rect x="200" y="104" width="76" height="20" rx="4" fill="#f0fdf4" stroke="#15803d" />
-          <text x="238" y="117" fontSize="7.5" fill="#15803d" textAnchor="middle" fontFamily="sans-serif">
+          <rect x="200" y="104" width="76" height="20" rx="4" fill="#eee6ff" stroke="#5525a8" />
+          <text x="238" y="117" fontSize="7.5" fill="#5525a8" textAnchor="middle" fontFamily="sans-serif">
             {a2}
           </text>
         </g>
@@ -605,14 +605,14 @@ function ModuleWireframeSvg({ mod }: { mod: GeneratedSketchModule }) {
       {(mod.visualKind === "fleet_map" || mod.visualKind === "production_wallboard") && (
         <g>
           <rect x="14" y="28" width="272" height="108" rx="6" fill="#ffffff" stroke="#d1d5db" />
-          <rect x="24" y="38" width="80" height="36" rx="4" fill="#f0fdf4" stroke="#15803d" />
+          <rect x="24" y="38" width="80" height="36" rx="4" fill="#eee6ff" stroke="#5525a8" />
           <rect x="110" y="38" width="80" height="36" rx="4" fill="#fffbeb" stroke="#b45309" />
-          <rect x="196" y="38" width="80" height="36" rx="4" fill="#f0fdf4" stroke="#86efac" />
-          <line x1="34" y1="106" x2="266" y2="106" stroke="#15803d" strokeWidth="2.5" />
-          <circle cx="48" cy="106" r="7" fill="#15803d" />
-          <circle cx="150" cy="106" r="7" fill="#15803d" />
-          <circle cx="252" cy="106" r="7" fill="#f0fdf4" stroke="#15803d" strokeWidth="2" />
-          <text x="24" y="92" fontSize="7.5" fill="#374151" fontFamily="sans-serif">
+          <rect x="196" y="38" width="80" height="36" rx="4" fill="#e7f8ef" stroke="#079b57" />
+          <line x1="34" y1="106" x2="266" y2="106" stroke="#5525a8" strokeWidth="2.5" />
+          <circle cx="48" cy="106" r="7" fill="#5525a8" />
+          <circle cx="150" cy="106" r="7" fill="#079b57" />
+          <circle cx="252" cy="106" r="7" fill="#eee6ff" stroke="#5525a8" strokeWidth="2" />
+          <text x="24" y="92" fontSize="7.5" fill="#252044" fontFamily="sans-serif">
             {a1} · {out0}
           </text>
         </g>
@@ -624,14 +624,14 @@ function ModuleWireframeSvg({ mod }: { mod: GeneratedSketchModule }) {
         mod.visualKind === "portal_roster" ||
         mod.visualKind === "conceptual_note") && (
         <g>
-          <rect x="14" y="28" width="84" height="36" rx="5" fill="#f0fdf4" stroke="#86efac" />
+          <rect x="14" y="28" width="84" height="36" rx="5" fill="#eee6ff" stroke="#dccbff" />
           <rect x="106" y="28" width="84" height="36" rx="5" fill="#ffffff" stroke="#d1d5db" />
-          <rect x="198" y="28" width="88" height="36" rx="5" fill="#15803d" />
+          <rect x="198" y="28" width="88" height="36" rx="5" fill="#079b57" />
           <text x="242" y="49" fontSize="7.5" fill="#ffffff" textAnchor="middle" fontFamily="sans-serif">
             {a1}
           </text>
           <rect x="14" y="72" width="272" height="64" rx="6" fill="#ffffff" stroke="#d1d5db" />
-          <text x="24" y="88" fontSize="7.5" fill="#111827" fontWeight="bold" fontFamily="sans-serif">
+          <text x="24" y="88" fontSize="7.5" fill="#252044" fontWeight="bold" fontFamily="sans-serif">
             {in0} → {out0}
           </text>
           <line x1="24" y1="98" x2="276" y2="98" stroke="#e5e7eb" />

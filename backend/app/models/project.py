@@ -41,6 +41,14 @@ class Project(Base):
     next_req_seq: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     next_deliv_seq: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     slot_answers: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    delivery_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="not_handed_over"
+    )  # not_handed_over | in_progress | ready_for_review | completed | on_hold
+    handed_over_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closure_submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closure_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closure_completed_by_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    closure_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False

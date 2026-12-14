@@ -1,9 +1,16 @@
 import {
+  ArrowLeft,
   Bell,
+  CheckCircle2,
+  ClipboardCheck,
+  Code2,
+  Cpu,
   FileEdit,
   FilePlus2,
   FileText,
   GitBranch,
+  History,
+  Layers,
   LayoutDashboard,
   ListChecks,
   Lock,
@@ -96,6 +103,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const isDeveloperWorkspaceRoute =
+    location.pathname.includes("/developer-workspace") ||
+    location.pathname.includes("/team-dashboard");
   const isCreatingNew = location.pathname === "/app/projects/new";
   const currentProjectId = isCreatingNew
     ? ""
@@ -110,6 +120,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setActiveProjectId(routeProjectId);
     }
   }, [routeProjectId, activeProjectId, setActiveProjectId]);
+
+  useEffect(() => {
+    if (!isDeveloperWorkspaceRoute && technicalView) {
+      setTechnicalView(false);
+    }
+  }, [isDeveloperWorkspaceRoute, technicalView, setTechnicalView]);
 
   const projectLink = (subpath: string, fallback: string) =>
     currentProjectId ? `/app/projects/${currentProjectId}/${subpath}` : fallback;
@@ -157,102 +173,186 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <nav className="sidebar-nav">
-          <div>
-            <div className="sidebar-section-label">{t("sideWorkspace")}</div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <NavLink
-                to="/app/client-dashboard"
-                className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
-                onClick={closeMobile}
-              >
-                <span className="sidebar-link-main">
-                  <LayoutDashboard size={17} />
-                  <span>{t("sideMyProjects")}</span>
-                </span>
-              </NavLink>
-
-              {hasSharedDeveloperAccess && (
-                <NavLink
-                  to={
-                    currentProjectId && activeProject?.can_access_technical_view
-                      ? `/app/projects/${currentProjectId}/developer-workspace`
-                      : "/app/team-dashboard"
-                  }
-                  className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
-                  onClick={closeMobile}
-                >
-                  <span className="sidebar-link-main">
-                    <GitBranch size={17} />
-                    <span>Developer Workspace</span>
-                  </span>
-                </NavLink>
-              )}
-
-              <NavLink
-                to="/app/projects/new"
-                className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
-                onClick={closeMobile}
-              >
-                <span className="sidebar-link-main">
-                  <FilePlus2 size={17} />
-                  <span>{t("sideCreateProject")}</span>
-                </span>
-              </NavLink>
-            </div>
-          </div>
-
-          <div>
-            <div className="sidebar-section-label">
-              {t("sideScopingJourney")}
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              {[
-                { stage: 1, label: `1. ${t("step1Short")}`, to: projectLink("setup", "/app/projects/new"), icon: FilePlus2 },
-                { stage: 2, label: `2. ${t("step2Short")}`, to: projectLink("request", "/app/request-input"), icon: FileText },
-                { stage: 3, label: `3. ${t("step3Short")}`, to: projectLink("analysis", "/app/analysis"), icon: ListChecks },
-                { stage: 4, label: `4. ${t("step4Short")}`, to: projectLink("clarifications", "/app/clarifications"), icon: MessageSquareMore, badge: activeProject?.pending_questions_count },
-                { stage: 6, label: `5. ${t("step6Short")}`, to: projectLink("brief", "/app/brief"), icon: FileEdit },
-              ].map((item, idx) => {
-                const Icon = item.icon;
-                const isLocked =
-                  item.stage === 1
-                    ? false
-                    : !activeProject || item.stage > maxUnlocked;
-                if (isLocked) {
-                  return (
-                    <span
-                      key={`${item.stage}-${idx}`}
-                      className="sidebar-link"
-                      style={{ opacity: 0.45, cursor: "not-allowed" }}
-                      title="Complete the current required input or essential clarification first"
-                    >
-                      <span className="sidebar-link-main">
-                        <Icon size={17} />
-                        <span>{item.label}</span>
-                      </span>
-                      <Lock size={13} aria-hidden="true" />
-                    </span>
-                  );
-                }
-                return (
+          {isDeveloperWorkspaceRoute && isDeveloperAuthorized ? (
+            <>
+              <div>
+                <div className="sidebar-section-label">Developer Workspace</div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                   <NavLink
-                    key={`${item.stage}-${idx}`}
-                    to={item.to}
+                    to="/app/team-dashboard"
                     className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
                     onClick={closeMobile}
                   >
                     <span className="sidebar-link-main">
-                      <Icon size={17} />
-                      <span>{item.label}</span>
+                      <Code2 size={17} />
+                      <span>Developer Portfolio</span>
                     </span>
-                    {item.badge && item.badge > 0 ? (
-                      <span className="sidebar-pill">{item.badge}</span>
-                    ) : null}
                   </NavLink>
-                );
-              })}
-            </div>
-          </div>
+                </div>
+              </div>
+
+              {currentProjectId && (
+                <div>
+                  <div className="sidebar-section-label">Project Delivery</div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    {[
+                      { tab: "architecture", label: "Architecture & Stack", icon: Cpu },
+                      { tab: "requirements", label: "Technical Requirements", icon: Layers },
+                      { tab: "dependencies", label: "Dependencies & Impact", icon: GitBranch },
+                      { tab: "deliverables", label: "Deliverables & Criteria", icon: CheckCircle2 },
+                      { tab: "completion", label: "Completion & Closure", icon: ClipboardCheck },
+                      { tab: "history", label: "Version & Handover History", icon: History },
+                    ].map((item) => {
+                      const Icon = item.icon;
+                      const curTab = new URLSearchParams(location.search).get("tab") || "architecture";
+                      const active =
+                        location.pathname.includes("/developer-workspace") && curTab === item.tab;
+                      return (
+                        <Link
+                          key={item.tab}
+                          to={`/app/projects/${currentProjectId}/developer-workspace?tab=${item.tab}`}
+                          className={`sidebar-link ${active ? "active" : ""}`}
+                          onClick={closeMobile}
+                        >
+                          <span className="sidebar-link-main">
+                            <Icon size={17} />
+                            <span>{item.label}</span>
+                          </span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <div className="sidebar-section-label">Mode Navigation</div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <button
+                    type="button"
+                    className="sidebar-link"
+                    style={{ width: "100%", textAlign: "left", background: "rgba(255,255,255,0.12)", border: "none", cursor: "pointer" }}
+                    onClick={() => {
+                      setTechnicalView(false);
+                      closeMobile();
+                      if (currentProjectId) {
+                        navigate(`/app/projects/${currentProjectId}/brief`);
+                      } else {
+                        navigate("/app/client-dashboard");
+                      }
+                    }}
+                  >
+                    <span className="sidebar-link-main">
+                      <ArrowLeft size={17} />
+                      <span>Return to Customer Mode</span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <div className="sidebar-section-label">{t("sideWorkspace")}</div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <NavLink
+                    to="/app/client-dashboard"
+                    className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
+                    onClick={closeMobile}
+                  >
+                    <span className="sidebar-link-main">
+                      <LayoutDashboard size={17} />
+                      <span>{t("sideMyProjects")}</span>
+                    </span>
+                  </NavLink>
+
+                  {hasSharedDeveloperAccess && (
+                    <NavLink
+                      to={
+                        currentProjectId && activeProject?.can_access_technical_view
+                          ? `/app/projects/${currentProjectId}/developer-workspace`
+                          : "/app/team-dashboard"
+                      }
+                      className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
+                      onClick={() => {
+                        setTechnicalView(true);
+                        closeMobile();
+                      }}
+                    >
+                      <span className="sidebar-link-main">
+                        <GitBranch size={17} />
+                        <span>Developer Workspace</span>
+                      </span>
+                    </NavLink>
+                  )}
+
+                  <NavLink
+                    to="/app/projects/new"
+                    className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
+                    onClick={closeMobile}
+                  >
+                    <span className="sidebar-link-main">
+                      <FilePlus2 size={17} />
+                      <span>{t("sideCreateProject")}</span>
+                    </span>
+                  </NavLink>
+                </div>
+              </div>
+
+              <div>
+                <div className="sidebar-section-label">
+                  {t("sideScopingJourney")}
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  {[
+                    { stage: 1, label: `1. ${t("step1Short")}`, to: projectLink("setup", "/app/projects/new"), icon: FilePlus2 },
+                    { stage: 2, label: `2. ${t("step2Short")}`, to: projectLink("request", "/app/request-input"), icon: FileText },
+                    { stage: 3, label: `3. ${t("step3Short")}`, to: projectLink("analysis", "/app/analysis"), icon: ListChecks },
+                    { stage: 4, label: `4. ${t("step4Short")}`, to: projectLink("clarifications", "/app/clarifications"), icon: MessageSquareMore, badge: activeProject?.pending_questions_count },
+                    { stage: 6, label: `5. ${t("step6Short")}`, to: projectLink("brief", "/app/brief"), icon: FileEdit },
+                  ].map((item, idx) => {
+                    const Icon = item.icon;
+                    const isLocked =
+                      item.stage === 1
+                        ? false
+                        : !activeProject || item.stage > maxUnlocked;
+                    if (isLocked) {
+                      return (
+                        <span
+                          key={`${item.stage}-${idx}`}
+                          className="sidebar-link"
+                          style={{ opacity: 0.45, cursor: "not-allowed" }}
+                          title="Complete the current required input or essential clarification first"
+                        >
+                          <span className="sidebar-link-main">
+                            <Icon size={17} />
+                            <span>{item.label}</span>
+                          </span>
+                          <Lock size={13} aria-hidden="true" />
+                        </span>
+                      );
+                    }
+                    return (
+                      <NavLink
+                        key={`${item.stage}-${idx}`}
+                        to={item.to}
+                        className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
+                        onClick={closeMobile}
+                      >
+                        <span className="sidebar-link-main">
+                          <Icon size={17} />
+                          <span>{item.label}</span>
+                        </span>
+                        {item.badge && item.badge > 0 ? (
+                          <span className="sidebar-pill">{item.badge}</span>
+                        ) : null}
+                      </NavLink>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
 
           <div>
             <div className="sidebar-section-label">{t("sideAccountAccess")}</div>
@@ -312,7 +412,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               {user?.full_name}
             </div>
-            <div style={{ fontSize: "0.75rem", color: "#A7F3D0", textTransform: "capitalize" }}>
+            <div style={{ fontSize: "0.75rem", color: "#DCCBFF", textTransform: "capitalize" }}>
               {activeProject?.my_role === "developer"
                 ? t("sideInvitedCollab")
                 : activeProject?.my_role === "owner"
@@ -396,12 +496,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <button
                   type="button"
-                  className={`btn btn-sm ${!technicalView && !location.pathname.includes("/developer-workspace") ? "btn-primary" : "btn-ghost"}`}
+                  className={`btn btn-sm ${!isDeveloperWorkspaceRoute ? "btn-primary" : "btn-ghost"}`}
                   style={{ borderRadius: 0, minHeight: 34, padding: "4px 10px" }}
                   onClick={() => {
                     setTechnicalView(false);
-                    if (location.pathname.includes("/developer-workspace") && currentProjectId) {
-                      navigate(`/app/projects/${currentProjectId}/brief`);
+                    if (isDeveloperWorkspaceRoute) {
+                      if (currentProjectId) {
+                        navigate(`/app/projects/${currentProjectId}/brief`);
+                      } else {
+                        navigate("/app/client-dashboard");
+                      }
                     }
                   }}
                 >
@@ -409,12 +513,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </button>
                 <button
                   type="button"
-                  className={`btn btn-sm ${technicalView || location.pathname.includes("/developer-workspace") ? "btn-primary" : "btn-ghost"}`}
+                  className={`btn btn-sm ${isDeveloperWorkspaceRoute ? "btn-primary" : "btn-ghost"}`}
                   style={{ borderRadius: 0, minHeight: 34, padding: "4px 10px" }}
                   onClick={() => {
                     setTechnicalView(true);
                     if (currentProjectId && activeProject?.can_access_technical_view) {
                       navigate(`/app/projects/${currentProjectId}/developer-workspace`);
+                    } else {
+                      navigate("/app/team-dashboard");
                     }
                   }}
                 >
@@ -478,11 +584,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        {isDeveloperAuthorized && technicalView && (
+        {isDeveloperAuthorized && isDeveloperWorkspaceRoute && (
           <div
             style={{
               background: "var(--accent-soft)",
-              borderBottom: "1px solid var(--border-subtle)",
+              borderBottom: "1px solid var(--border-strong)",
               padding: "6px 24px",
               fontSize: "0.78rem",
               fontWeight: 600,

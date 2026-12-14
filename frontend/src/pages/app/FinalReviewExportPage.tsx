@@ -178,7 +178,11 @@ export function FinalReviewExportPage() {
           </p>
         </div>
 
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div className="action-bar-wrap">
+          <Link to={`/app/projects/${project.id}/brief`} className="btn btn-secondary">
+            <ArrowLeft size={15} />
+            <span>Open Brief &amp; Scope Approval</span>
+          </Link>
           <button type="button" className="btn btn-secondary" onClick={() => void handleCopy()}>
             <Copy size={15} />
             <span>Copy Brief</span>

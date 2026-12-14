@@ -9,11 +9,11 @@ interface StatCardProps {
 }
 
 const TONE_MAP = {
-  accent: { bg: "#EEF2FF", fg: "#4338CA" },
-  success: { bg: "#ECFDF5", fg: "#047857" },
+  accent: { bg: "#EEE6FF", fg: "#5525A8" },
+  success: { bg: "#E7F8EF", fg: "#079B57" },
   warning: { bg: "#FFFBEB", fg: "#B45309" },
   danger: { bg: "#FFF1F2", fg: "#BE123C" },
-  neutral: { bg: "#F1F5F9", fg: "#334155" },
+  neutral: { bg: "#F4F1FA", fg: "#252044" },
 };
 
 export function StatCard({ label, value, hint, icon: Icon, tone = "accent" }: StatCardProps) {
