@@ -135,8 +135,29 @@ export function BudgetAssessmentCard({
           marginBottom: compact ? 8 : 12,
         }}
       >
-        <strong>Timeline &amp; Budget Joint Achievability:</strong>{" "}
-        {assessment.timeline_budget_explanation}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 6, marginBottom: 4 }}>
+          <strong>Timeline &amp; Budget Joint Achievability:</strong>
+          <span
+            className={`badge ${
+              assessment.timeline_budget_joint_assessment === "achievable"
+                ? "badge-confirmed"
+                : assessment.timeline_budget_joint_assessment === "tight_tradeoff"
+                ? "badge-ambiguous"
+                : assessment.timeline_budget_joint_assessment === "not_jointly_achievable"
+                ? "badge-conflicting"
+                : "badge-neutral"
+            }`}
+          >
+            {assessment.timeline_budget_joint_assessment === "achievable"
+              ? "Achievable"
+              : assessment.timeline_budget_joint_assessment === "tight_tradeoff"
+              ? "Tight Tradeoff"
+              : assessment.timeline_budget_joint_assessment === "not_jointly_achievable"
+              ? "Not Jointly Achievable"
+              : "Insufficient Information"}
+          </span>
+        </div>
+        <div>{assessment.timeline_budget_explanation}</div>
       </div>
 
       {!compact && (

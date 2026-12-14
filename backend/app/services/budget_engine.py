@@ -257,28 +257,44 @@ class BudgetFeasibilityEngine:
         return currency, nums[0], nums[0]
 
     @staticmethod
-    def _parse_timeline_weeks(timeline_text: str) -> float | None:
-        low = (timeline_text or "").lower().strip()
-        if not low or low in {"unspecified", "flexible", "tbd"}:
-            return None
-        m_day = re.search(r"(\d+(?:\.\d+)?)\s*(?:-|to|–)?\s*(\d+(?:\.\d+)?)?\s*days?", low)
+    def _parse_timeline_weeks_with_status(timeline_text: str) -> tuple[float | None, str]:
+        """Return (weeks_or_none, status) where status is 'valid' | 'missing' | 'unreadable'."""
+        raw = (timeline_text or "").strip()
+        low = raw.lower()
+        if not low or low in {"unspecified", "flexible", "tbd", "not sure", "pending", "unknown", "none"}:
+            return None, "missing"
+        m_day = re.search(r"(\d+(?:\.\d+)?)\s*(?:-|to|–)?\s*(\d+(?:\.\d+)?)?\s*days?\b", low)
         if m_day:
             a = float(m_day.group(1)) / 7.0
             b = (float(m_day.group(2)) / 7.0) if m_day.group(2) else a
-            return (a + b) / 2.0
-        m_wk = re.search(r"(\d+(?:\.\d+)?)\s*(?:-|to|–)?\s*(\d+(?:\.\d+)?)?\s*weeks?", low)
+            weeks = (a + b) / 2.0
+            return (weeks, "valid") if 0 < weeks <= 260 else (None, "unreadable")
+        m_wk = re.search(r"(\d+(?:\.\d+)?)\s*(?:-|to|–)?\s*(\d+(?:\.\d+)?)?\s*weeks?\b", low)
         if m_wk:
             a = float(m_wk.group(1))
             b = float(m_wk.group(2)) if m_wk.group(2) else a
-            return (a + b) / 2.0
-        m_mo = re.search(r"(\d+(?:\.\d+)?)\s*(?:-|to|–)?\s*(\d+(?:\.\d+)?)?\s*months?", low)
+            weeks = (a + b) / 2.0
+            return (weeks, "valid") if 0 < weeks <= 260 else (None, "unreadable")
+        m_mo = re.search(r"(\d+(?:\.\d+)?)\s*(?:-|to|–)?\s*(\d+(?:\.\d+)?)?\s*months?\b", low)
         if m_mo:
             a = float(m_mo.group(1)) * 4.3
             b = (float(m_mo.group(2)) * 4.3) if m_mo.group(2) else a
-            return (a + b) / 2.0
-        if any(k in low for k in ("urgent", "asap", "immediately", "1 week")):
-            return 2.0
-        return None
+            weeks = (a + b) / 2.0
+            return (weeks, "valid") if 0 < weeks <= 260 else (None, "unreadable")
+        m_yr = re.search(r"(\d+(?:\.\d+)?)\s*(?:-|to|–)?\s*(\d+(?:\.\d+)?)?\s*years?\b", low)
+        if m_yr:
+            a = float(m_yr.group(1)) * 52.0
+            b = (float(m_yr.group(2)) * 52.0) if m_yr.group(2) else a
+            weeks = (a + b) / 2.0
+            return (weeks, "valid") if 0 < weeks <= 260 else (None, "unreadable")
+        if any(re.search(rf"\b{kw}\b", low) for kw in ("urgent", "asap", "immediately")):
+            return 2.0, "valid"
+        return None, "unreadable"
+
+    @staticmethod
+    def _parse_timeline_weeks(timeline_text: str) -> float | None:
+        weeks, _ = BudgetFeasibilityEngine._parse_timeline_weeks_with_status(timeline_text)
+        return weeks
 
     @classmethod
     def assess_project(cls, db: Session | None, project: Project) -> dict[str, Any]:
@@ -367,7 +383,7 @@ class BudgetFeasibilityEngine:
             k in combined_text
             for k in ("multi-branch", "multiple branch", "multi branch", "multiple clinic", "multiple store", "multi-tenant", "multi warehouse", "franchise")
         )
-        timeline_weeks = cls._parse_timeline_weeks(raw_timeline)
+        timeline_weeks, timeline_state = cls._parse_timeline_weeks_with_status(raw_timeline)
         estimated_weeks = max(
             2,
             math.ceil(1.5 + module_count * 0.75 + integration_count * 0.8 + role_count * 0.35),
@@ -496,58 +512,107 @@ class BudgetFeasibilityEngine:
                 "parameters_used": profile,
             }
 
+        has_explicit_budget_numbers = bool(re.search(r"\d", raw_budget))
+        is_budget_range = client_max > client_min
+        budget_range_display = (
+            f"{cls.format_money(client_min, currency)}–{cls.format_money(client_max, currency)}"
+            if is_budget_range
+            else cls.format_money(client_min, currency)
+        )
+        client_budget_display = (
+            f"{raw_budget} ({budget_range_display})"
+            if (raw_budget and not has_explicit_budget_numbers and is_budget_range)
+            else (raw_budget or budget_range_display)
+        )
+
         client_mid = (client_min + client_max) / 2.0
         ratio = client_mid / max(1.0, est_min)
         if ratio >= 0.95:
             status_label = "Realistic"
-            headroom = max(0.0, client_mid - est_min)
-            diff_summary = (
-                f"Proposed budget ({cls.format_money(client_mid, currency)}) aligns with estimated range {est_range_display}"
-                + (f" (+{cls.format_money(headroom, currency)} buffer over minimum estimate)." if headroom > round_step else ".")
-            )
+            headroom = max(0.0, client_max - est_min if is_budget_range else client_mid - est_min)
+            if is_budget_range:
+                diff_summary = (
+                    f"Proposed budget range ({budget_range_display}) aligns with estimated scope range {est_range_display}."
+                )
+            else:
+                diff_summary = (
+                    f"Proposed budget ({budget_range_display}) aligns with estimated range {est_range_display}"
+                    + (f" (+{cls.format_money(headroom, currency)} buffer over minimum estimate)." if headroom > round_step else ".")
+                )
         elif ratio >= 0.72:
             status_label = "Tight"
-            shortfall = est_min - client_mid
-            diff_summary = (
-                f"{cls.format_money(shortfall, currency)} below lower estimated bound ({est_range_display}); achievable with strict MVP prioritization."
-            )
+            shortfall = est_min - (client_max if is_budget_range else client_mid)
+            if is_budget_range:
+                diff_summary = (
+                    f"Proposed budget range ({budget_range_display}) is tight against estimated range ({est_range_display}); achievable with strict MVP prioritization."
+                )
+            else:
+                diff_summary = (
+                    f"{cls.format_money(max(0.0, shortfall), currency)} below lower estimated bound ({est_range_display}); achievable with strict MVP prioritization."
+                )
         elif ratio >= 0.45:
             status_label = "Underestimated"
-            shortfall = est_min - client_mid
-            diff_summary = (
-                f"Shortfall of ~{cls.format_money(shortfall, currency)} to ~{cls.format_money(est_max - client_mid, currency)} below estimated range ({est_range_display})."
-            )
+            if is_budget_range:
+                diff_summary = (
+                    f"Proposed budget range ({budget_range_display}) sits below the estimated scope range ({est_range_display})."
+                )
+            else:
+                shortfall = est_min - client_mid
+                diff_summary = (
+                    f"Shortfall of ~{cls.format_money(shortfall, currency)} to ~{cls.format_money(est_max - client_mid, currency)} below estimated range ({est_range_display})."
+                )
         else:
             status_label = "Unrealistic"
-            shortfall = est_min - client_mid
-            diff_summary = (
-                f"Critically underfunded by ~{cls.format_money(shortfall, currency)}+ vs estimated {est_range_display} (covers under {int(ratio * 100)}% of minimum scope cost)."
-            )
+            if is_budget_range:
+                diff_summary = (
+                    f"Proposed budget range ({budget_range_display}) is critically below the estimated scope range ({est_range_display})."
+                )
+            else:
+                shortfall = est_min - client_mid
+                diff_summary = (
+                    f"Critically underfunded by ~{cls.format_money(shortfall, currency)}+ vs estimated {est_range_display} (covers under {int(ratio * 100)}% of minimum scope cost)."
+                )
 
-        if status_label in {"Underestimated", "Unrealistic"} and is_rush_timeline:
+        if timeline_state == "unreadable":
+            joint_status = "insufficient_data"
+            joint_expl = (
+                f"Insufficient Information: Target timeline '{raw_timeline}' could not be read as a valid duration. "
+                f"Provide a clear unit (e.g., '8 weeks', '3 months', or '45 days') to check schedule feasibility against the ~{estimated_weeks}-week estimate."
+            )
+            if status_label == "Realistic":
+                assumptions.append(
+                    f"Target timeline '{raw_timeline}' had no readable time unit; schedule feasibility marked Insufficient Information."
+                )
+        elif timeline_state == "missing":
+            joint_status = "insufficient_data"
+            joint_expl = (
+                f"Insufficient Information: No target timeline specified yet. "
+                f"Estimated scope requires ~{estimated_weeks} weeks; enter a target duration (e.g., '{estimated_weeks} weeks') to verify joint schedule feasibility."
+            )
+        elif status_label in {"Underestimated", "Unrealistic"} and is_rush_timeline:
             joint_status = "not_jointly_achievable"
             joint_expl = (
                 f"Both the target timeline ({raw_timeline or '~' + str(int(timeline_weeks or 2)) + ' wks'}) and budget "
-                f"({raw_budget}) conflict with a ~{estimated_weeks}-week / {est_range_display} scope. Reduce Release 1 features or expand budget/timeline."
+                f"({client_budget_display}) conflict with a ~{estimated_weeks}-week / {est_range_display} scope. Reduce Release 1 features or expand budget/timeline."
             )
         elif status_label in {"Underestimated", "Unrealistic"}:
             joint_status = "not_jointly_achievable"
             joint_expl = (
-                f"Full requested scope requires ~{estimated_weeks} weeks and {est_range_display}; delivery within {raw_budget} requires cutting Phase 1 features."
+                f"Full requested scope requires ~{estimated_weeks} weeks and {est_range_display}; delivery within {client_budget_display} requires cutting Phase 1 features."
             )
         elif status_label == "Tight" or is_rush_timeline:
             joint_status = "tight_tradeoff"
             joint_expl = (
-                f"Schedule ({raw_timeline or str(estimated_weeks) + ' wks est.'}) and budget ({raw_budget}) require strict change control on add-ons."
+                f"Schedule ({raw_timeline or str(estimated_weeks) + ' wks est.'}) and budget ({client_budget_display}) require strict change control on add-ons."
             )
         else:
             joint_status = "achievable"
             joint_expl = (
-                f"Proposed budget ({raw_budget}) and timeline ({raw_timeline or str(estimated_weeks) + ' wks est.'}) are jointly feasible for the confirmed scope."
+                f"Proposed budget ({client_budget_display}) and timeline ({raw_timeline or str(estimated_weeks) + ' wks est.'}) are jointly feasible for the confirmed scope."
             )
 
         return {
-            "client_budget_display": raw_budget or cls.format_money(client_mid, currency),
+            "client_budget_display": client_budget_display,
             "currency": currency,
             "estimated_min": est_min,
             "estimated_max": est_max,

@@ -305,4 +305,42 @@ def test_no_option_gives_administrators_or_staff_public_or_guest_access() -> Non
                     assert "staff" not in public_clause, f"Staff in public/guest clause: {opt}"
 
 
+def test_unreadable_timeline_marked_insufficient_and_tier_budget_shows_range(client: TestClient) -> None:
+    headers = _register_and_auth(client, "budget_timeline")
+    proj = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={"title": "QuickCart Shopping App", "client_name": "QuickCart Retail"},
+    ).json()
+    pid = proj["id"]
+
+    res = client.post(
+        f"/api/v1/projects/{pid}/requests",
+        headers=headers,
+        json={
+            "raw_text": QUICKCART_REQUEST,
+            "target_timeline": "3333",
+            "budget_range": "Standard (A$Mid-tier)",
+        },
+    )
+    assert res.status_code == 200, res.text
+    detail = client.get(f"/api/v1/projects/{pid}", headers=headers).json()
+    ba = detail["budget_assessment"]
+    assert ba is not None
+
+    # Unreadable timeline "3333" MUST NEVER be marked achievable
+    assert ba["timeline_budget_joint_assessment"] != "achievable"
+    assert ba["timeline_budget_joint_assessment"] == "insufficient_data"
+    assert "insufficient information" in ba["timeline_budget_explanation"].lower()
+    assert "3333" in ba["timeline_budget_explanation"]
+
+    # Tier budget "Standard (A$Mid-tier)" MUST show range (not an invented single midpoint A$15,300 figure)
+    assert "–" in ba["client_budget_display"] or "-" in ba["client_budget_display"]
+    assert "15,300" not in ba["client_budget_display"]
+    assert "15,300" not in ba["difference_summary"]
+    assert "A$7,650–A$22,950" in ba["client_budget_display"]
+    assert "A$7,650–A$22,950" in ba["difference_summary"]
+
+
+
 
