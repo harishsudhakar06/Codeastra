@@ -59,6 +59,10 @@ class AuthService:
     @staticmethod
     def login(db: Session, payload: LoginRequest) -> AuthTokenResponse:
         normalized_email = payload.email.strip().lower()
+        if normalized_email == "client@clarityflow.demo":
+            from app.services.seed_service import seed_demo_data
+
+            seed_demo_data(db)
         user = db.query(User).filter(User.email == normalized_email).first()
         if not user or not verify_password(payload.password, user.password_hash):
             raise HTTPException(

@@ -95,11 +95,11 @@ const CHAPTERS: IntroChapter[] = [
   },
   {
     id: 9,
-    title: "9. Deliverables, History & PDF Brief Export",
-    badge: "Step 5",
+    title: "9. Project Brief, PDF Export & Developer Handover",
+    badge: "Step 5 → Dev",
     caption:
-      "Review phased Deliverables & Criteria, inspect full Version History, ask the Local Domain Assistant anytime, and export a shaped PDF brief in English, Tamil, Hindi, or Spanish.",
-    highlights: ["Deliverables & Criteria", "Version History Audit", "Localized PDF Export"],
+      "Approve your structured Project Brief, inspect visual system sketches, export localized PDFs, ask the Local Domain Assistant anytime, and click 'Hand Over to Development' to enter Technical Workspace.",
+    highlights: ["Scope Approval & PDF Export", "Customer → Developer Handover", "Visual Sketches & Assistant"],
     accentColor: "#14532d",
   },
 ];

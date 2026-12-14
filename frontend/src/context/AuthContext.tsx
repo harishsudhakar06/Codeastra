@@ -46,8 +46,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void refreshUser();
   }, [refreshUser]);
 
+  const clearWorkspaceStorage = () => {
+    try {
+      localStorage.removeItem("clarityflow_active_project");
+      localStorage.removeItem("clarityflow_technical_view");
+      for (const k of Object.keys(localStorage)) {
+        if (k.startsWith("clarityflow_qpos_") || k.startsWith("clarityflow_qdraft_")) {
+          localStorage.removeItem(k);
+        }
+      }
+      sessionStorage.clear();
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
   const login = useCallback(async (email: string, password: string) => {
-    localStorage.removeItem("clarityflow_active_project");
+    clearWorkspaceStorage();
     const res = await api.login({ email, password });
     setStoredToken(res.access_token);
     setUser(res.user);
@@ -55,8 +70,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const demoLogin = useCallback(async () => {
-    localStorage.removeItem("clarityflow_active_project");
-    localStorage.removeItem("clarityflow_technical_view");
+    clearWorkspaceStorage();
     const res = await api.demoLogin();
     setStoredToken(res.access_token);
     setUser(res.user);
@@ -71,7 +85,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       organization?: string;
       job_title?: string;
     }) => {
-      localStorage.removeItem("clarityflow_active_project");
+      clearWorkspaceStorage();
       const res = await api.register(payload);
       setStoredToken(res.access_token);
       setUser(res.user);
@@ -88,13 +102,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore network/revoked errors on logout
     } finally {
-      localStorage.removeItem("clarityflow_active_project");
-      localStorage.removeItem("clarityflow_technical_view");
-      try {
-        sessionStorage.clear();
-      } catch {
-        // Ignore storage errors
-      }
+      clearWorkspaceStorage();
       setStoredToken(null);
       setUser(null);
     }

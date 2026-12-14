@@ -11,7 +11,7 @@ interface ProjectContextValue {
   loadingProjects: boolean;
   technicalView: boolean;
   isDeveloperAuthorized: boolean;
-  setTechnicalView: (val: boolean) => void;
+  setTechnicalView: (val: boolean, verifiedAuthorized?: boolean) => void;
   refreshWorkspace: (options?: { silent?: boolean }) => Promise<void>;
   syncProjectSummary: (updated: ProjectSummary) => void;
 }
@@ -40,8 +40,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const effectiveTechnicalView = isDeveloperAuthorized ? technicalView : false;
 
   const setTechnicalView = useCallback(
-    (val: boolean) => {
-      if (!isDeveloperAuthorized) {
+    (val: boolean, verifiedAuthorized?: boolean) => {
+      if (!isDeveloperAuthorized && !verifiedAuthorized) {
         setTechnicalViewState(false);
         localStorage.removeItem("clarityflow_technical_view");
         return;
@@ -53,11 +53,11 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   );
 
   useEffect(() => {
-    if (!isDeveloperAuthorized && technicalView) {
+    if (!loadingProjects && !isDeveloperAuthorized && technicalView) {
       setTechnicalViewState(false);
       localStorage.removeItem("clarityflow_technical_view");
     }
-  }, [isDeveloperAuthorized, technicalView]);
+  }, [isDeveloperAuthorized, technicalView, loadingProjects]);
 
   const setActiveProjectId = useCallback((id: string | null) => {
     setActiveProjectIdState(id);

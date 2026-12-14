@@ -41,7 +41,11 @@ def get_team_dashboard(
         ProjectService.is_demo_user(current_user)
         and db.query(ProjectBrief)
         .join(Project, Project.id == ProjectBrief.project_id)
-        .filter(Project.owner_id == current_user.id)
+        .filter(
+            Project.owner_id == current_user.id,
+            Project.deleted_at.is_(None),
+            (ProjectBrief.approved_at.isnot(None)) | (Project.brief_reviewed.is_(True)),
+        )
         .first()
         is not None
     )

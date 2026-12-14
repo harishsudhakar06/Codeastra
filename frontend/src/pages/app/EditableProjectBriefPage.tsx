@@ -462,7 +462,7 @@ export function EditableProjectBriefPage() {
       if (handoverAfterApprove) {
         setHandoverAfterApprove(false);
         if (updatedDetail.can_access_technical_view || isDeveloperAuthorized) {
-          setTechnicalView(true);
+          setTechnicalView(true, Boolean(updatedDetail.can_access_technical_view));
           navigate(`/app/projects/${project.id}/developer-workspace`);
           return;
         }
@@ -1834,7 +1834,7 @@ export function EditableProjectBriefPage() {
                   setHandoverAfterApprove(true);
                   setShowApprovalConfirm(true);
                 } else {
-                  setTechnicalView(true);
+                  setTechnicalView(true, Boolean(project.can_access_technical_view));
                   navigate(`/app/projects/${project.id}/developer-workspace`);
                 }
               }}
