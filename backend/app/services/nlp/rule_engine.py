@@ -134,6 +134,18 @@ ACTOR_CAPABILITY_RE = re.compile(
     r"(?P<actions>.+?)\.?$"
 )
 
+SYSTEM_LET_CAPABILITY_RE = re.compile(
+    r"^(?P<system>[A-Z][a-zA-Z0-9\s/&-]{1,35}?)\s+"
+    r"(?:should|must|can|will)\s+(?:let|allow|enable)\s+"
+    r"(?P<actor>[a-zA-Z][a-zA-Z\s/&-]{1,35}?)\s+(?:to\s+)?(?P<actions>.+?)\.?$"
+)
+
+ACTOR_TOOL_CAPABILITY_RE = re.compile(
+    r"^(?P<actor>[A-Z][a-zA-Z\s/&-]{1,40}?)\s+"
+    r"(?P<modal>(?:need|needs|require|requires|use|uses)\s+(?:a|an|the)?\s*[a-zA-Z][a-zA-Z\s-]{1,28}?\s+to)\s+"
+    r"(?P<actions>.+?)\.?$"
+)
+
 
 class RuleEngine:
     """
@@ -1400,17 +1412,42 @@ class RuleEngine:
                 }
             ]
 
-        # 5. Atomic compound decomposition: "<Actor> should be able to A, B, and C"
-        match = ACTOR_CAPABILITY_RE.match(sentence.strip())
-        if match:
-            actor = match.group("actor").strip()
-            modal = match.group("modal").strip()
-            actions_raw = match.group("actions").strip()
+        # 5. Atomic compound decomposition:
+        #    - "<System> should let/allow <actor> [to] A, B, and C"
+        #    - "<Actor> need(s) <tool> to A, B, and C"
+        #    - "<Actor> should [be able to] A, B, and C"
+        compound_match: tuple[str, str, str] | None = None
+        let_m = SYSTEM_LET_CAPABILITY_RE.match(sentence.strip())
+        if let_m:
+            compound_match = (
+                let_m.group("actor").strip(),
+                "should be able to",
+                let_m.group("actions").strip(),
+            )
+        else:
+            tool_m = ACTOR_TOOL_CAPABILITY_RE.match(sentence.strip())
+            if tool_m:
+                compound_match = (
+                    tool_m.group("actor").strip(),
+                    tool_m.group("modal").strip(),
+                    tool_m.group("actions").strip(),
+                )
+            else:
+                act_m = ACTOR_CAPABILITY_RE.match(sentence.strip())
+                if act_m:
+                    compound_match = (
+                        act_m.group("actor").strip(),
+                        act_m.group("modal").strip(),
+                        act_m.group("actions").strip(),
+                    )
+
+        if compound_match:
+            actor, modal, actions_raw = compound_match
             parts = self._split_verb_phrases(actions_raw)
             if len(parts) > 1 and all(self._looks_like_clean_verb_phrase(p) for p in parts):
                 items: list[dict] = []
                 for action in parts:
-                    atomic_desc = f"{actor} {modal} {action}."
+                    atomic_desc = f"{actor[:1].upper()}{actor[1:]} {modal} {action}."
                     cat = self._classify_category(atomic_desc)
                     req_type = self._classify_requirement_type(atomic_desc, cat)
                     items.append(
@@ -1440,11 +1477,20 @@ class RuleEngine:
         ]
 
     _ACTION_VERB_START_RE = re.compile(
-        r"^(?:be\s+able\s+to|manage|create|view|track|book|schedule|register|process|handle|update|"
+        r"^(?:be\s+able\s+to|sign\s+up|add|place|see|browse|filter|search|pay|checkout|"
+        r"manage|create|view|track|book|schedule|register|process|handle|update|"
         r"delete|edit|approve|reject|export|import|generate|send|receive|notify|monitor|configure|"
-        r"assign|verify|search|filter|browse|pay|checkout|access|upload|download|share|review|audit|"
+        r"assign|verify|access|upload|download|share|review|audit|compare|rate|refund|"
+        r"submit|enroll|complete|attempt|post|publish|reserve|request|"
         r"sync|support|enable|allow|restrict|log|issue|dispense|order|deliver|cancel|reschedule|"
         r"maintain|record|prescribe|check|collect|store|archive|escalate|alert|display|integrate)\b",
+        flags=re.IGNORECASE,
+    )
+
+    _NOUN_COMPOUND_TAIL_RE = re.compile(
+        r"^(?:search\s+filters?|order\s+status(?:es)?|order\s+history|order\s+tracking|"
+        r"access\s+controls?|support\s+(?:tickets?|desk)|update\s+notifications?|"
+        r"review\s+notes?|check\s+outs?|return\s+policy)$",
         flags=re.IGNORECASE,
     )
 
@@ -1456,28 +1502,47 @@ class RuleEngine:
             return False
         if words[0].lower() in {"while", "whereas", "and", "or", "but", "although", "with", "for", "to"}:
             return False
+        if cls._NOUN_COMPOUND_TAIL_RE.match(clean):
+            return False
         return bool(cls._ACTION_VERB_START_RE.match(clean))
 
     @classmethod
     def _split_verb_phrases(cls, actions_raw: str) -> list[str]:
-        # Split Oxford comma lists or "X and Y" verb phrases ONLY when the pieces are real independent verb clauses,
-        # never inside noun/adjective lists like "support online and cash payments" or "doctors, staff, departments".
+        # Split only at comma or conjunction boundaries that start a genuine verb phrase,
+        # preserving nested noun/object lists (e.g. "addresses, returns, or cancellations",
+        # "products, prices, discounts, inventory and order statuses").
         if re.search(r"\b(?:while|whereas)\b", actions_raw, flags=re.IGNORECASE):
             return [actions_raw]
-        normalized = re.sub(r",\s*and\s+", ", ", actions_raw)
-        comma_parts = [p.strip() for p in normalized.split(",") if p.strip()]
-        if len(comma_parts) > 1:
-            if not all(cls._looks_like_clean_verb_phrase(p) for p in comma_parts):
-                return [actions_raw]
-            return comma_parts
 
-        expanded: list[str] = []
-        and_split = re.split(r"\s+and\s+", actions_raw)
-        if len(and_split) == 2 and all(cls._looks_like_clean_verb_phrase(s) for s in and_split):
-            expanded.extend(s.strip() for s in and_split)
-        else:
-            expanded.append(actions_raw)
-        return [p for p in expanded if len(p) >= 4]
+        splits: list[int] = []
+        last_end = 0
+        out: list[str] = []
+        for m in re.finditer(r"(?:,\s*(?:and\s+)?|\s+and\s+)", actions_raw, flags=re.IGNORECASE):
+            delim_text = m.group(0)
+            after = actions_raw[m.end():].strip()
+            # Look ahead only to the next candidate segment up to next comma for validation
+            first_word_m = cls._ACTION_VERB_START_RE.match(after)
+            if not first_word_m:
+                continue
+            # Do not split inside two-word noun compounds after bare "and" (e.g. "category and search filters")
+            is_bare_and = "," not in delim_text
+            next_seg = re.split(r",|\band\b", after, maxsplit=1, flags=re.IGNORECASE)[0].strip()
+            if is_bare_and and (cls._NOUN_COMPOUND_TAIL_RE.match(next_seg) or len(next_seg.split()) < 2):
+                continue
+            chunk = actions_raw[last_end:m.start()].strip(" ,.")
+            if chunk and cls._looks_like_clean_verb_phrase(chunk):
+                out.append(chunk)
+                last_end = m.end()
+                splits.append(m.start())
+
+        if splits:
+            tail = actions_raw[last_end:].strip(" ,.")
+            if tail and cls._looks_like_clean_verb_phrase(tail):
+                out.append(tail)
+            else:
+                return [actions_raw]
+            return [p for p in out if len(p) >= 4]
+        return [actions_raw]
 
     @staticmethod
     def _make_atomic_title(actor: str, action: str) -> str:
@@ -1490,6 +1555,12 @@ class RuleEngine:
     def _normalize_actor(actor: str) -> str:
         low = actor.strip().lower()
         mapping = {
+            "customer": "Customers",
+            "customers": "Customers",
+            "patient": "Patients",
+            "patients": "Patients",
+            "doctor": "Doctors",
+            "doctors": "Doctors",
             "student": "Students",
             "students": "Students",
             "organizer": "Organizers",
@@ -1498,10 +1569,13 @@ class RuleEngine:
             "admins": "Administrators",
             "administrator": "Administrators",
             "administrators": "Administrators",
+            "store staff and admins": "Store Staff & Admins",
+            "store staff": "Store Staff",
+            "staff": "Staff",
             "user": "Users",
             "users": "Users",
         }
-        return mapping.get(low, actor.strip())
+        return mapping.get(low, f"{actor.strip()[:1].upper()}{actor.strip()[1:]}")
 
     @staticmethod
     def _extract_actor(sentence: str) -> str:

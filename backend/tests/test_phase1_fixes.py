@@ -372,6 +372,50 @@ def test_demo_login_preserves_existing_demo_projects_until_explicit_reset(client
     assert dash_after_reset["total_projects"] == 0
 
 
+def test_multi_action_sentences_split_safely_and_preserve_source_quotes() -> None:
+    from app.services.nlp.rule_engine import RuleEngine
+
+    engine = RuleEngine()
+    res = engine.analyze(
+        raw_text=QUICKCART_REQUEST,
+        project_title="QuickCart Shopping App",
+        target_timeline="8 weeks",
+        budget_range="$15,000 - $30,000",
+    )
+    explicit_reqs = [r for r in res.requirements if r.source == "client_explicit"]
+    # QuickCart's 3 multi-action sentences should split cleanly into >= 8 atomic requirements
+    assert len(explicit_reqs) >= 8
+    titles = [r.title.lower() for r in explicit_reqs]
+    assert any("sign up or log in" in t for t in titles)
+    assert any("browse products by category and search filters" in t for t in titles)
+    assert any("add items to a cart or wishlist" in t for t in titles)
+    assert any("place orders" in t for t in titles)
+    assert any("pay online or by cash on delivery" in t for t in titles)
+    assert any("receive order status updates" in t for t in titles)
+    assert any("track deliveries" in t for t in titles)
+    assert any("manage addresses, returns, or cancellations" in t for t in titles)
+    assert any("manage products, prices, discounts, inventory and order statuses" in t for t in titles)
+    assert any("see basic sales reports" in t for t in titles)
+
+    # Every split requirement must preserve its original sentence source quote & span
+    for r in explicit_reqs:
+        assert r.source_statement.strip(), f"Missing source_statement on {r.title}"
+        assert r.source_start >= 0 and r.source_end > r.source_start
+        assert QUICKCART_REQUEST[r.source_start:r.source_end] == r.source_statement
+
+    # Education check: multi-action sentence splits cleanly too without breaking object lists
+    edu = engine.analyze(
+        raw_text="Students should browse courses, download syllabus materials, and submit graded quizzes.",
+        explicit_domain="Education and EdTech",
+        project_title="Campus Hub",
+    )
+    edu_explicit = [r for r in edu.requirements if r.source == "client_explicit"]
+    assert len(edu_explicit) == 3
+    for r in edu_explicit:
+        assert r.source_statement.startswith("Students should browse courses")
+
+
+
 
 
 
