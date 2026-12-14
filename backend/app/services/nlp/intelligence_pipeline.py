@@ -1650,74 +1650,102 @@ class PrototypeEngine:
                     }
                 ]
 
-        if not is_medical_dom and any(k in low_domain for k in ("bookstore", "e-commerce", "marketplace")):
-            buy_items, buy_conf = _req_items(("buy", "book", "order", "purchase", "cart"), "Online book purchasing flow")
+        req_blob = " ".join(f"{r.title} {r.description}" for r in requirements).lower()
+        is_bookstore_req = any(k in f"{project_title.lower()} {req_blob}" for k in ("bookstore", "bookshop", "buy books", "isbn", "book catalog"))
+        if not is_medical_dom and any(k in low_domain for k in ("bookstore", "e-commerce", "marketplace", "retail")):
+            if is_bookstore_req:
+                buy_items, buy_conf = _req_items(("buy", "book", "order", "purchase", "cart"), "Online book purchasing flow")
+                return [
+                    {
+                        "id": "proto-bookstore-catalogue",
+                        "title": f"{project_title} — Bookstore Catalogue & Order Flow",
+                        "concept_type": "Low-Fidelity Web Wireframe",
+                        "summary": f"Academic bookstore layout for {project_title} focused on fast browsing and order requests.",
+                        "status": "proposed",
+                        "notes": "",
+                        "blocks": [
+                            {
+                                "zone": "Main Catalogue Grid",
+                                "title": "Book Listing & Order Request",
+                                "badge_type": "confirmed_requirement" if buy_conf else "suggested_element",
+                                "requires_confirmation": not buy_conf,
+                                "items": buy_items + ["Reserve / Submit Order button (Suggested)"],
+                            },
+                            {
+                                "zone": "Store Admin Queue",
+                                "title": "Staff Order & Stock Management",
+                                "badge_type": "requires_confirmation",
+                                "requires_confirmation": True,
+                                "items": ["Needs confirmation: Who updates prices & stock"],
+                            },
+                        ],
+                    },
+                    {
+                        "id": "proto-bookstore-cart",
+                        "title": f"{project_title} — Product Catalogue with Shopping Bag",
+                        "concept_type": "Low-Fidelity Web Wireframe",
+                        "summary": f"Buyers add multiple items to a shopping bag and choose delivery or counter pickup for {project_title}.",
+                        "status": "proposed",
+                        "notes": "",
+                        "blocks": [
+                            {
+                                "zone": "Catalogue Discovery",
+                                "title": "Book Cards + Stock Availability",
+                                "badge_type": "suggested_element",
+                                "requires_confirmation": True,
+                                "items": ["ISBN / author search (Suggested)", "Live in-stock count (Suggested)"],
+                            },
+                            {
+                                "zone": "Shopping Cart & Checkout",
+                                "title": "Online Book Checkout Flow",
+                                "badge_type": "confirmed_requirement" if buy_conf else "suggested_element",
+                                "requires_confirmation": not buy_conf,
+                                "items": buy_items + ["Cart summary & delivery/pickup choice (Suggested)"],
+                            },
+                        ],
+                    },
+                ]
+            ret_modules = []
+            for stitle, hints, actor in [
+                ("Product Catalogue & Inventory", ("catalog", "catalogue", "product", "inventory", "stock", "sku"), "Buyer / Store Admin"),
+                ("Shopping Cart & Order Checkout", ("cart", "order", "purchase", "checkout", "delivery", "pickup"), "Customer / Staff"),
+                ("Billing, Invoices & Payments", ("payment", "billing", "invoice", "cash", "upi", "stripe", "razorpay"), "Customer / Finance"),
+            ]:
+                matched_r = [r for r in requirements if r.status != "suggested" and any(h in f"{r.title} {r.description}".lower() for h in hints)]
+                if matched_r:
+                    has_conf = any(r.status in {"confirmed", "client_selected"} for r in matched_r)
+                    ret_modules.append(
+                        {
+                            "zone": actor,
+                            "title": stitle,
+                            "badge_type": "confirmed_requirement" if has_conf else "requires_confirmation",
+                            "requires_confirmation": not has_conf,
+                            "items": [r.title for r in matched_r[:3]],
+                        }
+                    )
+            if not ret_modules:
+                ret_modules.append(
+                    {
+                        "zone": "Core Storefront",
+                        "title": f"{project_title} — Core Commerce Flow",
+                        "badge_type": "confirmed_requirement" if confirmed else "requires_confirmation",
+                        "requires_confirmation": not bool(confirmed),
+                        "items": [r.title for r in confirmed[:3]] or ["Clarify product catalog, ordering, and payment modes"],
+                    }
+                )
             return [
                 {
-                    "id": "proto-bookstore-catalogue",
-                    "title": "Concept 1: Simple Catalogue & Enquiry Layout",
-                    "concept_type": "Low-Fidelity Web Wireframe",
-                    "summary": "Clean academic bookstore catalogue focused on fast browsing and one-step order requests.",
+                    "id": "proto-retail-dynamic",
+                    "title": f"{project_title} — Retail & Order Management",
+                    "concept_type": "Role-Based Commerce Wireframe (Illustrative Only)",
+                    "summary": f"Requirement-traceable modules for {project_title} ({domain}) derived from current client requirements.",
                     "status": "proposed",
                     "notes": "",
-                    "blocks": [
-                        {
-                            "zone": "Header & Filters",
-                            "title": "Bookstore Search + Category Bar",
-                            "badge_type": "suggested_element",
-                            "requires_confirmation": True,
-                            "items": ["Storefront header & search", "Subject / semester filters (Suggested)"],
-                        },
-                        {
-                            "zone": "Main Catalogue Grid",
-                            "title": "Student Book Listing & Order Request",
-                            "badge_type": "confirmed_requirement" if buy_conf else "suggested_element",
-                            "requires_confirmation": not buy_conf,
-                            "items": buy_items + ["Reserve / Submit Order Enquiry button (Suggested)"],
-                        },
-                        {
-                            "zone": "Store Admin Queue",
-                            "title": "Staff Order & Stock Management",
-                            "badge_type": "requires_confirmation",
-                            "requires_confirmation": True,
-                            "items": ["Needs confirmation: Who updates book prices & stock"],
-                        },
-                    ],
-                },
-                {
-                    "id": "proto-bookstore-cart",
-                    "title": "Concept 2: Product Catalogue with Shopping Bag",
-                    "concept_type": "Low-Fidelity Web Wireframe",
-                    "summary": "Students add multiple books to a shopping bag and choose delivery or campus pickup.",
-                    "status": "proposed",
-                    "notes": "",
-                    "blocks": [
-                        {
-                            "zone": "Catalogue Discovery",
-                            "title": "Book Cards + Stock Availability",
-                            "badge_type": "suggested_element",
-                            "requires_confirmation": True,
-                            "items": ["ISBN / author search (Suggested)", "Live in-stock count (Suggested)"],
-                        },
-                        {
-                            "zone": "Shopping Cart & Checkout",
-                            "title": "Online Book Checkout Flow",
-                            "badge_type": "confirmed_requirement" if buy_conf else "suggested_element",
-                            "requires_confirmation": not buy_conf,
-                            "items": buy_items + ["Cart summary & delivery/pickup choice (Suggested)"],
-                        },
-                        {
-                            "zone": "Payment Integration",
-                            "title": "Payment Method Selection",
-                            "badge_type": "requires_confirmation",
-                            "requires_confirmation": True,
-                            "items": ["Needs confirmation: Card / UPI gateway vs Pay-on-Collection"],
-                        },
-                    ],
-                },
+                    "blocks": ret_modules[:5],
+                }
             ]
 
-        if "learning" in low_domain:
+        if any(k in low_domain for k in ("learning", "education", "school", "college")):
             learn_items, learn_conf = _req_items(("learn", "test", "performance", "student"), "Student learning & test portal")
             return [
                 {

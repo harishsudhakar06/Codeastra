@@ -133,8 +133,9 @@ class AuthService:
         reset_url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?token={raw_token}"
 
         email_configured = bool(settings.SMTP_HOST.strip())
+        email_sent = False
         if email_configured:
-            AuthService._send_reset_email(user.email, reset_url)
+            email_sent = AuthService._send_reset_email(user.email, reset_url)
 
         if settings.EXPOSE_DEV_RESET_TOKEN:
             return ForgotPasswordResponse(
@@ -143,11 +144,11 @@ class AuthService:
                 dev_reset_token=raw_token,
                 reset_url=reset_url,
             )
-        if not email_configured:
+        if not email_configured or not email_sent:
             return ForgotPasswordResponse(
                 message=(
-                    "Password reset email delivery is not configured on this server. "
-                    "Please contact the workspace administrator."
+                    "Password reset email delivery is not configured or temporarily unavailable on this server. "
+                    "Please contact support or your workspace administrator to complete recovery."
                 ),
                 email_delivery_configured=False,
             )
@@ -222,7 +223,7 @@ class AuthService:
         db.commit()
 
     @staticmethod
-    def _send_reset_email(recipient: str, reset_url: str) -> None:
+    def _send_reset_email(recipient: str, reset_url: str) -> bool:
         settings = get_settings()
         msg = EmailMessage()
         msg["Subject"] = "ClarityFlow Password Reset"
@@ -233,11 +234,17 @@ class AuthService:
             f"{settings.RESET_TOKEN_EXPIRE_MINUTES} minutes):\n\n{reset_url}"
         )
         try:
-            with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as server:
-                server.starttls()
-                if settings.SMTP_USER and settings.SMTP_PASSWORD:
-                    server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
-                server.send_message(msg)
+            if int(settings.SMTP_PORT) == 465:
+                with smtplib.SMTP_SSL(settings.SMTP_HOST, 465, timeout=10) as server:
+                    if settings.SMTP_USER and settings.SMTP_PASSWORD:
+                        server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
+                    server.send_message(msg)
+            else:
+                with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as server:
+                    server.starttls()
+                    if settings.SMTP_USER and settings.SMTP_PASSWORD:
+                        server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
+                    server.send_message(msg)
+            return True
         except Exception:
-            # Do not crash request flow if optional SMTP relay is unreachable in dev
-            pass
+            return False

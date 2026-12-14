@@ -177,6 +177,7 @@ export interface AuthTokenResponse {
 
 export interface ForgotPasswordResponse {
   message: string;
+  email_delivery_configured?: boolean;
   dev_reset_token?: string | null;
   reset_url?: string | null;
 }

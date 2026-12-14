@@ -1,5 +1,5 @@
 import { ArrowRight, ChevronDown, ChevronUp, Eye, GitBranch, Layers, UserCheck } from "lucide-react";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useI18n } from "../context/LanguageContext";
 import { useProjectWorkspace } from "../context/ProjectContext";
 import type { ProjectDetail, Requirement } from "../types";
@@ -647,12 +647,24 @@ export function SystemVisualsPanel({ project }: { project: ProjectDetail }) {
   const { technicalView, isDeveloperAuthorized } = useProjectWorkspace();
   const showTechDetails = isDeveloperAuthorized && (technicalView || project.my_role === "developer");
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [selectedIdx, setSelectedIdx] = useState<number>(0);
+  const [showAllScreens, setShowAllScreens] = useState<boolean>(false);
+
+  // Reset component local selection strictly whenever the active project changes
+  useEffect(() => {
+    setExpandedId(null);
+    setSelectedIdx(0);
+    setShowAllScreens(false);
+  }, [project.id]);
 
   const { modules, flowSteps } = useMemo(() => deriveDynamicModules(project), [project]);
 
   if (modules.length === 0) {
     return null;
   }
+
+  const safeIdx = Math.min(selectedIdx, modules.length - 1);
+  const visibleModules = showAllScreens ? modules : [modules[safeIdx]];
 
   return (
     <section className="card" style={{ marginBottom: 20 }}>
@@ -677,8 +689,36 @@ export function SystemVisualsPanel({ project }: { project: ProjectDetail }) {
             </p>
           </div>
         </div>
-        <span className="badge badge-suggested">{t("visNotFinal")}</span>
+        <span className="badge badge-suggested">Proposed Prototype — Not Final Design</span>
       </div>
+
+      {/* Screen Selector (avoid overwhelming user with all module screens at once) */}
+      {modules.length > 1 && (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {modules.map((m, idx) => (
+              <button
+                key={m.id}
+                type="button"
+                className={`btn btn-sm ${!showAllScreens && safeIdx === idx ? "btn-primary" : "btn-secondary"}`}
+                onClick={() => {
+                  setShowAllScreens(false);
+                  setSelectedIdx(idx);
+                }}
+              >
+                {idx + 1}. {m.moduleName.split("&")[0].trim()}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setShowAllScreens((v) => !v)}
+          >
+            {showAllScreens ? "Focused View (1 Screen)" : `View All (${modules.length})`}
+          </button>
+        </div>
+      )}
 
       {/* Requirement-derived User Flow */}
       {flowSteps.length > 0 && (
@@ -726,11 +766,11 @@ export function SystemVisualsPanel({ project }: { project: ProjectDetail }) {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))",
+          gridTemplateColumns: showAllScreens ? "repeat(auto-fit, minmax(290px, 1fr))" : "minmax(0, 1fr)",
           gap: 14,
         }}
       >
-        {modules.map((mod) => {
+        {visibleModules.map((mod) => {
           const isExpanded = expandedId === mod.id;
           return (
             <div
@@ -815,14 +855,16 @@ export function SystemVisualsPanel({ project }: { project: ProjectDetail }) {
                 >
                   <div>
                     <Layers size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
-                    <strong>Key Actions:</strong> {mod.actions.join(" · ")}
+                    <strong>UI Components &amp; Main Actions:</strong> {mod.actions.join(" · ")}
                   </div>
                   <div>
-                    <strong>Inputs:</strong> {mod.inputs.join(", ")}
+                    <strong>Data Fields:</strong> {mod.inputs.join(", ")} → {mod.outputs.join(", ")}
                   </div>
-                  <div>
-                    <strong>Outputs:</strong> {mod.outputs.join(", ")}
-                  </div>
+                  {flowSteps.length > 1 && (
+                    <div>
+                      <strong>Navigation Flow:</strong> {flowSteps.join(" → ")}
+                    </div>
+                  )}
                   {mod.dependencies.length > 0 && (
                     <div style={{ color: "var(--accent)" }}>
                       <GitBranch size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />

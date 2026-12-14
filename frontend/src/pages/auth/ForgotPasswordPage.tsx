@@ -39,8 +39,18 @@ export function ForgotPasswordPage() {
 
           {error && <div className="alert alert-error">{error}</div>}
           {result && (
-            <div className="alert alert-success" style={{ flexDirection: "column" }}>
+            <div
+              className={`alert ${result.email_delivery_configured || result.dev_reset_token ? "alert-success" : "alert-error"}`}
+              style={{ flexDirection: "column" }}
+            >
               <div>{result.message}</div>
+              {!result.email_delivery_configured && !result.dev_reset_token && (
+                <div style={{ marginTop: 8 }}>
+                  <Link to="/reset-password" className="btn btn-secondary btn-sm">
+                    Already have a reset token? Enter it here
+                  </Link>
+                </div>
+              )}
               {result.dev_reset_token && (
                 <div style={{ marginTop: 8, width: "100%" }}>
                   <div style={{ fontSize: "0.75rem", fontWeight: 700, marginBottom: 4 }}>

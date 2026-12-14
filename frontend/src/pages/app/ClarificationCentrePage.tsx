@@ -15,6 +15,7 @@ import {
   Sparkles,
   Users,
   Workflow,
+  X,
   Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -26,7 +27,7 @@ import { ExpertRecommendationCard } from "../../components/ExpertRecommendationC
 import { GuidedWorkflow } from "../../components/GuidedWorkflow";
 import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
-import type { ClarificationMode, ClarificationQuestion, ProjectDetail, QuestionStatus } from "../../types";
+import type { ClarificationQuestion, ProjectDetail, QuestionStatus } from "../../types";
 
 type DecisionCategory =
   | "Users and Roles"
@@ -139,11 +140,10 @@ export function ClarificationCentrePage() {
   const [revisitingIds, setRevisitingIds] = useState<Record<string, boolean>>({});
   const [submittingIds, setSubmittingIds] = useState<Record<string, boolean>>({});
   const [deferringAll, setDeferringAll] = useState(false);
-  const [batchSubmitting, setBatchSubmitting] = useState(false);
-  const [switchingMode, setSwitchingMode] = useState(false);
   const [showAnalysisDetails, setShowAnalysisDetails] = useState(false);
   const [priorityFilter, setPriorityFilter] = useState<"all" | PriorityTier>("all");
   const [categoryFilter, setCategoryFilter] = useState<"all" | DecisionCategory>("all");
+  const [sessionQueueIds, setSessionQueueIds] = useState<string[]>([]);
   const [guidedIndex, setGuidedIndex] = useState<number>(() => {
     if (!projectId) return 0;
     const saved = localStorage.getItem(`clarityflow_qpos_${projectId}`);
@@ -257,13 +257,46 @@ export function ClarificationCentrePage() {
   };
 
   const TIER_ORDER: Record<PriorityTier, number> = { essential: 0, important: 1, optional: 2 };
+  const sortedAllClarifications = [...project.clarifications].sort((a, b) => {
+    const aPend = a.status === "pending" ? 0 : 1;
+    const bPend = b.status === "pending" ? 0 : 1;
+    const tierDiff = TIER_ORDER[getPriorityTier(a)] - TIER_ORDER[getPriorityTier(b)];
+    return tierDiff !== 0 ? tierDiff : aPend - bPend;
+  });
+
+  // Preserve stable question sequence across answers so Previous Question always returns to Q1/Q2 cleanly
+  useEffect(() => {
+    if (project.clarifications.length === 0) return;
+    setSessionQueueIds((prev) => {
+      const existingIds = new Set(project.clarifications.map((q) => q.id));
+      const kept = prev.filter((id) => existingIds.has(id));
+      const keptSet = new Set(kept);
+      const added = sortedAllClarifications.filter((q) => !keptSet.has(q.id)).map((q) => q.id);
+      if (added.length === 0 && kept.length === prev.length) return prev;
+      return [...kept, ...added];
+    });
+  }, [project.id, project.clarifications.length]);
+
   const allPending = project.clarifications
     .filter((q) => q.status === "pending" && !revisitingIds[q.id])
     .sort((a, b) => TIER_ORDER[getPriorityTier(a)] - TIER_ORDER[getPriorityTier(b)]);
 
   const presentCategories = Array.from(
-    new Set(allPending.map((q) => classifyQuestionCategory(q)))
+    new Set(project.clarifications.map((q) => classifyQuestionCategory(q)))
   ) as DecisionCategory[];
+
+  const orderedQuestions =
+    sessionQueueIds.length > 0
+      ? (sessionQueueIds
+          .map((id) => project.clarifications.find((q) => q.id === id))
+          .filter(Boolean) as ClarificationQuestion[])
+      : sortedAllClarifications;
+
+  const guidedQuestions = orderedQuestions.filter((q) => {
+    if (priorityFilter !== "all" && getPriorityTier(q) !== priorityFilter) return false;
+    if (categoryFilter !== "all" && classifyQuestionCategory(q) !== categoryFilter) return false;
+    return true;
+  });
 
   const filteredPending = allPending.filter((q) => {
     if (priorityFilter !== "all" && getPriorityTier(q) !== priorityFilter) return false;
@@ -287,8 +320,9 @@ export function ClarificationCentrePage() {
   ) => {
     if (submittingIds[q.id]) return;
 
-    const chosenOpt = selectedOptions[q.id] ?? null;
-    const answerNote = customAnswers[q.id] ?? "";
+    const chosenOpt = selectedOptions[q.id] ?? q.selected_option ?? null;
+    const savedCustom = q.answer_text && q.answer_text !== q.selected_option ? q.answer_text : "";
+    const answerNote = customAnswers[q.id] ?? savedCustom;
     const targetStatus: QuestionStatus = mode === "defer" ? "deferred" : "answered";
 
     setError("");
@@ -332,7 +366,9 @@ export function ClarificationCentrePage() {
 
       await loadProject({ silent: true });
       void refreshWorkspace({ silent: true });
-      setGuidedIndex((prev) => Math.max(0, Math.min(prev, Math.max(0, filteredPending.length - 2))));
+      setGuidedIndex((prev) =>
+        prev < Math.max(0, guidedQuestions.length - 1) ? prev + 1 : prev
+      );
 
       setFeedback(
         mode === "defer"
@@ -351,68 +387,6 @@ export function ClarificationCentrePage() {
         delete next[q.id];
         return next;
       });
-    }
-  };
-
-  const handleModeChange = async (nextMode: ClarificationMode) => {
-    setSwitchingMode(true);
-    setError("");
-    setFeedback("");
-    try {
-      const updatedSummary = await api.updateClarificationMode(project.id, {
-        clarification_mode: nextMode,
-      });
-      setProject((prev) =>
-        prev ? { ...prev, clarification_mode: updatedSummary.clarification_mode } : prev
-      );
-      setGuidedIndex(0);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to switch view mode.");
-    } finally {
-      setSwitchingMode(false);
-    }
-  };
-
-  const handleBatchSubmit = async () => {
-    const items = filteredPending
-      .map((q) => {
-        const chosenOpt = selectedOptions[q.id] || null;
-        const customText = (customAnswers[q.id] || "").trim();
-        if (!chosenOpt && !customText) return null;
-        return {
-          question_id: q.id,
-          selected_option: chosenOpt,
-          answer_text: customText,
-          status: "answered" as QuestionStatus,
-          defer: false,
-        };
-      })
-      .filter((x): x is NonNullable<typeof x> => x !== null);
-
-    if (items.length === 0 || batchSubmitting) return;
-    setBatchSubmitting(true);
-    setError("");
-    setFeedback("");
-    try {
-      const updatedList = await api.batchAnswerClarifications(project.id, items);
-      setProject((prev) => (prev ? { ...prev, clarifications: updatedList } : prev));
-      setSelectedOptions((prev) => {
-        const next = { ...prev };
-        for (const it of items) delete next[it.question_id];
-        return next;
-      });
-      setCustomAnswers((prev) => {
-        const next = { ...prev };
-        for (const it of items) delete next[it.question_id];
-        return next;
-      });
-      await loadProject({ silent: true });
-      void refreshWorkspace({ silent: true });
-      setFeedback(`Saved ${items.length} answer(s) and updated project analysis.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Batch save failed.");
-    } finally {
-      setBatchSubmitting(false);
     }
   };
 
@@ -453,21 +427,30 @@ export function ClarificationCentrePage() {
       delete next[qId];
       return next;
     });
+    // Discard unsaved edits so the original saved answer stays intact
+    setSelectedOptions((prev) => {
+      const next = { ...prev };
+      delete next[qId];
+      return next;
+    });
+    setCustomAnswers((prev) => {
+      const next = { ...prev };
+      delete next[qId];
+      return next;
+    });
   };
 
-  const activeMode: ClarificationMode = project.clarification_mode === "quick" ? "quick" : "guided";
-  const safeGuidedIndex = filteredPending.length > 0 ? Math.min(guidedIndex, filteredPending.length - 1) : 0;
-  const readyBatchCount = filteredPending.filter(
-    (q) => Boolean(selectedOptions[q.id] || (customAnswers[q.id] || "").trim())
-  ).length;
+  const safeGuidedIndex =
+    guidedQuestions.length > 0 ? Math.min(guidedIndex, guidedQuestions.length - 1) : 0;
 
   const renderQuestionCard = (
     q: ClarificationQuestion,
     idxLabel: string,
     isRevisiting = false
   ) => {
-    const chosen = selectedOptions[q.id] || "";
-    const custom = customAnswers[q.id] || "";
+    const chosen = selectedOptions[q.id] ?? q.selected_option ?? "";
+    const savedCustom = q.answer_text && q.answer_text !== q.selected_option ? q.answer_text : "";
+    const custom = customAnswers[q.id] ?? savedCustom;
     const isBusy = Boolean(submittingIds[q.id]);
     const cat = classifyQuestionCategory(q);
     const tier = getPriorityTier(q);
@@ -494,6 +477,11 @@ export function ClarificationCentrePage() {
             {showTechMeta && q.slot_name && (
               <span className="badge badge-neutral mono">slot: {q.slot_name}</span>
             )}
+            {q.status !== "pending" && !isRevisiting && (
+              <span className={`badge ${(QUESTION_STATUS_LABEL[q.status] || { badgeClass: "badge-client_selected" }).badgeClass}`}>
+                {(QUESTION_STATUS_LABEL[q.status] || { label: q.status }).label}
+              </span>
+            )}
             {isRevisiting && <span className="badge badge-client_selected">Editing Saved Answer</span>}
           </div>
           {isRevisiting && (
@@ -502,8 +490,11 @@ export function ClarificationCentrePage() {
               className="btn btn-secondary btn-sm"
               disabled={isBusy}
               onClick={() => handleCancelRevisit(q.id)}
+              aria-label="Cancel"
+              title="Cancel and keep previous saved answer"
             >
-              Cancel Edit
+              <X size={14} />
+              <span>Cancel</span>
             </button>
           )}
         </div>
@@ -657,7 +648,7 @@ export function ClarificationCentrePage() {
 
         <div style={{ display: "flex", gap: 8, justifyContent: "space-between", flexWrap: "wrap", alignItems: "center" }}>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {activeMode === "guided" && !isRevisiting && (
+            {!isRevisiting && (
               <>
                 <button
                   type="button"
@@ -671,8 +662,8 @@ export function ClarificationCentrePage() {
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  disabled={isBusy || safeGuidedIndex >= filteredPending.length - 1}
-                  onClick={() => setGuidedIndex((i) => Math.min(filteredPending.length - 1, i + 1))}
+                  disabled={isBusy || safeGuidedIndex >= guidedQuestions.length - 1}
+                  onClick={() => setGuidedIndex((i) => Math.min(guidedQuestions.length - 1, i + 1))}
                 >
                   <span>Next Question</span>
                   <ChevronRight size={14} />
@@ -874,26 +865,7 @@ export function ClarificationCentrePage() {
             )}
           </div>
 
-          <div style={{ display: "flex", gap: 6 }}>
-            <button
-              type="button"
-              className={`btn btn-sm ${activeMode === "guided" ? "btn-primary" : "btn-secondary"}`}
-              disabled={switchingMode}
-              onClick={() => void handleModeChange("guided")}
-            >
-              <HelpCircle size={13} />
-              <span>One Question at a Time</span>
-            </button>
-            <button
-              type="button"
-              className={`btn btn-sm ${activeMode === "quick" ? "btn-primary" : "btn-secondary"}`}
-              disabled={switchingMode}
-              onClick={() => void handleModeChange("quick")}
-            >
-              <Zap size={13} />
-              <span>All Questions (Batch)</span>
-            </button>
-          </div>
+          <span className="badge badge-neutral">One Question at a Time</span>
         </div>
 
         {presentCategories.length > 1 && (
@@ -930,19 +902,19 @@ export function ClarificationCentrePage() {
         )}
       </div>
 
-      {/* 5 & 6. Individual Question vs Separate Batch View */}
+      {/* 5 & 6. Single-Question Guided Interface (with full Previous Question history) */}
       <div style={{ marginBottom: 24 }}>
-        {filteredPending.length === 0 ? (
+        {guidedQuestions.length === 0 ? (
           <div className="card">
             <div style={{ display: "flex", alignItems: "center", gap: 10, color: "#047857" }}>
               <CheckCircle2 size={20} />
               <strong>
-                {allPending.length === 0
-                  ? `All questions reviewed (${answered.length} answered, ${deferred.length} deferred / open).`
-                  : "No pending questions match the selected filter."}
+                {project.clarifications.length === 0
+                  ? "No clarification questions generated for this project."
+                  : `All questions reviewed (${answered.length} answered, ${deferred.length} deferred / open).`}
               </strong>
             </div>
-            {allPending.length > 0 && (
+            {project.clarifications.length > 0 && (
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
@@ -950,67 +922,19 @@ export function ClarificationCentrePage() {
                 onClick={() => {
                   setPriorityFilter("all");
                   setCategoryFilter("all");
+                  setGuidedIndex(0);
                 }}
               >
-                Show All Pending Questions ({allPending.length})
+                Show All Questions ({project.clarifications.length})
               </button>
             )}
           </div>
-        ) : activeMode === "guided" ? (
+        ) : (
           renderQuestionCard(
-            filteredPending[safeGuidedIndex],
-            `Question ${safeGuidedIndex + 1} of ${filteredPending.length}`,
+            guidedQuestions[safeGuidedIndex],
+            `Question ${safeGuidedIndex + 1} of ${guidedQuestions.length}`,
             false
           )
-        ) : (
-          <div>
-            <div
-              className="card card-compact"
-              style={{
-                marginBottom: 14,
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: 10,
-              }}
-            >
-              <span style={{ fontSize: "0.88rem", color: "var(--text-secondary)" }}>
-                Batch Mode: answer multiple grouped questions and save together.
-              </span>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={batchSubmitting || readyBatchCount === 0}
-                onClick={() => void handleBatchSubmit()}
-              >
-                <Zap size={14} />
-                <span>
-                  {batchSubmitting
-                    ? "Saving Batch..."
-                    : `Save Selected Answers (${readyBatchCount})`}
-                </span>
-              </button>
-            </div>
-            {presentCategories
-              .filter((c) => categoryFilter === "all" || c === categoryFilter)
-              .map((cat) => {
-                const groupQs = filteredPending.filter((q) => classifyQuestionCategory(q) === cat);
-                if (groupQs.length === 0) return null;
-                return (
-                  <div key={cat} style={{ marginBottom: 18 }}>
-                    <h3 style={{ margin: "0 0 8px", fontSize: "0.98rem", fontWeight: 700, color: "var(--accent)" }}>
-                      {cat} ({groupQs.length})
-                    </h3>
-                    <div style={{ display: "grid", gap: 12 }}>
-                      {groupQs.map((q, idx) =>
-                        renderQuestionCard(q, `${cat} #${idx + 1}`, false)
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-          </div>
         )}
       </div>
 

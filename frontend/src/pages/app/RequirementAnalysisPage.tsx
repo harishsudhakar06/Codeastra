@@ -268,7 +268,8 @@ export function RequirementAnalysisPage() {
     (req.rationale || "").includes("[Possible duplicate");
 
   const isSuggestionReq = (req: Requirement) =>
-    req.status === "inferred" || req.status === "suggested" || req.source === "system_suggested";
+    (req.approval_status || "") !== "rejected" &&
+    (req.status === "inferred" || req.status === "suggested");
 
   const matchesFilterGroup = (req: Requirement, group: AnalysisFilterGroup) => {
     if (group === "all") return true;
@@ -1981,7 +1982,7 @@ export function RequirementAnalysisPage() {
                   {t("anaOptionalSugHeading")} ({suggestionReqs.length})
                 </h3>
                 <div style={{ display: "grid", gap: 8 }}>
-                  {suggestionReqs.slice(0, 4).map((req) => (
+                  {suggestionReqs.map((req) => (
                     <div
                       key={req.id}
                       className="card card-compact"
@@ -2065,7 +2066,7 @@ export function RequirementAnalysisPage() {
       {/* Sub-step 3: How Your System Could Look + Continue to Questions */}
       {analysisStep === 3 && (
         <div style={{ display: "grid", gap: 16, marginBottom: 20 }}>
-          <SystemVisualsPanel project={project} />
+          <SystemVisualsPanel key={project.id} project={project} />
 
           <div className="card card-compact" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
             <div>
