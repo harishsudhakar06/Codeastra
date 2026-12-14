@@ -1710,7 +1710,7 @@ class ProjectService:
                 question.answer_text = payload.answer_text.strip()
             if question.requirement_id and next_q_status != "not_applicable":
                 req = db.query(Requirement).filter(Requirement.id == question.requirement_id).first()
-                if req and req.status in {"missing", "ambiguous", "conflicting", "unresolved"}:
+                if req and req.status in {"missing", "ambiguous", "conflicting", "unresolved", "client_selected"}:
                     req.status = "unresolved"
                     req.approval_status = (
                         "rejected"
@@ -1801,16 +1801,58 @@ class ProjectService:
 
             # Promote linked requirement based on explicit client response
             new_req_status = "client_selected" if payload.selected_option else "confirmed"
+            decision_headline = re.sub(
+                r"\s+", " ", (payload.selected_option or "").strip() or payload.answer_text.strip()
+            ).strip()
+            short_decision = decision_headline[:85].rstrip(".,;:") + (
+                "..." if len(decision_headline) > 85 else ""
+            )
+
+            def _extract_topic(raw_title: str) -> str:
+                t = (raw_title or "").strip()
+                m_dec = re.match(
+                    r"^(?:Decided|Agreed Decision|Confirmed Decision)\s*\(([^)]+)\)\s*:",
+                    t,
+                    flags=re.IGNORECASE,
+                )
+                if m_dec:
+                    return m_dec.group(1).strip()
+                stripped = re.sub(
+                    r"^(?:Missing Specification|Unresolved Decision|Needs Clarification|Clarification Needed|Agreed Decision|Confirmed Decision|Decided)\s*:\s*",
+                    "",
+                    t,
+                    flags=re.IGNORECASE,
+                ).strip()
+                return stripped or t or "Clarified Requirement"
+
             if question.requirement_id:
                 req = db.query(Requirement).filter(Requirement.id == question.requirement_id).first()
                 if req:
                     updated_req = req
+                    prev_status = req.status
+                    prev_title = req.title or ""
+                    clean_topic = _extract_topic(prev_title)
+                    is_gap_req = prev_status in {"missing", "ambiguous", "conflicting", "unresolved"} or bool(
+                        re.match(
+                            r"^(?:Missing Specification|Unresolved Decision|Needs Clarification|Clarification Needed|Agreed Decision|Confirmed Decision|Decided)",
+                            prev_title,
+                            flags=re.IGNORECASE,
+                        )
+                    )
                     req.status = new_req_status
                     req.approval_status = "approved" if requested_status == "approved" else new_req_status
                     req.provenance = "client_clarification"
                     req.source = "client_clarification"
-                    base_desc = req.description.split("\n\nClarified decision:")[0].strip()
-                    req.description = f"{base_desc}\n\nClarified decision: {combined_answer}"
+                    if is_gap_req:
+                        req.title = f"Decided ({clean_topic}): {short_decision}"[:240]
+                        req.description = f"Client decision for {clean_topic}: {combined_answer}"
+                    else:
+                        base_desc = (
+                            req.description.split("\n\nClarified decision:")[0]
+                            .split("\n\nConfirmed decision:")[0]
+                            .strip()
+                        )
+                        req.description = f"{base_desc}\n\nConfirmed decision: {combined_answer}"
                     req.rationale = f"Resolved via clarification by {user.full_name}."
                     req.confidence = 0.96
                     # Also resolve conflict partner if present
@@ -1828,8 +1870,23 @@ class ProjectService:
                                 "should be updated or removed."
                             )
 
-                    # Add proposed deliverable for newly confirmed non-budget/schedule requirement if absent
+                    # Sync matching RequirementFindings so stale "Missing Specification:" labels never linger
+                    for f_row in (project.findings or []):
+                        f_title_low = (f_row.title or "").lower()
+                        if (q_slot and f_row.slot_name == q_slot) or (
+                            f_title_low.startswith("missing specification:")
+                            and clean_topic.lower() in f_title_low
+                        ):
+                            f_row.title = req.title
+                            f_row.description = req.description
+                            f_row.classification = "confirmed"
+                            f_row.review_status = "accepted"
+
+                    # Add or update deliverable for resolved non-budget/schedule requirement
                     if req.requirement_type not in {"schedule_constraint", "budget_constraint", "objective"}:
+                        deliv_title = f"Deliver {clean_topic}: {short_decision}"[:240]
+                        deliv_desc = f"Implements confirmed decision for {clean_topic}: {combined_answer}"
+                        deliv_ac = f"Meets clarified requirement ({req.code}): {combined_answer[:220]}"
                         existing_deliv = (
                             db.query(Deliverable)
                             .filter(
@@ -1838,6 +1895,21 @@ class ProjectService:
                             )
                             .first()
                         )
+                        if existing_deliv:
+                            existing_deliv.title = deliv_title
+                            existing_deliv.description = deliv_desc
+                            existing_deliv.acceptance_criteria = deliv_ac
+                        else:
+                            for d_row in (project.deliverables or []):
+                                if (
+                                    (d_row.title or "").lower().startswith("deliver missing specification:")
+                                    or "missing specification:" in (d_row.title or "").lower()
+                                ) and clean_topic.lower() in (d_row.title or "").lower():
+                                    d_row.title = deliv_title
+                                    d_row.description = deliv_desc
+                                    d_row.acceptance_criteria = deliv_ac
+                                    existing_deliv = d_row
+                                    break
                         if not existing_deliv:
                             deliv_code = cls._allocate_codes(db, project.id, "DEL", 1)[0]
                             db.add(
@@ -1845,8 +1917,8 @@ class ProjectService:
                                     project_id=project.id,
                                     requirement_id=req.id,
                                     code=deliv_code,
-                                    title=f"Deliver {req.title.replace('Missing Specification: ', '').replace('Unresolved Decision: ', '')}",
-                                    description=combined_answer,
+                                    title=deliv_title,
+                                    description=deliv_desc,
                                     phase=(
                                         "Security & Access Control"
                                         if req.category == "security_compliance"
@@ -1854,7 +1926,7 @@ class ProjectService:
                                     ),
                                     priority=req.priority,
                                     priority_rationale=f"Derived from resolved clarification on {req.code}.",
-                                    acceptance_criteria=f"Meets clarified requirement ({req.code}): {combined_answer[:220]}",
+                                    acceptance_criteria=deliv_ac,
                                     dependencies="None (added from clarification resolution)",
                                     estimated_effort="Not estimated (pending team breakdown)",
                                     related_requirement_codes=[req.code],

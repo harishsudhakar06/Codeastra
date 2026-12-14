@@ -970,7 +970,13 @@ class IntelligencePipeline:
             role = get_attr(r, "stakeholder_role", "")
             role_tag = f" ({role})" if role else ""
             cat = str(get_attr(r, "category", "functional"))
-            entry = f"- [{prefix}{get_attr(r, 'status').upper()}]{role_tag} {get_attr(r, 'title')}: {get_attr(r, 'description')}"
+            clean_title = re.sub(
+                r"^(?:Missing Specification|Unresolved Decision|Needs Clarification|Clarification Needed)\s*:\s*",
+                "",
+                str(get_attr(r, "title", "")),
+                flags=re.IGNORECASE,
+            ).strip()
+            entry = f"- [{prefix}{get_attr(r, 'status').upper()}]{role_tag} {clean_title}: {get_attr(r, 'description')}"
             if cat == "constraint":
                 constraint_lines.append(entry)
             elif cat in {"non_functional", "security_compliance"}:
@@ -1236,8 +1242,16 @@ class IntelligencePipeline:
         )
         sec2 = brief_fields.get("project_context") or f"Domain: {domain}"
 
+        def _clean_confirmed_title(obj) -> str:
+            return re.sub(
+                r"^(?:Missing Specification|Unresolved Decision|Needs Clarification|Clarification Needed)\s*:\s*",
+                "",
+                str(get_attr(obj, "title", "")),
+                flags=re.IGNORECASE,
+            ).strip()
+
         sec3 = "\n".join(
-            f"- [{get_attr(r, 'code')}] ({str(get_attr(r, 'priority', 'medium')).upper()}) {get_attr(r, 'title')}: {get_attr(r, 'description')}"
+            f"- [{get_attr(r, 'code')}] ({str(get_attr(r, 'priority', 'medium')).upper()}) {_clean_confirmed_title(r)}: {get_attr(r, 'description')}"
             for r in confirmed_items
         ) or "No client-confirmed requirements finalized yet."
 
@@ -1250,11 +1264,11 @@ class IntelligencePipeline:
         sec5 = brief_fields.get("open_questions_summary") or "No open clarification questions."
 
         fn_lines = [
-            f"- [{get_attr(r, 'code')} | {get_attr(r, 'source_location') or 'Core'}] {get_attr(r, 'title')}: {get_attr(r, 'description')}"
+            f"- [{get_attr(r, 'code')} | {get_attr(r, 'source_location') or 'Core'}] {_clean_confirmed_title(r)}: {get_attr(r, 'description')}"
             for r in func_items
         ]
         nfr_lines = [
-            f"- [{get_attr(r, 'code')} | {str(get_attr(r, 'category')).upper()}] {get_attr(r, 'title')}: {get_attr(r, 'description')}"
+            f"- [{get_attr(r, 'code')} | {str(get_attr(r, 'category')).upper()}] {_clean_confirmed_title(r)}: {get_attr(r, 'description')}"
             for r in nfr_items
         ]
         sec6 = (
