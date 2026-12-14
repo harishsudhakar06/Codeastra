@@ -2085,8 +2085,38 @@ class RuleEngine:
         if not roles_list:
             roles_list = list(profile.default_roles or ("End Users", "Operations Staff", "Administrators"))
         roles_str = ", ".join(roles_list[:4])
-        auth_primary_role = roles_list[0] if roles_list else "End Users"
-        auth_admin_roles = ", ".join(roles_list[1:3]) if len(roles_list) > 1 else "Staff & Administrators"
+        privileged_tokens = (
+            "admin",
+            "administrator",
+            "staff",
+            "employee",
+            "manager",
+            "supervisor",
+            "operator",
+            "doctor",
+            "physician",
+            "nurse",
+            "clinician",
+            "faculty",
+            "teacher",
+            "instructor",
+            "moderator",
+            "engineer",
+        )
+        admin_staff_roles = [
+            r for r in roles_list if any(tok in r.lower() for tok in privileged_tokens)
+        ]
+        end_user_roles = [r for r in roles_list if r not in admin_staff_roles]
+        auth_end_user_label = ", ".join(end_user_roles[:2]) if end_user_roles else ""
+        auth_admin_roles = ", ".join(admin_staff_roles[:3]) if admin_staff_roles else "Staff & Administrators"
+        if auth_end_user_label and "health" not in profile.name.lower() and "bank" not in profile.name.lower():
+            auth_third_option = (
+                f"Public / guest browsing for {auth_end_user_label}; authenticated RBAC login for {auth_admin_roles}"
+            )
+        else:
+            auth_third_option = (
+                f"Authenticated portal login with multi-factor verification (2FA/OTP) and strict RBAC for {auth_admin_roles}"
+            )
         is_bookstore = (
             "bookstore" in profile.name.lower()
             or "librar" in profile.name.lower()
@@ -2107,7 +2137,7 @@ class RuleEngine:
                 [
                     f"Email & password accounts with role-based permissions ({roles_str})",
                     "Single Sign-On (SSO / OAuth) for organization staff + managed portal logins",
-                    f"Public / guest access for {auth_primary_role}; authenticated RBAC login for {auth_admin_roles}",
+                    auth_third_option,
                 ],
                 "required_missing",
             ),

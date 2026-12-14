@@ -268,3 +268,41 @@ def test_basic_sales_reports_no_payment_question_and_options_match_questions() -
         assert "online checkout" not in " ".join(q.options).lower()
 
 
+def test_no_option_gives_administrators_or_staff_public_or_guest_access() -> None:
+    from app.services.nlp.rule_engine import RuleEngine
+
+    engine = RuleEngine()
+    samples = [
+        ("QuickCart Shopping App", "Auto-detect", QUICKCART_REQUEST),
+        (
+            "Internal Ops Console",
+            "General Business Management",
+            "Administrators and staff manage inventory approvals and internal audit logs.",
+        ),
+        (
+            "City Clinic Portal",
+            "Healthcare and Hospitals",
+            "Patients schedule appointments while doctors and hospital staff update medical records.",
+        ),
+        (
+            "Campus Learning Hub",
+            "Education and EdTech",
+            "Students view assignments while faculty and administrators manage grading.",
+        ),
+    ]
+    for title, domain, text in samples:
+        res = engine.analyze(raw_text=text, explicit_domain=domain, project_title=title)
+        for q in res.questions:
+            for opt in q.options:
+                low = opt.lower()
+                if "public" in low or "guest" in low:
+                    assert "public / guest access for administrators" not in low
+                    assert "public / guest browsing for administrators" not in low
+                    assert "public / guest access for staff" not in low
+                    # Check the clause before ';' (if present) never gives admin/staff public/guest access
+                    public_clause = low.split(";")[0]
+                    assert "admin" not in public_clause, f"Admin in public/guest clause: {opt}"
+                    assert "staff" not in public_clause, f"Staff in public/guest clause: {opt}"
+
+
+
