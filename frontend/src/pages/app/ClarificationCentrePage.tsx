@@ -743,14 +743,45 @@ export function ClarificationCentrePage() {
               <span>Defer Optional ({optionalCount})</span>
             </button>
           )}
-          <Link to={`/app/projects/${project.id}/brief`} className="btn btn-primary btn-sm">
-            <span>Go to Project Brief</span>
-            <ChevronRight size={14} />
+          <Link to={`/app/projects/${project.id}/brief`} className="btn btn-primary">
+            <span>Continue to Project Brief</span>
+            <ChevronRight size={15} />
           </Link>
         </div>
       </div>
 
       <GuidedWorkflow currentStage={4} project={project} hideStatusBar />
+
+      {/* Top Stage 4 -> Stage 5 Navigation Bar (prominent at the top — zero scrolling needed) */}
+      <div
+        className="card card-compact"
+        style={{
+          marginBottom: 16,
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 10,
+          background: guidedQuestions.length === 0 ? "var(--action-soft)" : "var(--bg-subtle)",
+          border: guidedQuestions.length === 0 ? "1.5px solid var(--action)" : "1px solid var(--border-strong)",
+        }}
+      >
+        <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--text-primary)" }}>
+          {guidedQuestions.length === 0
+            ? "All pending clarification questions have been reviewed. Ready for Stage 5!"
+            : `${allPending.length} pending question(s) remaining · Answers save automatically.`}
+        </div>
+        <div className="action-bar-wrap">
+          <Link to={`/app/projects/${project.id}/analysis`} className="btn btn-secondary btn-sm">
+            <ChevronLeft size={15} />
+            <span>Return to Review Analysis</span>
+          </Link>
+          <Link to={`/app/projects/${project.id}/brief`} className="btn btn-primary">
+            <span>Continue to Project Brief</span>
+            <ChevronRight size={16} />
+          </Link>
+        </div>
+      </div>
 
       {/* 2. Compact Clarification Summary + Expandable Analysis Details */}
       <div className="card card-compact" style={{ marginBottom: 16 }}>
@@ -931,29 +962,36 @@ export function ClarificationCentrePage() {
       {/* 5 & 6. Single-Question Guided Interface (with full Previous Question history) */}
       <div style={{ marginBottom: 24 }}>
         {guidedQuestions.length === 0 ? (
-          <div className="card">
-            <div style={{ display: "flex", alignItems: "center", gap: 10, color: "#047857" }}>
-              <CheckCircle2 size={20} />
-              <strong>
-                {project.clarifications.length === 0
-                  ? "No clarification questions generated for this project."
-                  : `All questions reviewed (${answered.length} answered, ${deferred.length} deferred / open).`}
-              </strong>
+          <div className="card" style={{ border: "1.5px solid var(--action)", background: "var(--action-soft)" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, color: "var(--action)" }}>
+                <CheckCircle2 size={20} />
+                <strong>
+                  {project.clarifications.length === 0
+                    ? "No clarification questions generated for this project."
+                    : `All questions reviewed (${answered.length} answered, ${deferred.length} deferred / open).`}
+                </strong>
+              </div>
+              <div className="action-bar-wrap">
+                {project.clarifications.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setPriorityFilter("all");
+                      setCategoryFilter("all");
+                      setGuidedIndex(0);
+                    }}
+                  >
+                    Show All Questions ({project.clarifications.length})
+                  </button>
+                )}
+                <Link to={`/app/projects/${project.id}/brief`} className="btn btn-primary">
+                  <span>Continue to Project Brief</span>
+                  <ChevronRight size={16} />
+                </Link>
+              </div>
             </div>
-            {project.clarifications.length > 0 && (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ marginTop: 10 }}
-                onClick={() => {
-                  setPriorityFilter("all");
-                  setCategoryFilter("all");
-                  setGuidedIndex(0);
-                }}
-              >
-                Show All Questions ({project.clarifications.length})
-              </button>
-            )}
           </div>
         ) : (
           renderQuestionCard(
@@ -998,7 +1036,7 @@ export function ClarificationCentrePage() {
                     </div>
                   </div>
                   {q.selected_option && (
-                    <div style={{ fontSize: "0.84rem", color: "#1E40AF", fontWeight: 500, marginTop: 4 }}>
+                    <div style={{ fontSize: "0.84rem", color: "var(--accent)", fontWeight: 500, marginTop: 4 }}>
                       Selected: {q.selected_option}
                     </div>
                   )}
@@ -1013,28 +1051,6 @@ export function ClarificationCentrePage() {
           </div>
         </div>
       )}
-
-      {/* 7. Bottom Navigation */}
-      <div
-        className="card card-compact"
-        style={{
-          marginTop: 22,
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 10,
-        }}
-      >
-        <Link to={`/app/projects/${project.id}/analysis`} className="btn btn-secondary">
-          <ChevronLeft size={16} />
-          <span>Return to Review Analysis</span>
-        </Link>
-        <Link to={`/app/projects/${project.id}/brief`} className="btn btn-primary">
-          <span>Continue to Project Brief</span>
-          <ChevronRight size={16} />
-        </Link>
-      </div>
     </div>
   );
 }
