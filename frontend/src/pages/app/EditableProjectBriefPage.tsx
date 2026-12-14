@@ -674,9 +674,69 @@ export function EditableProjectBriefPage() {
               ? `Last saved ${new Date(lastSavedAt).toLocaleDateString()}`
               : "Structured brief saved"}
           </p>
+
+          {isScopeApproved && project.brief && (
+            <div style={{ marginTop: 6 }}>
+              <div
+                role="button"
+                tabIndex={0}
+                className="handover-tooltip"
+                aria-label="Hand Over to Development"
+                onClick={() => {
+                  if (isDeveloperAuthorized || project.can_access_technical_view || isDemoAccount) {
+                    setTechnicalView(true, Boolean(project.can_access_technical_view));
+                    navigate(`/app/projects/${project.id}/developer-workspace`);
+                  } else {
+                    navigate(`/app/projects/${project.id}/members`);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    if (isDeveloperAuthorized || project.can_access_technical_view || isDemoAccount) {
+                      setTechnicalView(true, Boolean(project.can_access_technical_view));
+                      navigate(`/app/projects/${project.id}/developer-workspace`);
+                    } else {
+                      navigate(`/app/projects/${project.id}/members`);
+                    }
+                  }
+                }}
+              >
+                <GitBranch size={16} style={{ color: "var(--accent)", flexShrink: 0 }} />
+                <span style={{ fontSize: "0.88rem", fontWeight: 600 }}>
+                  {isDeveloperAuthorized || project.can_access_technical_view || isDemoAccount
+                    ? "Stage 5 complete — Hand over to development (click to switch to Developer Mode)"
+                    : "Stage 5 complete — Invite a developer to hand over"}
+                </span>
+                <ArrowRight size={15} style={{ color: "var(--accent)", flexShrink: 0 }} />
+              </div>
+            </div>
+          )}
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {isOwner && !isScopeApproved && project.brief && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                setHandoverAfterApprove(false);
+                setShowApprovalConfirm(true);
+              }}
+            >
+              <ShieldCheck size={15} />
+              <span>Approve Project Scope</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className={`btn ${isScopeApproved ? "btn-primary" : "btn-secondary"} btn-sm`}
+            onClick={() => void handlePdfExport()}
+            disabled={exporting}
+          >
+            <FileDown size={14} />
+            <span>{exporting ? t("briefBtnGeneratingPdf") : "Download Project Brief (PDF)"}</span>
+          </button>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
@@ -693,15 +753,6 @@ export function EditableProjectBriefPage() {
           >
             <FileDown size={14} />
             <span>{t("briefDownloadMd")}</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => void handlePdfExport()}
-            disabled={exporting}
-          >
-            <FileDown size={14} />
-            <span>{exporting ? t("briefBtnGeneratingPdf") : "Download Project Brief (PDF)"}</span>
           </button>
         </div>
       </div>
@@ -1795,63 +1846,13 @@ export function EditableProjectBriefPage() {
         </div>
       </div>
 
-      {/* Prominent Customer -> Developer Handover Transition after Stage 5 */}
-      <div
-        className="card"
-        style={{
-          marginTop: 18,
-          background: "var(--accent-soft)",
-          border: "1px solid var(--accent)",
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 14,
-        }}
-      >
-        <div style={{ flex: 1, minWidth: 250 }}>
-          <h2 style={{ margin: 0, fontSize: "1.08rem", fontWeight: 700, color: "var(--text-primary)" }}>
-            Hand Over to Development
-          </h2>
-          <p style={{ margin: "4px 0 0", fontSize: "0.88rem", color: "var(--text-secondary)", lineHeight: 1.5 }}>
-            Your requirements have been analysed and organised. Review and approve the project scope before continuing to technical planning.
-          </p>
-          {inferredReqs.length > 0 && (
-            <div style={{ marginTop: 6, fontSize: "0.8rem", color: "#B45309" }}>
-              Note: {inferredReqs.length} inferred assumption(s) remain clearly marked and are not treated as confirmed requirements.
-            </div>
-          )}
+      {isScopeApproved && inferredReqs.length > 0 && (
+        <div className="alert alert-warning" style={{ marginTop: 14 }}>
+          <span>
+            Note: {inferredReqs.length} inferred assumption(s) remain clearly marked inside the brief and are not treated as confirmed requirements.
+          </span>
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {!project.brief ? (
-            <span className="badge badge-neutral">Generate brief before handover</span>
-          ) : (isDeveloperAuthorized || project.can_access_technical_view || isDemoAccount) ? (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => {
-                if (!isScopeApproved && isOwner) {
-                  setHandoverAfterApprove(true);
-                  setShowApprovalConfirm(true);
-                } else {
-                  setTechnicalView(true, Boolean(project.can_access_technical_view));
-                  navigate(`/app/projects/${project.id}/developer-workspace`);
-                }
-              }}
-            >
-              <GitBranch size={16} />
-              <span>Hand Over to Development</span>
-              <ArrowRight size={15} />
-            </button>
-          ) : (
-            <Link to={`/app/projects/${project.id}/members`} className="btn btn-primary">
-              <GitBranch size={16} />
-              <span>Invite Developer for Technical Handover</span>
-              <ArrowRight size={15} />
-            </Link>
-          )}
-        </div>
-      </div>
+      )}
     </div>
   );
 }
