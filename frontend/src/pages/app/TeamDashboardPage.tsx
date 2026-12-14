@@ -14,7 +14,7 @@ import { ProjectStatusBadge, RequirementStatusBadge } from "../../components/Sta
 import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { DashboardData, RequirementStatus } from "../../types";
-import { getResumeStagePath } from "../../utils/workflow";
+import { getDisplayStepNumber, getResumeStagePath } from "../../utils/workflow";
 
 const ALL_STATUSES: RequirementStatus[] = [
   "confirmed",
@@ -175,7 +175,7 @@ export function TeamDashboardPage() {
                         {proj.title}
                       </Link>
                       <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
-                        {proj.client_name} · {translateDomain(proj.domain)} · Step {proj.workflow_stage >= 6 ? 5 : proj.workflow_stage}/5
+                        {proj.client_name} · {translateDomain(proj.domain)} · Step {getDisplayStepNumber(proj.workflow_stage)}/5
                       </div>
                     </td>
                     <td>

@@ -25,6 +25,7 @@ import { BrandLogo } from "./BrandLogo";
 import { DemoIntroModal } from "./DemoIntroModal";
 import { HelpAssistantWidget } from "./HelpAssistantWidget";
 import { PreferencesBar } from "./PreferencesBar";
+import { getDisplayStepForPath, getResumeStagePath } from "../utils/workflow";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
@@ -350,7 +351,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {activeProject ? (
                 <Link
                   key={activeProject.id}
-                  to={`/app/projects/${activeProject.id}/analysis`}
+                  to={getResumeStagePath(activeProject)}
                   className="header-live-pill"
                   title={activeProject.title}
                 >
@@ -359,9 +360,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     {activeProject.title}
                   </span>
                   <span className="badge badge-confirmed" style={{ fontSize: "0.7rem" }}>
-                    {t("stepWord")} {activeProject.workflow_stage >= 6 ? 5 : activeProject.workflow_stage}/5
+                    {t("stepWord")} {getDisplayStepForPath(location.pathname, activeProject.workflow_stage)}/5
                   </span>
                 </Link>
+              ) : isCreatingNew ? (
+                <div className="header-live-pill">
+                  <span className="header-live-dot" aria-hidden="true" />
+                  <span>{t("step1Short")}</span>
+                  <span className="badge badge-confirmed" style={{ fontSize: "0.7rem" }}>
+                    {t("stepWord")} 1/5
+                  </span>
+                </div>
               ) : (
                 <div className="header-live-pill">
                   <span className="header-live-dot" aria-hidden="true" />

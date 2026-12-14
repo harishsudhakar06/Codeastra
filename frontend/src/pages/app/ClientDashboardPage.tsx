@@ -21,7 +21,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useI18n } from "../../context/LanguageContext";
 import { useProjectWorkspace } from "../../context/ProjectContext";
 import type { DashboardData, ProjectSummary } from "../../types";
-import { getResumeStagePath } from "../../utils/workflow";
+import { getDisplayStepNumber, getResumeStagePath } from "../../utils/workflow";
 
 export function ClientDashboardPage() {
   const { user } = useAuth();
@@ -195,7 +195,7 @@ export function ClientDashboardPage() {
               {resumeProject.title}
             </h2>
             <div style={{ fontSize: "0.9rem", color: "var(--text-secondary)" }}>
-              {t("stepWord")} {resumeProject.workflow_stage >= 6 ? 5 : resumeProject.workflow_stage} {t("ofWord")} 5 ·{" "}
+              {t("stepWord")} {getDisplayStepNumber(resumeProject.workflow_stage)} {t("ofWord")} 5 ·{" "}
               <strong>{resumeProject.pending_questions_count} {t("questionsLeft")}</strong> · {t("lastUpdated")}{" "}
               {new Date(resumeProject.updated_at).toLocaleDateString()}
             </div>
@@ -305,7 +305,7 @@ export function ClientDashboardPage() {
                         </Link>
                         <ProjectStatusBadge status={proj.status} />
                         <span className="badge badge-neutral mono">
-                          {t("stepWord")} {proj.workflow_stage >= 6 ? 5 : proj.workflow_stage}/5
+                          {t("stepWord")} {getDisplayStepNumber(proj.workflow_stage)}/5
                         </span>
                       </div>
                       <div style={{ fontSize: "0.8125rem", color: "var(--text-muted)", marginTop: 2 }}>

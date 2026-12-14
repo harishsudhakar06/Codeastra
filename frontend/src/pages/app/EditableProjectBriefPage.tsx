@@ -758,7 +758,7 @@ export function EditableProjectBriefPage() {
       </div>
 
       <GuidedWorkflow
-        currentStage={5}
+        currentStage={6}
         project={project}
         onBack={handleBackSave}
         hideStatusBar

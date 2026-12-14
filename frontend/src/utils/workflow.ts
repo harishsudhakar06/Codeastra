@@ -103,6 +103,21 @@ export function getStagePath(stageNumber: number, projectId?: string | null): st
   return `/app/projects/${projectId}/${def.subpath}`;
 }
 
+export function getDisplayStepNumber(stage?: number | null): number {
+  const s = stage || 1;
+  return s >= 5 ? 5 : Math.max(1, s);
+}
+
+export function getDisplayStepForPath(pathname: string, fallbackStage?: number | null): number {
+  const p = (pathname || "").toLowerCase();
+  if (p.includes("/projects/new") || /\/setup(\/|$)/.test(p)) return 1;
+  if (/\/(request|request-input)(\/|$)/.test(p)) return 2;
+  if (/\/analysis(\/|$)/.test(p)) return 3;
+  if (/\/clarifications(\/|$)/.test(p)) return 4;
+  if (/\/(brief|deliverables|review|developer-workspace|history)(\/|$)/.test(p)) return 5;
+  return getDisplayStepNumber(fallbackStage);
+}
+
 export function getResumeStagePath(
   project: Pick<ProjectSummary, "id" | "workflow_stage" | "max_unlocked_stage">
 ): string {
