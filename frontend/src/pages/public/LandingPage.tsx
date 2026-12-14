@@ -1,14 +1,4 @@
-import {
-  ArrowRight,
-  Clock,
-  FileCheck2,
-  GitCompareArrows,
-  HelpCircle,
-  Lock,
-  MessageSquareMore,
-  ShieldCheck,
-  Users,
-} from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import { PublicFooter } from "../../components/PublicFooter";
 import { PublicNavbar } from "../../components/PublicNavbar";
@@ -22,12 +12,12 @@ export function LandingPage() {
       <PublicNavbar />
 
       <main style={{ flex: 1 }}>
-        {/* Hero */}
+        {/* Minimal Hero + Clean Requirements Illustration */}
         <section
           style={{
             background: "var(--bg-surface)",
             borderBottom: "1px solid var(--border-subtle)",
-            padding: "68px 0 60px",
+            padding: "64px 0 56px",
           }}
         >
           <div className="container">
@@ -38,8 +28,8 @@ export function LandingPage() {
                 </span>
                 <h1
                   style={{
-                    margin: "0 0 16px",
-                    fontSize: "clamp(1.9rem, 3.3vw, 2.55rem)",
+                    margin: "0 0 14px",
+                    fontSize: "clamp(1.9rem, 3.4vw, 2.6rem)",
                     lineHeight: 1.15,
                     letterSpacing: "-0.025em",
                     color: "var(--text-primary)",
@@ -52,10 +42,11 @@ export function LandingPage() {
                     margin: "0 0 26px",
                     fontSize: "1.02rem",
                     color: "var(--text-secondary)",
-                    maxWidth: 560,
+                    maxWidth: 500,
+                    lineHeight: 1.6,
                   }}
                 >
-                  {t("landHeroDesc")}
+                  Turn client notes or requirement PDFs into verified requirements, clear open gaps, and an approved project brief.
                 </p>
 
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
@@ -69,184 +60,116 @@ export function LandingPage() {
                 </div>
               </div>
 
-              {/* Clean 3-Stage Process Visual Card */}
+              {/* Simple Clean Visual Illustration Related to Requirements */}
               <div
                 className="card"
                 style={{
                   background: "var(--bg-subtle)",
                   border: "1px solid var(--border-strong)",
                   boxShadow: "var(--shadow-md)",
+                  padding: 20,
                 }}
               >
-                <div
-                  style={{
-                    marginBottom: 14,
-                    paddingBottom: 12,
-                    borderBottom: "1px solid var(--border-subtle)",
-                  }}
-                >
-                  <div style={{ fontSize: "0.75rem", color: "var(--accent)", fontWeight: 700, marginBottom: 4 }}>
-                    HOW CLARITYFLOW WORKS
-                  </div>
-                  <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>
-                    Messy note &rarr; Targeted questions &rarr; Clear brief
-                  </div>
-                </div>
-
-                {/* Plain 3-stage offline SVG illustration */}
                 <svg
-                  viewBox="0 0 360 72"
+                  viewBox="0 0 420 250"
                   width="100%"
-                  height="72"
+                  height="auto"
                   role="img"
-                  aria-label="Messy client note turns into targeted clarification questions and a clear approved project brief"
-                  style={{ marginBottom: 14, display: "block" }}
+                  aria-label="Illustration showing unstructured client requirements transformed into confirmed items, flagged gaps, and an approved brief"
+                  style={{ display: "block", borderRadius: 10 }}
                 >
-                  <rect x="2" y="10" width="96" height="52" rx="8" fill="#ffffff" stroke="#d1d5db" />
-                  <text x="50" y="33" fontSize="9" fontWeight="700" fill="#111827" textAnchor="middle" fontFamily="sans-serif">Messy Note</text>
-                  <text x="50" y="47" fontSize="7" fill="#6b7280" textAnchor="middle" fontFamily="sans-serif">Email / rough idea</text>
-                  <path d="M104 36 L124 36" stroke="#15803d" strokeWidth="2.5" />
-                  <rect x="130" y="10" width="98" height="52" rx="8" fill="#fffbeb" stroke="#f59e0b" />
-                  <text x="179" y="33" fontSize="9" fontWeight="700" fill="#b45309" textAnchor="middle" fontFamily="sans-serif">Questions</text>
-                  <text x="179" y="47" fontSize="7" fill="#6b7280" textAnchor="middle" fontFamily="sans-serif">Gaps &amp; conflicts</text>
-                  <path d="M234 36 L254 36" stroke="#15803d" strokeWidth="2.5" />
-                  <rect x="260" y="10" width="98" height="52" rx="8" fill="#f0fdf4" stroke="#15803d" strokeWidth="1.5" />
-                  <text x="309" y="33" fontSize="9" fontWeight="700" fill="#15803d" textAnchor="middle" fontFamily="sans-serif">Clear Brief</text>
-                  <text x="309" y="47" fontSize="7" fill="#166534" textAnchor="middle" fontFamily="sans-serif">Scope + PDF export</text>
-                </svg>
+                  <rect x="0" y="0" width="420" height="250" rx="12" fill="#f0fdf4" />
 
-                <div style={{ display: "grid", gap: 8, fontSize: "0.86rem", color: "var(--text-secondary)" }}>
-                  <div className="card card-compact" style={{ padding: "10px 12px" }}>
-                    <strong>1. Plain-language intake:</strong> Paste emails, voice notes, or goals — no technical jargon needed.
-                  </div>
-                  <div className="card card-compact" style={{ padding: "10px 12px" }}>
-                    <strong>2. Honest gap detection:</strong> Missing policies, conflicts, and open questions are separated from confirmed scope.
-                  </div>
-                  <div className="card card-compact" style={{ padding: "10px 12px" }}>
-                    <strong>3. Ready-to-share brief:</strong> Review deliverables, history, budget feasibility, and export a clean PDF brief.
-                  </div>
-                </div>
+                  {/* Left Input Document */}
+                  <rect x="18" y="34" width="122" height="182" rx="10" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.5" />
+                  <rect x="30" y="50" width="52" height="8" rx="4" fill="#14532d" />
+                  <rect x="30" y="70" width="96" height="6" rx="3" fill="#cbd5e1" />
+                  <rect x="30" y="84" width="84" height="6" rx="3" fill="#cbd5e1" />
+                  <rect x="30" y="98" width="90" height="6" rx="3" fill="#cbd5e1" />
+                  <rect x="30" y="120" width="76" height="6" rx="3" fill="#e2e8f0" />
+                  <rect x="30" y="134" width="88" height="6" rx="3" fill="#e2e8f0" />
+                  <rect x="30" y="160" width="96" height="36" rx="6" fill="#f8fafc" stroke="#e2e8f0" />
+                  <text x="78" y="182" fontSize="9.5" fontWeight="700" fill="#475569" textAnchor="middle" fontFamily="sans-serif">
+                    Client Notes / PDF
+                  </text>
+
+                  {/* Center Connector */}
+                  <path d="M148 125 L182 125" stroke="#15803d" strokeWidth="2.5" strokeLinecap="round" />
+                  <polygon points="180,119 192,125 180,131" fill="#15803d" />
+
+                  {/* Right Structured Requirements Cards */}
+                  <rect x="200" y="26" width="202" height="58" rx="10" fill="#ffffff" stroke="#15803d" strokeWidth="1.5" />
+                  <circle cx="220" cy="55" r="9" fill="#dcfce7" />
+                  <path d="M216 55 L219 58 L225 51" stroke="#15803d" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                  <text x="238" y="49" fontSize="11" fontWeight="700" fill="#14532d" fontFamily="sans-serif">Confirmed Scope</text>
+                  <rect x="238" y="57" width="138" height="6" rx="3" fill="#bbf7d0" />
+
+                  <rect x="200" y="96" width="202" height="58" rx="10" fill="#ffffff" stroke="#f59e0b" strokeWidth="1.5" />
+                  <circle cx="220" cy="125" r="9" fill="#fef3c7" />
+                  <text x="220" y="129" fontSize="12" fontWeight="700" fill="#b45309" textAnchor="middle" fontFamily="sans-serif">?</text>
+                  <text x="238" y="119" fontSize="11" fontWeight="700" fill="#92400e" fontFamily="sans-serif">Flagged Gaps</text>
+                  <rect x="238" y="127" width="122" height="6" rx="3" fill="#fde68a" />
+
+                  <rect x="200" y="166" width="202" height="58" rx="10" fill="#14532d" />
+                  <rect x="214" y="182" width="18" height="22" rx="3" fill="#86efac" />
+                  <text x="242" y="191" fontSize="11" fontWeight="700" fill="#ffffff" fontFamily="sans-serif">Approved Brief</text>
+                  <text x="242" y="206" fontSize="9.5" fill="#bbf7d0" fontFamily="sans-serif">Clear deliverables &amp; PDF</text>
+                </svg>
               </div>
             </div>
           </div>
         </section>
 
-        {/* Core Differentiators */}
-        <section style={{ padding: "56px 0" }}>
+        {/* Minimal Visual Strip Related to Requirements (No Full Workflow Dump) */}
+        <section style={{ padding: "44px 0" }}>
           <div className="container">
-            <div style={{ marginBottom: 32 }}>
-              <h2 style={{ margin: "0 0 8px", fontSize: "1.5rem", fontWeight: 700 }}>
-                Built for Real Scoping Discipline
-              </h2>
-              <p style={{ margin: 0, color: "var(--text-secondary)", maxWidth: 640 }}>
-                Every requirement carries explicit provenance so delivery teams never confuse an AI
-                assumption with a client commitment.
-              </p>
-            </div>
-
-            <div className="three-col-grid">
-              <div className="card">
-                <MessageSquareMore size={22} color="var(--accent)" />
-                <h3 style={{ margin: "12px 0 6px", fontSize: "1.05rem" }}>
-                  1. Describe your idea
-                </h3>
-                <p style={{ margin: 0, fontSize: "0.95rem", color: "var(--text-secondary)" }}>
-                  Paste a client email, meeting notes, or plain sentences. We check your exact words against domain rules without inventing unrequested scope.
+            <div className="three-col-grid" style={{ gap: 20 }}>
+              <div className="card" style={{ display: "grid", gap: 12 }}>
+                <svg viewBox="0 0 240 84" width="100%" height="84" aria-hidden="true">
+                  <rect x="0" y="0" width="240" height="84" rx="8" fill="#f0fdf4" />
+                  <rect x="14" y="14" width="212" height="24" rx="6" fill="#ffffff" stroke="#86efac" />
+                  <circle cx="28" cy="26" r="5" fill="#15803d" />
+                  <rect x="42" y="23" width="120" height="6" rx="3" fill="#14532d" opacity="0.25" />
+                  <rect x="14" y="46" width="212" height="24" rx="6" fill="#ffffff" stroke="#86efac" />
+                  <circle cx="28" cy="58" r="5" fill="#15803d" />
+                  <rect x="42" y="55" width="96" height="6" rx="3" fill="#14532d" opacity="0.25" />
+                </svg>
+                <h3 style={{ margin: 0, fontSize: "1.02rem" }}>Clear Requirements</h3>
+                <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--text-secondary)" }}>
+                  Separate confirmed client requests from open questions and system suggestions.
                 </p>
               </div>
 
-              <div className="card">
-                <HelpCircle size={22} color="var(--warning)" />
-                <h3 style={{ margin: "12px 0 6px", fontSize: "1.05rem" }}>
-                  2. Answer targeted questions
-                </h3>
-                <p style={{ margin: 0, fontSize: "0.95rem", color: "var(--text-secondary)" }}>
-                  Review grouped sets of 3 easy questions (&ldquo;Why we ask&rdquo; + examples). Anything marked &ldquo;Not sure yet&rdquo; stays listed honestly as open.
+              <div className="card" style={{ display: "grid", gap: 12 }}>
+                <svg viewBox="0 0 240 84" width="100%" height="84" aria-hidden="true">
+                  <rect x="0" y="0" width="240" height="84" rx="8" fill="#fffbeb" />
+                  <rect x="16" y="22" width="76" height="40" rx="6" fill="#ffffff" stroke="#f59e0b" />
+                  <rect x="26" y="34" width="56" height="6" rx="3" fill="#f59e0b" opacity="0.5" />
+                  <rect x="26" y="46" width="40" height="5" rx="2.5" fill="#cbd5e1" />
+                  <path d="M96 42 L144 42" stroke="#b45309" strokeWidth="2" strokeDasharray="4 3" />
+                  <rect x="148" y="22" width="76" height="40" rx="6" fill="#ffffff" stroke="#dc2626" />
+                  <rect x="158" y="34" width="56" height="6" rx="3" fill="#dc2626" opacity="0.45" />
+                  <rect x="158" y="46" width="44" height="5" rx="2.5" fill="#cbd5e1" />
+                </svg>
+                <h3 style={{ margin: 0, fontSize: "1.02rem" }}>Conflict &amp; Impact Check</h3>
+                <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--text-secondary)" }}>
+                  Spot contradictions, missing details, and linked requirements before build begins.
                 </p>
               </div>
 
-              <div className="card">
-                <FileCheck2 size={22} color="var(--accent)" />
-                <h3 style={{ margin: "12px 0 6px", fontSize: "1.05rem" }}>
-                  3. Get your verified brief
-                </h3>
-                <p style={{ margin: 0, fontSize: "0.95rem", color: "var(--text-secondary)" }}>
-                  Download a clean structured PDF and track requirement change impacts across every linked deliverable.
-                </p>
-              </div>
-            </div>
-
-            {/* Before / After + Business Owners vs Developers + Change Impact Example */}
-            <div className="two-col-grid" style={{ marginTop: 28, gap: 20 }}>
-              <div className="card">
-                <span className="badge badge-confirmed" style={{ marginBottom: 8 }}>BEFORE / AFTER EXAMPLE</span>
-                <h3 style={{ margin: "0 0 8px", fontSize: "1.08rem" }}>One vague request &rarr; concrete scope gaps</h3>
-                <div style={{ padding: 10, borderRadius: 8, background: "var(--bg-page)", border: "1px solid var(--border-subtle)", fontSize: "0.9rem", marginBottom: 10 }}>
-                  &ldquo;I need a fast website for my shop where customers order online. No online payment.&rdquo;
-                </div>
-                <ul style={{ margin: 0, paddingLeft: 18, fontSize: "0.9rem", color: "var(--text-secondary)", display: "grid", gap: 4 }}>
-                  <li><strong>Confirmed:</strong> Online product browsing and order submission.</li>
-                  <li><strong>Honored constraint:</strong> Cash on delivery / offline payment (no false Stripe gateway spam).</li>
-                  <li><strong>Flagged unclear:</strong> &ldquo;Fast&rdquo; lacks measurable target speed; catalogue size unstated.</li>
-                </ul>
-              </div>
-
-              <div className="card">
-                <span className="badge badge-missing" style={{ marginBottom: 8 }}>CHANGE IMPACT EXAMPLE</span>
-                <h3 style={{ margin: "0 0 8px", fontSize: "1.08rem" }}>Change one requirement, see only what breaks</h3>
-                <p style={{ margin: "0 0 10px", fontSize: "0.9rem", color: "var(--text-secondary)" }}>
-                  Updating <strong>Checkout Payment Rule</strong> traces explicit PostgreSQL dependency links:
-                </p>
-                <div style={{ fontSize: "0.86rem", padding: 10, borderRadius: 8, background: "var(--accent-soft)", border: "1px solid var(--border-subtle)" }}>
-                  Checkout Payment &rarr; <strong>Review needed:</strong> Invoice &amp; Tax Module &rarr; <strong>Possibly affected:</strong> Customer Order Receipt PDF
-                </div>
-              </div>
-            </div>
-
-            <div className="two-col-grid" style={{ marginTop: 20, gap: 20 }}>
-              <div className="card">
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                  <Users size={18} color="var(--accent)" />
-                  <h3 style={{ margin: 0, fontSize: "1.05rem" }}>For business owners</h3>
-                </div>
-                <p style={{ margin: 0, fontSize: "0.9rem", color: "var(--text-secondary)" }}>
-                  Plain-English questions, visual system sketches, open-item tracking, scope approval controls, and downloadable bilingual/localized PDF briefs.
-                </p>
-              </div>
-              <div className="card">
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                  <GitCompareArrows size={18} color="var(--accent)" />
-                  <h3 style={{ margin: 0, fontSize: "1.05rem" }}>For developers &amp; teams</h3>
-                </div>
-                <p style={{ margin: 0, fontSize: "0.9rem", color: "var(--text-secondary)" }}>
-                  Switch on Technical view via invite link for REQ IDs, source quotes, dependency links, Given/When/Then criteria, and full requirement snapshots.
-                </p>
-              </div>
-            </div>
-
-            <div className="three-col-grid" style={{ marginTop: 20 }}>
-              <div className="card card-compact">
-                <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, marginBottom: 4 }}>
-                  <Clock size={16} color="var(--accent)" /> How long does it take?
-                </div>
-                <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--text-secondary)" }}>
-                  Under 5 minutes to inspect gaps and answer your first topic set of 3 decisions.
-                </p>
-              </div>
-              <div className="card card-compact">
-                <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, marginBottom: 4 }}>
-                  <Lock size={16} color="var(--accent)" /> Is my project private?
-                </div>
-                <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--text-secondary)" }}>
-                  Yes. Every project enforces server-side membership checks—only the owner and invited developers can view it.
-                </p>
-              </div>
-              <div className="card card-compact">
-                <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, marginBottom: 4 }}>
-                  <ShieldCheck size={16} color="var(--accent)" /> Can I pause &amp; continue?
-                </div>
-                <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--text-secondary)" }}>
-                  Yes. Answers autosave immediately and your dashboard resumes right where you left off.
+              <div className="card" style={{ display: "grid", gap: 12 }}>
+                <svg viewBox="0 0 240 84" width="100%" height="84" aria-hidden="true">
+                  <rect x="0" y="0" width="240" height="84" rx="8" fill="#f0fdf4" />
+                  <rect x="52" y="10" width="136" height="64" rx="8" fill="#ffffff" stroke="#15803d" strokeWidth="1.5" />
+                  <rect x="68" y="22" width="66" height="7" rx="3.5" fill="#14532d" />
+                  <rect x="68" y="36" width="102" height="5" rx="2.5" fill="#cbd5e1" />
+                  <rect x="68" y="46" width="90" height="5" rx="2.5" fill="#cbd5e1" />
+                  <rect x="136" y="54" width="40" height="12" rx="4" fill="#15803d" />
+                  <text x="156" y="63" fontSize="7.5" fontWeight="700" fill="#ffffff" textAnchor="middle" fontFamily="sans-serif">PDF</text>
+                </svg>
+                <h3 style={{ margin: 0, fontSize: "1.02rem" }}>Verified Project Brief</h3>
+                <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--text-secondary)" }}>
+                  Approve realistic budget &amp; scope, then export a structured brief for delivery.
                 </p>
               </div>
             </div>
