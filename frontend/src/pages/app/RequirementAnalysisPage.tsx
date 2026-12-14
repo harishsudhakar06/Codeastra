@@ -258,18 +258,20 @@ export function RequirementAnalysisPage() {
     api.getSupportedDomains().then((items) => setDomainCatalog(items)).catch(() => {});
   }, []);
 
-  const isLooksRightReq = (req: Requirement) =>
-    req.source !== "system_suggested" &&
-    !["conflicting", "inferred", "suggested", "missing", "ambiguous", "unresolved"].includes(req.status) &&
-    !(req.rationale || "").includes("[Possible duplicate");
-
   const isNeedsAnswerReq = (req: Requirement) =>
     ["missing", "ambiguous", "conflicting", "unresolved"].includes(req.status) ||
     (req.rationale || "").includes("[Possible duplicate");
 
   const isSuggestionReq = (req: Requirement) =>
+    !isNeedsAnswerReq(req) &&
     (req.approval_status || "") !== "rejected" &&
     (req.status === "inferred" || req.status === "suggested");
+
+  const isLooksRightReq = (req: Requirement) =>
+    !isNeedsAnswerReq(req) &&
+    !isSuggestionReq(req) &&
+    (req.approval_status || "") !== "rejected" &&
+    req.source !== "system_suggested";
 
   const matchesFilterGroup = (req: Requirement, group: AnalysisFilterGroup) => {
     if (group === "all") return true;
@@ -281,13 +283,12 @@ export function RequirementAnalysisPage() {
     return req.status === group;
   };
 
-  const filteredRequirements = useMemo(() => {
+  const baseStatusTabReqs = useMemo(() => {
     if (!project) return [];
+    const q = search.trim().toLowerCase();
     return project.requirements.filter((req) => {
-      if (!matchesFilterGroup(req, statusFilter)) return false;
       if (priorityFilter !== "all" && req.priority !== priorityFilter) return false;
-      if (search.trim()) {
-        const q = search.toLowerCase();
+      if (q) {
         return (
           req.code.toLowerCase().includes(q) ||
           req.title.toLowerCase().includes(q) ||
@@ -297,7 +298,12 @@ export function RequirementAnalysisPage() {
       }
       return true;
     });
-  }, [project, statusFilter, priorityFilter, search]);
+  }, [project, priorityFilter, search]);
+
+  const filteredRequirements = useMemo(
+    () => baseStatusTabReqs.filter((req) => matchesFilterGroup(req, statusFilter)),
+    [baseStatusTabReqs, statusFilter]
+  );
 
   const groupedRequirements = useMemo(() => {
     if (groupBy === "none") {
@@ -318,18 +324,23 @@ export function RequirementAnalysisPage() {
     return Array.from(buckets.entries()).map(([groupTitle, items]) => ({ groupTitle, items }));
   }, [filteredRequirements, groupBy]);
 
-  const filteredFindings = useMemo(() => {
+  const baseFindingsForTabs = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = project?.findings || [];
+    if (!q) return list;
     return list.filter((f) => {
-      if (classificationFilter !== "all" && f.classification !== classificationFilter) return false;
-      if (q) {
-        const hay = `${f.title} ${f.description} ${f.reason} ${f.source_quote} ${f.classification}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
+      const hay = `${f.title} ${f.description} ${f.reason} ${f.source_quote} ${f.classification}`.toLowerCase();
+      return hay.includes(q);
     });
-  }, [project?.findings, classificationFilter, search]);
+  }, [project?.findings, search]);
+
+  const filteredFindings = useMemo(
+    () =>
+      baseFindingsForTabs.filter(
+        (f) => classificationFilter === "all" || f.classification === classificationFilter
+      ),
+    [baseFindingsForTabs, classificationFilter]
+  );
 
   const reqToModule = useMemo(() => {
     const map = new Map<string, string>();
@@ -1550,9 +1561,7 @@ export function RequirementAnalysisPage() {
                 if (reviewLevel === "level3" && !l3Set.has(r.id)) return false;
                 const mod = reqToModule.get(r.id) || "Core Business Workflows";
                 if (moduleFilter !== "all" && mod !== moduleFilter) return false;
-                if (statusFilter !== "all" && statusFilter !== "looks_right" && statusFilter !== "needs_answer" && statusFilter !== "suggestions") {
-                  if (r.status !== statusFilter) return false;
-                }
+                if (!matchesFilterGroup(r, statusFilter)) return false;
                 if (priorityFilter !== "all" && r.priority !== priorityFilter) return false;
                 if (qLow) {
                   const hay = `${r.code} ${r.title} ${r.description} ${r.source_statement || ""} ${mod}`.toLowerCase();
@@ -1848,7 +1857,7 @@ export function RequirementAnalysisPage() {
               type="button"
               className="btn btn-primary"
               onClick={() => {
-                setShowAllStepItems(false);
+                setShowAllStepItems(true);
                 setAnalysisStep(2);
               }}
             >
@@ -2797,7 +2806,7 @@ export function RequirementAnalysisPage() {
       >
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
           {STATUS_TABS.map((tab) => {
-            const count = project.requirements.filter((r) => matchesFilterGroup(r, tab.key)).length;
+            const count = baseStatusTabReqs.filter((r) => matchesFilterGroup(r, tab.key)).length;
             const active = statusFilter === tab.key;
             return (
               <button
@@ -3236,8 +3245,8 @@ export function RequirementAnalysisPage() {
             {FINDING_FILTER_TABS.map((tab) => {
               const count =
                 tab.key === "all"
-                  ? findings.length
-                  : findings.filter((f) => f.classification === tab.key).length;
+                  ? baseFindingsForTabs.length
+                  : baseFindingsForTabs.filter((f) => f.classification === tab.key).length;
               return (
                 <button
                   key={tab.key}
