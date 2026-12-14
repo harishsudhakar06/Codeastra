@@ -880,7 +880,20 @@ def generate_project_brief_pdf(project: Project, lang: str = "en") -> bytes:
     if project.requirements:
         ctx_dict = dict(project.detected_context or {})
         saved_dec = dict(ctx_dict.get("_expert_decisions") or {})
-        med_hits = [r for r in project.requirements if any(k in f"{r.title} {r.description}".lower() for k in ("medical record", "emr", "ehr", "hipaa", "privacy", "emergency access", "consent"))]
+        dom_low = (project.domain or "").lower()
+        is_health_dom = any(k in dom_low for k in ("health", "hospital", "clinic", "medical", "pharma", "telehealth"))
+        med_hits = (
+            [
+                r
+                for r in project.requirements
+                if any(
+                    re.search(rf"(?<![a-z0-9]){re.escape(k)}(?![a-z0-9])", f"{r.title} {r.description}".lower())
+                    for k in ("medical record", "medical records", "emr", "ehr", "hipaa", "privacy", "emergency access", "consent")
+                )
+            ]
+            if is_health_dom
+            else []
+        )
         if med_hits:
             ctx_experts.append(("Healthcare Data Security Specialist", saved_dec.get("healthcare_data_security", "active"), "Handles medical records, clinical privacy, or emergency patient access."))
         sec_hits = [r for r in project.requirements if r.status == "conflicting" or (r.category == "security_compliance" and r.status != "confirmed")]

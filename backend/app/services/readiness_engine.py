@@ -11,26 +11,58 @@ from app.services.assistant.expert_matcher import ExpertMatcher
 from app.services.budget_engine import BudgetFeasibilityEngine
 
 _MODULE_PATTERNS: list[tuple[str, tuple[str, ...]]] = [
-    ("Patient Management", ("patient", "intake", "triage", "admission", "registration", "demographics")),
-    ("Appointment Management", ("appointment", "booking", "schedule", "calendar", "slot", "consultation", "telehealth")),
-    ("Doctor & Staff Management", ("doctor", "physician", "nurse", "clinician", "staff", "roster", "shift")),
-    ("Electronic Medical Records", ("emr", "ehr", "medical record", "health record", "diagnosis", "vital", "clinical note", "prescription")),
-    ("Laboratory & Diagnostics", ("lab", "laboratory", "pathology", "radiology", "diagnostic", "specimen", "test result")),
-    ("Pharmacy & Medication", ("pharmacy", "medication", "dispens", "dosage", "drug", "formulary")),
-    ("Fleet & Vehicle Tracking", ("fleet", "vehicle", "truck", "driver", "gps", "telematics", "mileage", "dispatch")),
-    ("Route & Delivery Operations", ("route", "delivery", "shipment", "tracking", "waypoint", "courier", "pod", "proof of delivery")),
-    ("Warehouse & Inventory", ("warehouse", "inventory", "stock", "sku", "bin", "barcode", "reorder", "wholesale", "b2b")),
-    ("Product Catalogue & Orders", ("catalogue", "catalog", "product", "cart", "checkout", "order", "storefront", "promo")),
-    ("Course & Learning Management", ("course", "lesson", "curriculum", "lms", "classroom", "assignment", "module", "enrollment")),
-    ("Student & Attendance Records", ("student", "attendance", "learner", "parent", "sis", "transcript")),
-    ("Examinations & Grading", ("exam", "quiz", "assessment", "grade", "proctor", "certificate")),
-    ("Production & Machinery Monitoring", ("production", "machine", "sensor", "telemetry", "plc", "scada", "oee", "downtime", "line")),
-    ("Quality & Maintenance Control", ("quality", "defect", "inspection", "calibration", "maintenance", "iso", "scrap")),
-    ("Billing & Payments", ("billing", "payment", "invoice", "refund", "stripe", "razorpay", "upi", "insurance", "claim", "checkout", "escrow", "pricing")),
-    ("Security & Privacy", ("security", "privacy", "hipaa", "gdpr", "pci", "encrypt", "consent", "audit", "rbac", "access control", "auth", "login", "2fa", "emergency access")),
-    ("Integrations & Notifications", ("integrat", "api", "webhook", "sms", "whatsapp", "email", "alert", "notification", "sync")),
-    ("Reports & Administration", ("report", "analytics", "dashboard", "admin", "multi-branch", "export", "pdf", "settings", "timeline", "budget")),
+    ("Patient Management", ("patient", "patients", "intake", "triage", "admission", "admissions", "demographics")),
+    ("Appointment Management", ("appointment", "appointments", "booking", "bookings", "schedule", "calendar", "slot", "slots", "consultation", "telehealth")),
+    ("Doctor & Staff Management", ("doctor", "doctors", "physician", "physicians", "nurse", "nurses", "clinician", "clinicians", "clinical staff")),
+    ("Electronic Medical Records", ("emr", "ehr", "medical record", "medical records", "health record", "health records", "diagnosis", "diagnoses", "vital", "vitals", "clinical note", "prescription", "prescriptions")),
+    ("Laboratory & Diagnostics", ("lab", "labs", "laboratory", "pathology", "radiology", "diagnostic", "diagnostics", "specimen", "test result", "test results")),
+    ("Pharmacy & Medication", ("pharmacy", "medication", "medications", "dispense", "dispensing", "dosage", "drug", "drugs", "formulary")),
+    ("Fleet & Vehicle Tracking", ("fleet", "vehicle", "vehicles", "truck", "trucks", "driver", "drivers", "gps", "telematics", "mileage", "dispatch")),
+    ("Route & Delivery Operations", ("route", "routes", "shipment", "shipments", "waypoint", "courier", "pod", "proof of delivery")),
+    ("Warehouse & Inventory", ("warehouse", "inventory", "stock", "sku", "skus", "bin", "barcode", "reorder", "wholesale", "b2b")),
+    ("Product Catalogue & Orders", ("catalogue", "catalog", "product", "products", "cart", "wishlist", "checkout", "order", "orders", "storefront", "promo", "discount", "discounts", "delivery", "deliveries", "return", "returns", "cancellation", "cancellations", "address", "addresses", "shipping")),
+    ("Store Staff & Administration", ("store staff", "staff", "admin", "admins", "administrator", "administrators", "merchant")),
+    ("Course & Learning Management", ("course", "courses", "lesson", "lessons", "curriculum", "lms", "classroom", "assignment", "assignments", "enrollment")),
+    ("Student & Attendance Records", ("student", "students", "attendance", "learner", "learners", "parent", "parents", "sis", "transcript")),
+    ("Examinations & Grading", ("exam", "exams", "examination", "examinations", "quiz", "quizzes", "assessment", "assessments", "grade", "grades", "grading", "proctor", "certificate")),
+    ("Production & Machinery Monitoring", ("production", "machine", "machines", "machinery", "sensor", "sensors", "telemetry", "plc", "scada", "oee", "downtime")),
+    ("Quality & Maintenance Control", ("quality", "defect", "defects", "inspection", "calibration", "maintenance", "iso", "scrap")),
+    ("Billing & Payments", ("billing", "payment", "payments", "invoice", "invoices", "refund", "refunds", "stripe", "razorpay", "upi", "insurance", "claim", "claims", "escrow", "pricing", "price", "prices", "cash on delivery")),
+    ("Security & Privacy", ("security", "privacy", "hipaa", "gdpr", "pci", "encrypt", "encryption", "consent", "audit", "rbac", "access control", "auth", "authentication", "login", "sign up", "2fa", "emergency access")),
+    ("Integrations & Notifications", ("integrate", "integration", "integrations", "api", "apis", "webhook", "webhooks", "sms", "whatsapp", "email", "alert", "alerts", "notification", "notifications", "sync", "status update", "status updates")),
+    ("Reports & Administration", ("report", "reports", "sales report", "sales reports", "analytics", "dashboard", "export", "pdf", "settings", "timeline", "budget")),
 ]
+
+_MODULE_DOMAIN_ALLOWLIST: dict[str, tuple[str, ...]] = {
+    "Patient Management": ("health", "hospital", "clinic", "medical", "telehealth"),
+    "Doctor & Staff Management": ("health", "hospital", "clinic", "medical", "telehealth"),
+    "Electronic Medical Records": ("health", "hospital", "clinic", "medical", "telehealth"),
+    "Laboratory & Diagnostics": ("health", "hospital", "clinic", "medical", "telehealth"),
+    "Pharmacy & Medication": ("health", "hospital", "clinic", "medical", "pharma"),
+    "Fleet & Vehicle Tracking": ("logistics", "supply", "fleet", "transport", "freight", "courier"),
+    "Route & Delivery Operations": ("logistics", "supply", "fleet", "transport", "freight", "courier"),
+    "Course & Learning Management": ("educat", "edtech", "school", "college", "university", "learning"),
+    "Student & Attendance Records": ("educat", "edtech", "school", "college", "university", "learning"),
+    "Examinations & Grading": ("educat", "edtech", "school", "college", "university", "learning"),
+    "Production & Machinery Monitoring": ("manufactur", "industrial", "factory", "plant"),
+    "Quality & Maintenance Control": ("manufactur", "industrial", "factory", "plant"),
+    "Store Staff & Administration": ("retail", "commerce", "shop", "store", "marketplace"),
+}
+
+
+def _contains_term(text: str, term: str) -> bool:
+    t = (term or "").strip().lower()
+    if not t:
+        return False
+    return bool(re.search(rf"(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])", text))
+
+
+def _is_module_allowed_for_domain(module_name: str, domain: str) -> bool:
+    allowed_tokens = _MODULE_DOMAIN_ALLOWLIST.get(module_name)
+    if not allowed_tokens:
+        return True
+    dom = (domain or "").lower()
+    return any(tok in dom for tok in allowed_tokens)
 
 _FALLBACK_CATEGORY_MODULE = {
     "user_role": "Users & Access Management",
@@ -48,12 +80,14 @@ _SENSITIVE_PRIVACY_DOMAINS = {
 }
 
 
-def _classify_module_name(req: Any) -> str:
+def _classify_module_name(req: Any, domain: str = "") -> str:
     txt = f"{getattr(req, 'title', '')} {getattr(req, 'description', '')} {getattr(req, 'stakeholder_role', '')}".lower()
     best_name = ""
     best_hits = 0
     for module_name, keywords in _MODULE_PATTERNS:
-        hits = sum(1 for kw in keywords if kw in txt)
+        if not _is_module_allowed_for_domain(module_name, domain):
+            continue
+        hits = sum(1 for kw in keywords if _contains_term(txt, kw))
         if hits > best_hits:
             best_hits = hits
             best_name = module_name
@@ -106,7 +140,7 @@ class ReadinessIntelligenceEngine:
             else:
                 counts["unresolved"] += 1
 
-            mod = _classify_module_name(r)
+            mod = _classify_module_name(r, project.domain or "")
             modules_map[mod].append(r)
 
             is_critical_item = (
@@ -221,6 +255,18 @@ class ReadinessIntelligenceEngine:
         ctx = dict(project.detected_context or {})
         saved_decisions: dict[str, str] = dict(ctx.get("_expert_decisions") or {})
         domain = project.domain or "Custom Domain"
+        domain_low = domain.lower()
+        is_healthcare_domain = any(
+            k in domain_low for k in ("health", "hospital", "clinic", "medical", "pharma", "telehealth")
+        )
+        is_logistics_domain = any(
+            k in domain_low for k in ("logistics", "supply", "fleet", "transport", "freight", "courier")
+        ) and not any(k in domain_low for k in ("retail", "commerce", "shop", "store", "marketplace"))
+        is_mfg_domain = any(k in domain_low for k in ("manufactur", "industrial", "factory", "plant"))
+        is_edu_domain = any(
+            k in domain_low for k in ("educat", "edtech", "school", "college", "university", "academy", "learning")
+        )
+        is_finance_domain = any(k in domain_low for k in ("bank", "financ", "fintech", "insurance"))
 
         candidates: list[dict[str, Any]] = []
 
@@ -228,7 +274,7 @@ class ReadinessIntelligenceEngine:
             hits = []
             for r in reqs:
                 blob = f"{r.title} {r.description} {r.source_statement or ''}".lower()
-                if any(kw in blob for kw in keywords):
+                if any(_contains_term(blob, kw) for kw in keywords):
                     hits.append(r)
             return hits
 
@@ -238,15 +284,19 @@ class ReadinessIntelligenceEngine:
                 if q.status in {"answered", "approved"}:
                     continue
                 blob = f"{q.question_text} {q.reason} {q.slot_name or ''}".lower()
-                if any(kw in blob for kw in keywords):
+                if any(_contains_term(blob, kw) for kw in keywords):
                     ids.append(q.id)
             return ids
 
-        # 1. Healthcare Data Security & Clinical Workflow Specialists (only when medical/clinical records or triage exist)
-        med_reqs = _match_reqs(
-            "medical record", "emr", "ehr", "hipaa", "patient privacy", "emergency access", "consent", "prescription"
+        # 1. Healthcare Data Security & Clinical Workflow Specialists (only for healthcare-domain projects)
+        med_reqs = (
+            _match_reqs(
+                "medical record", "medical records", "emr", "ehr", "hipaa", "patient privacy", "emergency access", "consent", "prescription", "prescriptions"
+            )
+            if is_healthcare_domain
+            else []
         )
-        if med_reqs:
+        if is_healthcare_domain and med_reqs:
             has_open_sec = any(r.status != "confirmed" for r in med_reqs) or bool(
                 _match_questions("hipaa", "privacy", "consent", "emergency", "emr", "ehr", "access")
             )
@@ -273,8 +323,12 @@ class ReadinessIntelligenceEngine:
                 }
             )
 
-        lab_ins_reqs = _match_reqs("lab", "laboratory", "hl7", "fhir", "insurance", "claim", "pharmacy", "emr", "ehr")
-        if len(lab_ins_reqs) >= 2:
+        lab_ins_reqs = (
+            _match_reqs("lab", "labs", "laboratory", "hl7", "fhir", "insurance", "claim", "claims", "pharmacy", "emr", "ehr")
+            if is_healthcare_domain
+            else []
+        )
+        if is_healthcare_domain and len(lab_ins_reqs) >= 2:
             candidates.append(
                 {
                     "key": "healthcare_interoperability",
@@ -292,9 +346,13 @@ class ReadinessIntelligenceEngine:
                 }
             )
 
-        # 2. Logistics Specialists
-        fleet_reqs = _match_reqs("fleet", "route", "dispatch", "gps", "telematics", "cold chain", "delivery", "hazmat")
-        if fleet_reqs and ("logistics" in domain.lower() or "supply" in domain.lower() or len(fleet_reqs) >= 2):
+        # 2. Logistics Specialists (strictly gated by logistics domain + whole-word matching)
+        fleet_reqs = (
+            _match_reqs("fleet", "route", "routes", "dispatch", "gps", "telematics", "cold chain", "delivery", "deliveries", "hazmat", "shipment")
+            if is_logistics_domain
+            else []
+        )
+        if is_logistics_domain and fleet_reqs:
             candidates.append(
                 {
                     "key": "logistics_route_operations",
@@ -313,8 +371,12 @@ class ReadinessIntelligenceEngine:
             )
 
         # 3. Manufacturing Specialists
-        mfg_reqs = _match_reqs("plc", "scada", "sensor", "telemetry", "machinery", "plant floor", "iso", "quality control")
-        if mfg_reqs:
+        mfg_reqs = (
+            _match_reqs("plc", "scada", "sensor", "sensors", "telemetry", "machinery", "plant floor", "iso", "quality control")
+            if is_mfg_domain
+            else []
+        )
+        if is_mfg_domain and mfg_reqs:
             candidates.append(
                 {
                     "key": "industrial_automation_qa",
@@ -333,8 +395,12 @@ class ReadinessIntelligenceEngine:
             )
 
         # 4. Education Specialists
-        edu_reqs = _match_reqs("proctor", "student record", "ferpa", "coppa", "grading", "exam", "lms", "attendance")
-        if edu_reqs and ("education" in domain.lower() or len(edu_reqs) >= 2):
+        edu_reqs = (
+            _match_reqs("proctor", "student record", "student records", "ferpa", "coppa", "grading", "exam", "exams", "lms", "attendance")
+            if is_edu_domain
+            else []
+        )
+        if is_edu_domain and edu_reqs:
             candidates.append(
                 {
                     "key": "edtech_student_privacy",
@@ -352,26 +418,29 @@ class ReadinessIntelligenceEngine:
                 }
             )
 
-        # 5. Payments / Financial Compliance Specialist (when online card/escrow/refunds/banking appear)
-        pay_reqs = _match_reqs("pci", "escrow", "kyc", "aml", "chargeback", "online payment", "payment gateway", "refund", "banking", "ledger")
+        # 5. Payments / Financial Compliance Specialist (when banking/fintech or strict financial/PCI controls appear)
+        pay_reqs = _match_reqs("pci", "escrow", "kyc", "aml", "chargeback", "online payment", "payment gateway", "banking", "ledger")
         if pay_reqs and (
-            "bank" in domain.lower()
-            or "financ" in domain.lower()
-            or any(kw in " ".join(f"{r.title} {r.description}".lower() for r in pay_reqs) for kw in ("kyc", "aml", "escrow", "pci", "ledger", "refund"))
+            is_finance_domain
+            or any(
+                _contains_term(f"{r.title} {r.description}".lower(), kw)
+                for r in pay_reqs
+                for kw in ("kyc", "aml", "escrow", "pci", "ledger", "banking")
+            )
         ):
             candidates.append(
                 {
                     "key": "financial_payment_security",
                     "expertise": "Payment & Financial Compliance Specialist",
-                    "reason": "Your requirements include financial ledgers, KYC/compliance, escrow, or complex refund settlement workflows.",
+                    "reason": "Your requirements include financial ledgers, KYC/compliance, escrow, or regulated payment workflows.",
                     "areas_for_review": [
                         "PCI-DSS scope minimisation & tokenised checkout integration",
                         "Idempotent ledger entries, refunds, and reconciliation audits",
                     ],
                     "related_requirement_codes": [r.code for r in pay_reqs[:6]],
                     "related_question_ids": _match_questions("payment", "refund", "pci", "kyc", "billing", "invoice"),
-                    "importance": "important" if "bank" in domain.lower() or "financ" in domain.lower() else "optional",
-                    "suggested_next_action": "Confirm payment gateway settlement & refund policy before implementation.",
+                    "importance": "important" if is_finance_domain else "optional",
+                    "suggested_next_action": "Confirm payment gateway settlement & compliance policy before implementation.",
                     "match_query": "banking finance payment compliance security pci",
                 }
             )
@@ -379,7 +448,10 @@ class ReadinessIntelligenceEngine:
         # 6. Application Security Specialist for genuine conflicts / unresolved RBAC or security gaps across any domain
         sec_gaps = [
             r for r in reqs
-            if (r.status == "conflicting" and ("access" in r.title.lower() or "login" in r.title.lower() or "payment" in r.title.lower()))
+            if (
+                r.status == "conflicting"
+                and any(_contains_term(r.title.lower(), kw) for kw in ("access", "login", "payment"))
+            )
             or (r.category == "security_compliance" and r.status in {"missing", "ambiguous", "unresolved"})
         ]
         if sec_gaps and not any(c["key"] in {"healthcare_data_security", "financial_payment_security"} for c in candidates):

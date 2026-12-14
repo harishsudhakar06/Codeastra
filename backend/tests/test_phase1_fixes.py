@@ -142,3 +142,91 @@ def test_answered_clarification_replaces_missing_specification_across_all_output
         assert topic in pdf_text
     except ImportError:
         pass
+
+
+def test_retail_domain_restricts_healthcare_logistics_modules_and_uses_whole_words(client: TestClient) -> None:
+    headers = _register_and_auth(client, "domain_gate")
+    proj_resp = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={"title": "QuickCart Shopping App", "client_name": "QuickCart Retail"},
+    )
+    assert proj_resp.status_code == 201
+    pid = proj_resp.json()["id"]
+
+    # Include words that previously caused substring/keyword leakage:
+    # "Store staff", "track deliveries", plus a custom req mentioning "scalable product labels"
+    req_resp = client.post(
+        f"/api/v1/projects/{pid}/requests",
+        headers=headers,
+        json={
+            "raw_text": QUICKCART_REQUEST + " Ensure scalable product labels and online help desk.",
+            "target_timeline": "10 weeks",
+            "budget_range": "$15,000 - $30,000",
+        },
+    )
+    assert req_resp.status_code == 200
+
+    detail = client.get(f"/api/v1/projects/{pid}", headers=headers).json()
+    module_names = {g["module_name"] for g in (detail.get("requirement_groups", {}).get("groups") or [])}
+    assert len(module_names) > 0, "Expected non-empty module groups"
+    forbidden_modules = {
+        "Doctor & Staff Management",
+        "Patient Management",
+        "Electronic Medical Records",
+        "Laboratory & Diagnostics",
+        "Pharmacy & Medication",
+        "Fleet & Vehicle Tracking",
+        "Route & Delivery Operations",
+        "Course & Learning Management",
+        "Student & Attendance Records",
+        "Examinations & Grading",
+        "Production & Machinery Monitoring",
+    }
+    assert module_names.isdisjoint(forbidden_modules), f"Leaked modules in retail project: {module_names & forbidden_modules}"
+    assert module_names & {"Product Catalogue & Orders", "Store Staff & Administration", "Billing & Payments"}
+
+    expert_keys = {e["key"] for e in (detail.get("expert_recommendations") or [])}
+    forbidden_experts = {
+        "healthcare_data_security",
+        "healthcare_interoperability",
+        "logistics_route_operations",
+        "industrial_automation_qa",
+        "edtech_student_privacy",
+    }
+    assert expert_keys.isdisjoint(forbidden_experts), f"Leaked experts in retail project: {expert_keys & forbidden_experts}"
+
+    # Verify healthcare & education still work properly in their own domains
+    edu = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={"title": "Campus LMS Portal", "domain": "Education and EdTech"},
+    ).json()
+    client.post(
+        f"/api/v1/projects/{edu['id']}/requests",
+        headers=headers,
+        json={
+            "raw_text": "Students enroll in courses, view assignments, track attendance, and take graded exams online.",
+        },
+    )
+    edu_detail = client.get(f"/api/v1/projects/{edu['id']}", headers=headers).json()
+    edu_mods = {g["module_name"] for g in (edu_detail.get("requirement_groups", {}).get("groups") or [])}
+    assert edu_mods & {"Course & Learning Management", "Student & Attendance Records", "Examinations & Grading"}
+    assert "Doctor & Staff Management" not in edu_mods
+
+    health = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={"title": "City Care Clinic", "domain": "Healthcare and Hospitals"},
+    ).json()
+    client.post(
+        f"/api/v1/projects/{health['id']}/requests",
+        headers=headers,
+        json={
+            "raw_text": "Doctors manage outpatient appointments, electronic medical records, and digital prescriptions.",
+        },
+    )
+    health_detail = client.get(f"/api/v1/projects/{health['id']}", headers=headers).json()
+    health_mods = {g["module_name"] for g in (health_detail.get("requirement_groups", {}).get("groups") or [])}
+    assert health_mods & {"Doctor & Staff Management", "Electronic Medical Records", "Appointment Management"}
+
