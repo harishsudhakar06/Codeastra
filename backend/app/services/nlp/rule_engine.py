@@ -346,11 +346,11 @@ class RuleEngine:
                     )
                     questions.append(
                         GeneratedQuestion(
-                            question_text=self._question_for_ambiguity(item["title"], ambiguous_hits),
+                            question_text=self._question_for_ambiguity(item["title"], ambiguous_hits, desc),
                             category=self._map_question_category(category),
                             priority="high" if priority in {"critical", "high"} else "medium",
                             reason=" ".join(reasons),
-                            options=self._options_for_ambiguity(ambiguous_hits[0], category, f"{item['title']} {desc}"),
+                            options=self._options_for_ambiguity(ambiguous_hits[0], category, desc),
                             linked_temp_id=temp_id,
                             linked_temp_ids=[temp_id],
                         )
@@ -1739,67 +1739,101 @@ class RuleEngine:
         return mapping.get(req_category, "scope")
 
     @staticmethod
-    def _question_for_ambiguity(title: str, hits: list[str]) -> str:
+    def _extract_local_ambiguity_phrase(req_text: str, term: str) -> str:
+        """Return the sub-clause containing `term` so unrelated clauses don't hijack question/options."""
+        text = (req_text or "").strip()
+        if not text:
+            return ""
+        term_re = re.compile(r"\b" + re.escape(term) + r"\b", re.IGNORECASE)
+        clauses = [c.strip(" .,:;") for c in re.split(r"[,;.]|\band\b|\bor\b|\bbut\b", text, flags=re.IGNORECASE) if c.strip()]
+        for cl in clauses:
+            if term_re.search(cl):
+                return cl[:120]
+        return text[:120]
+
+    @staticmethod
+    def _question_for_ambiguity(title: str, hits: list[str], req_text: str = "") -> str:
+        primary_term = hits[0] if hits else "scope"
+        focus_phrase = RuleEngine._extract_local_ambiguity_phrase(req_text or title, primary_term) or title
+        low_focus = focus_phrase.lower()
         if "modern" in hits or "attractive" in hits or "professional" in hits:
-            return f"Regarding \"{title}\": which visual style do you prefer (minimal, professional, colourful, or custom branding)?"
+            return f'Regarding "{focus_phrase}": which visual style do you prefer (minimal, professional, colourful, or custom branding)?'
         if "quickly" in hits or "urgently" in hits or "soon" in hits or "asap" in hits:
-            return f"Regarding \"{title}\": what specific calendar deadline or target launch window applies?"
-        return f"Regarding \"{title}\": can you define measurable criteria for {', '.join(hits)}?"
+            return f'Regarding "{focus_phrase}": what specific calendar deadline or target launch window applies?'
+        if any(k in low_focus for k in ("report", "reports", "analytics", "dashboard", "sales", "metric")):
+            return f'Regarding "{focus_phrase}": which specific metrics, filters, and export formats should be included?'
+        if any(k in low_focus for k in ("fast", "scalable", "seamless")) or any(
+            k in low_focus for k in ("performance", "speed", "uptime")
+        ):
+            return f'Regarding "{focus_phrase}": what measurable response time, concurrency, or uptime target applies?'
+        return f'Regarding "{focus_phrase}": can you define specific, measurable expectations for "{primary_term}"?'
 
     @staticmethod
     def _options_for_ambiguity(term: str, category: str, req_text: str = "") -> list[str]:
-        low = f"{term} {req_text}".lower()
-        if term in {"modern", "attractive", "professional"} or any(
-            k in low for k in ("logo", "brand", "poster", "theme", "design", "ui", "layout", "color", "font")
+        focus_phrase = RuleEngine._extract_local_ambiguity_phrase(req_text, term)
+        low = f"{term} {focus_phrase}".lower()
+
+        def _has_word(*words: str) -> bool:
+            return any(re.search(rf"\b{re.escape(w)}\b", low) for w in words)
+
+        if term in {"modern", "attractive", "professional"} or _has_word(
+            "logo", "brand", "poster", "theme", "design", "ui", "layout", "color", "font"
         ):
             return [
                 "Minimal & clean modern layout (light surfaces + single accent colour)",
                 "Corporate / executive branding with full style guidelines",
                 "Vibrant & visual-first creative direction with print/web variants",
             ]
-        if any(k in low for k in ("pay", "payment", "checkout", "invoice", "billing", "fee", "price", "refund")):
+        # Reporting / sales / analytics checked BEFORE payment terms so e.g. "sales reports" never maps to payments
+        if _has_word("report", "reports", "sales", "analytics", "dashboard", "export", "chart", "charts", "metric", "metrics"):
+            return [
+                "Daily/monthly sales totals & order summary table with CSV/PDF export",
+                "Product-wise revenue, discount usage & order status breakdown dashboard",
+                "View-only summary metrics card on the admin home screen (no export needed)",
+            ]
+        if _has_word("inventory", "stock", "sku", "catalog", "catalogue", "product", "products", "warehouse", "discount", "discounts"):
+            return [
+                "Live stock count auto-deducted on orders + low-stock alerts",
+                "Catalogue browsing & filter sidebar with manual stock edits",
+                "Bulk CSV import/export plus SKU discount & status rules",
+            ]
+        if _has_word("payment", "payments", "checkout", "invoice", "invoices", "billing", "refund", "refunds", "pay online", "cash on delivery", "payout"):
             return [
                 "Online checkout (cards, UPI & wallets) with automated receipts",
                 "Pay at counter / cash-on-delivery with manual invoice",
-                "Support both online card/UPI checkout and pay-later invoices",
+                "Support both online card/UPI checkout and cash-on-delivery / invoices",
             ]
-        if any(k in low for k in ("book", "booking", "appointment", "calendar", "schedule", "slot")):
+        if _has_word("book", "booking", "bookings", "appointment", "appointments", "calendar", "schedule", "slot", "slots"):
             return [
                 "Live self-service calendar time-slot picker + instant confirmation",
                 "Submit booking request first, confirmed manually by staff",
                 "Recurring weekly/monthly appointments with reminder alerts",
             ]
-        if any(k in low for k in ("alert", "notify", "notification", "sms", "email", "reminder", "escalat")):
+        if _has_word("alert", "alerts", "notify", "notification", "notifications", "sms", "email", "reminder", "reminders", "escalate"):
             return [
                 "Instant SMS, email, and in-app alerts on status updates",
                 "Email confirmation and daily summary digest only",
                 "Escalate urgent alerts automatically if unacknowledged for 15 min",
             ]
-        if any(k in low for k in ("inventory", "stock", "sku", "catalog", "product", "warehouse", "order")):
+        if _has_word("delivery", "deliveries", "shipping", "tracking", "return", "returns", "cancellation", "cancellations", "fulfill"):
             return [
-                "Live stock count auto-deducted on orders + low-stock alerts",
-                "Catalogue browsing & filter sidebar with manual stock edits",
-                "Barcode/QR scan intake plus CSV bulk import/export",
+                "Live order status milestones with courier tracking link and return window",
+                "Standard status updates (Placed -> Packed -> Shipped -> Delivered) + email/SMS",
+                "Self-service cancellation before dispatch + manual staff return approval",
             ]
-        if any(k in low for k in ("report", "analytics", "dashboard", "export", "chart", "metric")):
-            return [
-                "Interactive charts + downloadable PDF and CSV/Excel reports",
-                "Weekly scheduled summary report sent to managers",
-                "Filterable audit trail and exportable activity table",
-            ]
-        if any(k in low for k in ("login", "auth", "role", "rbac", "permission", "account", "patient", "student")):
+        if _has_word("login", "auth", "authentication", "sign up", "role", "roles", "rbac", "permission", "permissions", "account", "accounts"):
             return [
                 "Email & password login with distinct role permissions",
                 "OTP / mobile verification for end users + admin staff portal",
                 "Single Sign-On (SSO) with multi-factor authentication (2FA)",
             ]
-        if any(k in low for k in ("integrat", "api", "webhook", "sync", "emr", "ehr", "erp")):
+        if _has_word("integrate", "integration", "integrations", "api", "apis", "webhook", "webhooks", "sync", "emr", "ehr", "erp"):
             return [
                 "Real-time two-way REST API / webhook synchronization",
                 "Scheduled hourly or daily CSV/JSON batch sync",
                 "Keep standalone for Release 1 and connect APIs in Phase 2",
             ]
-        if term in {"fast", "scalable"} or any(k in low for k in ("performance", "speed", "latency", "uptime", "reliable", "backup")):
+        if term in {"fast", "scalable"} or _has_word("performance", "speed", "latency", "uptime", "reliable", "backup"):
             return [
                 "Standard web (< 500ms API response, 99.5% uptime, daily backups)",
                 "High performance (< 200ms API, 99.9% SLA, auto-scaling)",
@@ -1821,7 +1855,7 @@ class RuleEngine:
             return [
                 "Enforce encryption in transit/at rest + role audit logging",
                 "Standard password hashing + HTTPS with daily encrypted backups",
-                "Strict compliance review (HIPAA/GDPR/PCI) with access expiry",
+                "Strict compliance review with session expiry & least-privilege RBAC",
             ]
         if category == "non_functional":
             return [
@@ -1829,11 +1863,11 @@ class RuleEngine:
                 "Prioritize fast response (< 300ms) and mobile responsiveness",
                 "Support horizontal scaling for seasonal traffic spikes",
             ]
-        clean_title = req_text.strip().rstrip(".")[:55] or "this workflow"
+        clean_phrase = (focus_phrase or req_text).strip().rstrip(".")[:55] or "this workflow"
         return [
-            f"Include full end-to-end '{clean_title}' flow in Release 1",
-            f"Launch simplified view-and-submit version of '{clean_title}' first",
-            f"Make '{clean_title}' admin-only before opening to customers",
+            f"Include essential Release 1 scope for '{clean_phrase}' with simple controls",
+            f"Include advanced filtering, validation, and export options for '{clean_phrase}'",
+            f"Defer optional enhancements in '{clean_phrase}' to Phase 2",
         ]
 
     def _detect_missing_dimensions(
@@ -1964,7 +1998,30 @@ class RuleEngine:
 
                 if dim in robot_dimensions and not has_robot:
                     continue
-                if dim == "payment_provider" and payment_negated:
+                if dim == "payment_provider" and (
+                    payment_negated
+                    or not any(
+                        re.search(rf"\b{kw}\b", lowered)
+                        for kw in (
+                            "payment",
+                            "payments",
+                            "billing",
+                            "payout",
+                            "payouts",
+                            "checkout",
+                            "pay online",
+                            "paid",
+                            "co-pay",
+                            "ticket fee",
+                            "buy books",
+                            "purchase",
+                            "invoice",
+                            "invoices",
+                            "subscription",
+                            "subscriptions",
+                        )
+                    )
+                ):
                     continue
                 if dim in retail_only_dimensions and prof_idx > 0 and is_medical_primary:
                     continue

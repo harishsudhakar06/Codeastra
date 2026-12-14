@@ -230,3 +230,41 @@ def test_retail_domain_restricts_healthcare_logistics_modules_and_uses_whole_wor
     health_mods = {g["module_name"] for g in (health_detail.get("requirement_groups", {}).get("groups") or [])}
     assert health_mods & {"Doctor & Staff Management", "Electronic Medical Records", "Appointment Management"}
 
+
+def test_basic_sales_reports_no_payment_question_and_options_match_questions() -> None:
+    from app.services.nlp.rule_engine import RuleEngine
+
+    engine = RuleEngine()
+    res = engine.analyze(
+        raw_text=QUICKCART_REQUEST,
+        project_title="QuickCart Shopping App",
+        target_timeline="8 weeks",
+        budget_range="$15,000 - $30,000",
+    )
+    assert len(res.questions) >= 2
+    for q in res.questions:
+        q_low = q.question_text.lower()
+        opts_blob = " | ".join(q.options).lower()
+        # Any question about basic sales reports / metrics MUST NOT contain payment checkout options
+        if any(k in q_low for k in ("sales report", "basic", "metrics", "export format", "dashboard")):
+            assert not any(
+                bad in opts_blob
+                for bad in ("online checkout", "cash-on-delivery", "upi", "payment gateway", "pay at counter")
+            ), f"Payment options leaked into non-payment question: {q.question_text} -> {q.options}"
+            assert any(k in opts_blob for k in ("sales", "report", "csv", "pdf", "summary", "metrics"))
+        # Any payment question must offer payment options, not reporting/timeline options
+        if q.slot_name == "payment_provider" or "payment gateway" in q_low:
+            assert any(k in opts_blob for k in ("stripe", "razorpay", "paypal", "checkout", "cash"))
+
+    # Focused standalone sentence with "basic sales reports" must not trigger a payment question at all
+    sales_only = engine.analyze(
+        raw_text="Store managers need a dashboard to view basic sales reports and export monthly CSV summaries.",
+        project_title="Sales Reporter",
+        explicit_domain="Retail and E-commerce",
+    )
+    for q in sales_only.questions:
+        assert "payment gateway" not in q.question_text.lower()
+        assert q.slot_name != "payment_provider"
+        assert "online checkout" not in " ".join(q.options).lower()
+
+
