@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   CheckCircle2,
+  Code2,
   FilePlus2,
   FolderKanban,
   Gauge,
@@ -26,7 +27,10 @@ import { getDisplayStepNumber, getResumeStagePath } from "../../utils/workflow";
 export function ClientDashboardPage() {
   const { user } = useAuth();
   const { t, translateDomain } = useI18n();
-  const { setActiveProjectId, activeProjectId, refreshWorkspace, technicalView } = useProjectWorkspace();
+  const { setActiveProjectId, activeProjectId, refreshWorkspace } = useProjectWorkspace();
+  const isStaffDevAccount = ["developer", "team", "admin"].includes(
+    (user?.role || "").toLowerCase()
+  );
   const [data, setData] = useState<DashboardData | null>(null);
   const [deletedProjects, setDeletedProjects] = useState<ProjectSummary[]>([]);
   const [showDeletedModal, setShowDeletedModal] = useState(false);
@@ -127,10 +131,16 @@ export function ClientDashboardPage() {
             {t("welcomeBack")}{user?.full_name ? `, ${user.full_name}` : ""}
           </h1>
           <p className="page-subtitle">
-            {technicalView ? t("anaTechBanner") : t("dashClientSubtitle")}
+            {t("dashClientSubtitle")}
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div className="action-bar-wrap">
+          {isStaffDevAccount && (
+            <Link to="/app/team-dashboard" className="btn btn-secondary">
+              <Code2 size={16} />
+              <span>Developer Portfolio</span>
+            </Link>
+          )}
           <Link to="/app/projects/new" className="btn btn-primary">
             <FilePlus2 size={16} />
             <span>{t("sideCreateProject")}</span>
@@ -260,7 +270,7 @@ export function ClientDashboardPage() {
                 </button>
               )}
               <span className="badge badge-neutral">
-                {technicalView ? t("technicalViewLabel") : t("customerViewLabel")}
+                {t("customerViewLabel")}
               </span>
             </div>
           </div>
@@ -311,19 +321,6 @@ export function ClientDashboardPage() {
                       <div style={{ fontSize: "0.8125rem", color: "var(--text-muted)", marginTop: 2 }}>
                         {translateDomain(proj.domain)} · {proj.pending_questions_count} {t("questionsLeft")} · {t("lastUpdated")} {new Date(proj.updated_at).toLocaleDateString()}
                       </div>
-                      {technicalView && (
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
-                          <span className="badge badge-confirmed mono">
-                            {t("statusConfirmed")}: {proj.confirmed_count}
-                          </span>
-                          <span className="badge badge-missing mono">
-                            {t("statusNeedsClarification")}: {proj.open_issues_count}
-                          </span>
-                          <span className="badge badge-neutral mono">
-                            {t("sideDeliverablesCriteria")}: {proj.deliverables_completed}/{proj.deliverables_total}
-                          </span>
-                        </div>
-                      )}
                     </div>
 
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -334,44 +331,23 @@ export function ClientDashboardPage() {
                       >
                         {t("continueBtn")}
                       </Link>
-                      {technicalView ? (
-                        <>
-                          <Link
-                            to={`/app/projects/${proj.id}/analysis`}
-                            onClick={() => setActiveProjectId(proj.id)}
-                            className="btn btn-secondary btn-sm"
-                          >
-                            {t("devStep1")}
-                          </Link>
-                          <Link
-                            to={`/app/projects/${proj.id}/deliverables`}
-                            onClick={() => setActiveProjectId(proj.id)}
-                            className="btn btn-secondary btn-sm"
-                          >
-                            {t("sideDeliverablesCriteria")}
-                          </Link>
-                        </>
-                      ) : (
-                        <>
-                          {proj.pending_questions_count > 0 && (
-                            <Link
-                              to={`/app/projects/${proj.id}/clarifications`}
-                              onClick={() => setActiveProjectId(proj.id)}
-                              className="btn btn-secondary btn-sm"
-                            >
-                              {t("step4Short")} ({proj.pending_questions_count})
-                            </Link>
-                          )}
-                          {proj.max_unlocked_stage >= 6 && (
-                            <Link
-                              to={`/app/projects/${proj.id}/brief`}
-                              onClick={() => setActiveProjectId(proj.id)}
-                              className="btn btn-secondary btn-sm"
-                            >
-                              {t("step6Short")}
-                            </Link>
-                          )}
-                        </>
+                      {proj.pending_questions_count > 0 && (
+                        <Link
+                          to={`/app/projects/${proj.id}/clarifications`}
+                          onClick={() => setActiveProjectId(proj.id)}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          {t("step4Short")} ({proj.pending_questions_count})
+                        </Link>
+                      )}
+                      {proj.max_unlocked_stage >= 6 && (
+                        <Link
+                          to={`/app/projects/${proj.id}/brief`}
+                          onClick={() => setActiveProjectId(proj.id)}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          {t("step6Short")}
+                        </Link>
                       )}
                       <button
                         type="button"
@@ -428,13 +404,23 @@ export function ClientDashboardPage() {
                         {translateDomain(proj.domain)} · {t("sideInvitedCollab")} · {t("lastUpdated")} {new Date(proj.updated_at).toLocaleDateString()}
                       </div>
                     </div>
-                    <Link
-                      to={getResumeStagePath(proj)}
-                      onClick={() => setActiveProjectId(proj.id)}
-                      className="btn btn-secondary btn-sm"
-                    >
-                      {t("openProjectBtn")}
-                    </Link>
+                    <div className="action-bar-wrap">
+                      <Link
+                        to={`/app/projects/${proj.id}/developer-workspace`}
+                        onClick={() => setActiveProjectId(proj.id)}
+                        className="btn btn-primary btn-sm"
+                      >
+                        <Code2 size={14} />
+                        <span>Open Developer Workspace</span>
+                      </Link>
+                      <Link
+                        to={getResumeStagePath(proj)}
+                        onClick={() => setActiveProjectId(proj.id)}
+                        className="btn btn-secondary btn-sm"
+                      >
+                        {t("openProjectBtn")}
+                      </Link>
+                    </div>
                   </div>
                 ))}
               </div>

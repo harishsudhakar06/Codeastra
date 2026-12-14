@@ -58,9 +58,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [resettingDemo, setResettingDemo] = useState(false);
 
   const isDemoAccount = (user?.email || "").toLowerCase() === "client@clarityflow.demo";
-  const hasSharedDeveloperAccess =
-    ["developer", "team", "admin"].includes((user?.role || "").toLowerCase()) ||
-    projects.some((p) => p.my_role === "developer" || p.can_access_technical_view);
 
   useEffect(() => {
     if (!user) return;
@@ -266,26 +263,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </span>
                   </NavLink>
 
-                  {hasSharedDeveloperAccess && (
-                    <NavLink
-                      to={
-                        currentProjectId && activeProject?.can_access_technical_view
-                          ? `/app/projects/${currentProjectId}/developer-workspace`
-                          : "/app/team-dashboard"
-                      }
-                      className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
-                      onClick={() => {
-                        setTechnicalView(true);
-                        closeMobile();
-                      }}
-                    >
-                      <span className="sidebar-link-main">
-                        <GitBranch size={17} />
-                        <span>Developer Workspace</span>
-                      </span>
-                    </NavLink>
-                  )}
-
                   <NavLink
                     to="/app/projects/new"
                     className={({ isActive }) => `sidebar-link ${isActive ? "active" : ""}`}
@@ -481,52 +458,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            {isDeveloperAuthorized && (
-              <div
-                role="group"
-                aria-label="Detail view toggle"
-                className="header-action-item"
-                style={{
-                  display: "inline-flex",
-                  borderRadius: 8,
-                  border: "1px solid var(--border-subtle)",
-                  overflow: "hidden",
-                  background: "var(--bg-page)",
+            {isDeveloperAuthorized && isDeveloperWorkspaceRoute && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm header-action-item"
+                onClick={() => {
+                  setTechnicalView(false);
+                  if (currentProjectId) {
+                    navigate(`/app/projects/${currentProjectId}/brief`);
+                  } else {
+                    navigate("/app/client-dashboard");
+                  }
                 }}
               >
-                <button
-                  type="button"
-                  className={`btn btn-sm ${!isDeveloperWorkspaceRoute ? "btn-primary" : "btn-ghost"}`}
-                  style={{ borderRadius: 0, minHeight: 34, padding: "4px 10px" }}
-                  onClick={() => {
-                    setTechnicalView(false);
-                    if (isDeveloperWorkspaceRoute) {
-                      if (currentProjectId) {
-                        navigate(`/app/projects/${currentProjectId}/brief`);
-                      } else {
-                        navigate("/app/client-dashboard");
-                      }
-                    }
-                  }}
-                >
-                  Customer Mode
-                </button>
-                <button
-                  type="button"
-                  className={`btn btn-sm ${isDeveloperWorkspaceRoute ? "btn-primary" : "btn-ghost"}`}
-                  style={{ borderRadius: 0, minHeight: 34, padding: "4px 10px" }}
-                  onClick={() => {
-                    setTechnicalView(true);
-                    if (currentProjectId && activeProject?.can_access_technical_view) {
-                      navigate(`/app/projects/${currentProjectId}/developer-workspace`);
-                    } else {
-                      navigate("/app/team-dashboard");
-                    }
-                  }}
-                >
-                  Developer Mode
-                </button>
-              </div>
+                <ArrowLeft size={14} />
+                <span>Return to Customer Mode</span>
+              </button>
             )}
 
             <div className="header-action-item">
